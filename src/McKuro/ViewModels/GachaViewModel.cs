@@ -158,11 +158,21 @@ public sealed partial class GachaViewModel : ViewModelBase
         Color.Parse("#8C8C8C"), // 灰
     ];
 
+    private bool _hasLoadedOnce;
+
     public GachaViewModel()
     {
-        LoadExisting();
-        _ = PreloadUpIdsAsync();
-        _ = PreloadIconCatalogAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
+        if (!_hasLoadedOnce)
+        {
+            _hasLoadedOnce = true;
+            LoadExisting();
+            _ = PreloadUpIdsAsync();
+            _ = PreloadIconCatalogAsync();
+        }
     }
 
     /// <summary>

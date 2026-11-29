@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Net.Sockets;
 
@@ -26,7 +27,7 @@ public static class GitHubIpFronting
     /// 内置 IP 表(host → IP 列表)。取自 Haiyu 的 <c>DefaultGithubIpJson</c> 默认值,
     /// 含 github.com / api.github.com / codeload / githubusercontent 系 / githubassets。
     /// </summary>
-    private static readonly Dictionary<string, string[]> Builtin = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenDictionary<string, string[]> Builtin = new Dictionary<string, string[]>
     {
         ["github.com"] = ["20.205.243.166", "140.82.112.3", "140.82.113.3", "140.82.114.3", "140.82.121.3"],
         ["api.github.com"] = ["20.205.243.168", "140.82.112.5", "140.82.113.5", "140.82.114.6", "140.82.121.5"],
@@ -39,13 +40,13 @@ public static class GitHubIpFronting
         ],
         ["avatars.githubusercontent.com"] = ["185.199.108.133", "185.199.109.133", "185.199.110.133", "185.199.111.133"],
         ["github.githubassets.com"] = ["185.199.108.215", "185.199.109.215", "185.199.110.215", "185.199.111.215"],
-    };
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 主机别名:发布资产在 github.com 与 githubusercontent 系之间跳转,任一键缺失时用同族 IP 兜底
     /// (对齐 Haiyu <c>APIExtensions.GitHubHostAliases</c>)。顺序即优先级。
     /// </summary>
-    private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenDictionary<string, string[]> Aliases = new Dictionary<string, string[]>
     {
         ["release-assets.githubusercontent.com"] =
             ["release-assets.githubusercontent.com", "objects.githubusercontent.com", "raw.githubusercontent.com", "github.com"],
@@ -56,7 +57,7 @@ public static class GitHubIpFronting
             ["github-releases.githubusercontent.com", "github-registry-files.githubusercontent.com", UserContentWildcard],
         ["github-registry-files.githubusercontent.com"] =
             ["github-registry-files.githubusercontent.com", "github-releases.githubusercontent.com", UserContentWildcard],
-    };
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>域前置是否启用(由设置注入;默认 false,走系统 DNS)。</summary>
     public static bool Enabled { get; set; }

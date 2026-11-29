@@ -27,6 +27,9 @@ public partial class LauncherView : UserControl
     /// <summary>本 View 注入的「分级预下载规格选择」委托(同样需要精确解绑,理由同上)。</summary>
     private Func<PredownloadInfo, Task<PredownloadSpec?>>? _injectedPredownloadSpec;
 
+    /// <summary>当前已注入确认委托的 ViewModel 实例(换 DataContext 或离开视觉树时按此引用精准解绑)。</summary>
+    private LauncherViewModel? _hookedVm;
+
     public LauncherView()
     {
         InitializeComponent();
@@ -127,11 +130,13 @@ public partial class LauncherView : UserControl
     /// </summary>
     private void AttachConfirmation()
     {
-        // 重挂前先解旧的:DataContext 可能换 VM(理论上不会,VM 是单例),避免旧委托残留
+        // 重挂前先解旧的:DataContext 换 VM 或重复触发时,确保旧 VM 上的委托全部清干净
         DetachConfirmation();
 
         if (DataContext is LauncherViewModel vm)
         {
+            _hookedVm = vm;
+
             _injectedLevelSwitch = item =>
             {
                 var owner = TopLevel.GetTopLevel(this) as Window;
@@ -174,19 +179,19 @@ public partial class LauncherView : UserControl
     /// <summary>
     /// 解绑本 View 注入到单例 VM 的确认委托。
     /// <para>
-    /// 只在 <c>vm.ConfirmXxxAsync</c> <b>仍指向本 View 注入的那个委托实例</b> 时才置空 ——
-    /// 若已被别的来源(理论上不会)覆盖,贸然置空会破坏别人的注入。
+    /// 通过 <see cref="_hookedVm"/> 而非当前 <c>DataContext</c> 解绑:即使 <c>DataContext</c> 已清空或
+    /// 切换为其他实例,也能精准解除旧 VM 上的全部三个委托。只在 <c>vm.ConfirmXxxAsync</c> <b>仍指向
+    /// 本 View 注入的那个委托实例</b> 时才置空 —— 若已被别的来源覆盖,贸然置空会破坏别人的注入。
     /// </para>
     /// </summary>
     private void DetachConfirmation()
     {
-        if (DataContext is LauncherViewModel vm)
+        if (_hookedVm is { } vm)
         {
             if (_injectedPredownloadSpec is not null && ReferenceEquals(vm.ConfirmPredownloadSpecAsync, _injectedPredownloadSpec))
             {
                 vm.ConfirmPredownloadSpecAsync = null;
             }
-
             if (_injectedLevelSwitch is not null && ReferenceEquals(vm.ConfirmLevelSwitchAsync, _injectedLevelSwitch))
             {
                 vm.ConfirmLevelSwitchAsync = null;
@@ -196,7 +201,9 @@ public partial class LauncherView : UserControl
                 vm.ConfirmPackDeleteAsync = null;
             }
         }
+        _hookedVm = null;
         _injectedLevelSwitch = null;
         _injectedPackDelete = null;
+        _injectedPredownloadSpec = null;
     }
 }

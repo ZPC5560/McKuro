@@ -73,7 +73,7 @@
          以全托管链路创建环境/Controller。实测 .NET 10 上裸 P/Invoke 与 net462 内置 COM 互操作均无法
          拉起浏览器子进程,netcoreapp3.0 官方包装器正常。NativeAOT 下内置 COM 互操作被禁用,
          加载即抛异常 → 自动回退系统浏览器,不影响 AOT 发布。 -->
-    <None Include="$(PkgMicrosoft_Web_WebView2)\lib_manual\netcoreapp3.0\Microsoft.Web.WebView2.Core.dll" Link="Microsoft.Web.WebView2.Core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_Web_WebView2)\lib_manual\netcoreapp3.0\Microsoft.Web.WebView2.Core.dll" Condition="'$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT'" Link="Microsoft.Web.WebView2.Core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- DI 容器 + 日志(AOT 兼容) -->
@@ -108,6 +108,10 @@
     <None Include="Assets\attr\*.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- 每日数据官方图标(波片/结晶单质/活跃度/战令/战歌同奏,参照 Haiyu Assets/GameAssets/Waves 与 Java 版 WutheringWavesTool) -->
     <None Include="Assets\waves\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Windows 差分工具(hpatchz.exe 及许可声明):仅 Windows 构建拷贝 -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' Or '$(RuntimeIdentifier)' == 'win-arm64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">
     <None Include="Assets\HpatchzResource\hpatchz.exe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\HpatchzResource\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\HpatchzResource\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -120,17 +124,16 @@
     平台范围:Windows / macOS / Linux。渲染控件是 Avalonia 的
     OpenGlControlBase,Cubism Core 三平台各有官方产物:
     Live2DCubismCore.dll(Windows)、libLive2DCubismCore.dylib(macOS universal)、
-    libLive2DCubismCore.so(Linux x64)。三个文件同名目录并列存放,
+    libLive2DCubismCore.so(Linux x64)。按目标平台/RID 条件仅拷贝当前平台对应产物,
     运行时由 Live2DLocator.CoreFileName 按平台挑名字。
-    (dylib 的 .so 对其它平台是无害的多余文件,体积各约 120~270KB。)
 
     分发 Cubism Core 遵循官方授权协议:须保留许可声明并让用户同意等效条款 —— 见 Assets/live2d/NOTICE.txt。
   -->
   <ItemGroup>
     <None Remove="Assets\live2d\**\*" />
-    <None Include="Assets\live2d\Live2DCubismCore.dll" CopyToOutputDirectory="PreserveNewest" Link="live2d\Live2DCubismCore.dll" />
-    <None Include="Assets\live2d\libLive2DCubismCore.so" CopyToOutputDirectory="PreserveNewest" Link="live2d\libLive2DCubismCore.so" />
-    <None Include="Assets\live2d\libLive2DCubismCore.dylib" CopyToOutputDirectory="PreserveNewest" Link="live2d\libLive2DCubismCore.dylib" />
+    <None Include="Assets\live2d\Live2DCubismCore.dll" Condition="'$(RuntimeIdentifier)' == 'win-x64' Or '$(RuntimeIdentifier)' == 'win-arm64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')" CopyToOutputDirectory="PreserveNewest" Link="live2d\Live2DCubismCore.dll" />
+    <None Include="Assets\live2d\libLive2DCubismCore.so" Condition="'$(RuntimeIdentifier)' == 'linux-x64' Or '$(RuntimeIdentifier)' == 'linux-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')))" CopyToOutputDirectory="PreserveNewest" Link="live2d\libLive2DCubismCore.so" />
+    <None Include="Assets\live2d\libLive2DCubismCore.dylib" Condition="'$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == 'osx-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')))" CopyToOutputDirectory="PreserveNewest" Link="live2d\libLive2DCubismCore.dylib" />
     <None Include="Assets\live2d\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" Link="live2d\NOTICE.txt" />
   </ItemGroup>
 

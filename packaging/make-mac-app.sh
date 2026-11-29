@@ -28,6 +28,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$PUB"/. "$APP/Contents/MacOS/"
 find "$APP/Contents/MacOS" -name '*.pdb' -delete
 rm -rf "$APP/Contents/MacOS/McKuro.dSYM"
+# hpatchz.exe 为 Windows 差分工具,macOS 包剔除(即使 csproj 已按条件过滤也留作防线)
+rm -rf "$APP/Contents/MacOS/Assets/HpatchzResource"
 chmod +x "$APP/Contents/MacOS/McKuro"
 
 # ---- Info.plist ----

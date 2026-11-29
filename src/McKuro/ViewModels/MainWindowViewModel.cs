@@ -107,6 +107,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>悬浮提醒是否可见:有卡片且当前页不是设置页(设置页承载提醒开关配置,不叠加遮挡)。</summary>
     public bool IsReminderOverlayVisible => ReminderCards.Count > 0 && CurrentPage is not SettingsViewModel;
 
+    /// <summary>每张悬浮提醒卡片对应的自动消失计时器(手动关闭或被挤掉时须立即 Stop 并移除)。</summary>
+    private readonly Dictionary<ReminderCardItem, Avalonia.Threading.DispatcherTimer> _reminderTimers = [];
+
     /// <summary>订阅提醒通知器:弹出卡片并启动自动消失计时。</summary>
     private void HookReminders()
     {
@@ -123,7 +126,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         while (ReminderCards.Count >= MaxReminderCards)
         {
-            ReminderCards.RemoveAt(0);
+            RemoveReminderCard(ReminderCards[0]);
         }
         card.DismissRequested += () => RemoveReminderCard(card);
         card.GoRequested += navKey =>
@@ -164,14 +167,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = ReminderCardLifetime };
         timer.Tick += (_, _) =>
         {
-            timer.Stop();
             RemoveReminderCard(card);
         };
+        if (_reminderTimers.Remove(card, out var existing))
+        {
+            existing.Stop();
+        }
+        _reminderTimers[card] = timer;
         timer.Start();
     }
 
     private void RemoveReminderCard(ReminderCardItem card)
     {
+        if (_reminderTimers.Remove(card, out var timer))
+        {
+            timer.Stop();
+        }
         if (ReminderCards.Remove(card))
         {
             OnPropertyChanged(nameof(IsReminderOverlayVisible));
@@ -376,6 +387,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>NavigateTo 执行期间置位(防止经 SelectedNavigationItem 变更回调重入)。</summary>
     private bool _navigating;
 
+    /// <summary>主窗口当前是否可见(最小化/托盘隐藏为 false,恢复为 true)。</summary>
+    private bool _shellVisible = true;
+
     /// <summary>页面切换后重估悬浮提醒可见性(设置页不显示提醒卡片)。</summary>
     partial void OnCurrentPageChanged(ViewModelBase? value)
     {
@@ -390,10 +404,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// 所以这条按窗口激活触发的刷新是必要的补充。
     /// </para>
     /// </summary>
-    public void OnShellActivated() => _tower?.OnShellActivated();
+    public void OnShellActivated()
+    {
+        if (!_shellVisible)
+        {
+            OnShellVisibilityChanged(true);
+        }
+        _tower?.OnShellActivated();
+    }
 
     /// <summary>主窗口最小化/托盘隐藏或恢复(见 MainWindow 的 WindowState/IsVisible 变化)。</summary>
-    public void OnShellVisibilityChanged(bool visible) => _tower?.SetShellVisible(visible);
+    public void OnShellVisibilityChanged(bool visible)
+    {
+        if (_shellVisible == visible)
+        {
+            return;
+        }
+        _shellVisible = visible;
+        foreach (var nav in NavigationItems)
+        {
+            nav.ViewModel.SetShellVisible(visible);
+        }
+    }
 
     public void NavigateTo(NavigationItem item)
     {
@@ -412,40 +444,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             _navigating = false;
         }
+        CurrentPage?.SetShellVisible(_shellVisible);
         CurrentPage?.SetPageActive(true);
         // 页面切换留痕(诊断"某页数据不刷新/没触发重载"这类问题;stderr 非用户可见通道)
         System.Console.Error.WriteLine($"MCKURO-NAV -> {item.Key}");
-        // 导航到启动页时自动检查更新(移除手动检查按钮后)
-        if (item.ViewModel is LauncherViewModel launcher)
-        {
-            launcher.OnNavigatedTo();
-        }
-        // 导航到账号页时校验各接口登录态是否过期
-        if (item.ViewModel is AccountViewModel account)
-        {
-            account.OnNavigatedTo();
-        }
-        // 导航到深塔/海墟页时重新拉取战绩(页面 VM 只在启动时构造一次,否则永远是启动那刻的快照)
-        if (item.ViewModel is TowerViewModel tower)
-        {
-            tower.OnNavigatedTo();
-        }
-        // 导航到角色页时按需拉取当前角色的攻略站数据(页面初始化选中的角色尚未有攻略数据时补拉)
-        if (item.ViewModel is RolesViewModel roles)
-        {
-            roles.OnNavigatedTo();
-        }
-        // 导航到资讯页时重载:资讯/公告/轮播都按渠道取内容,
-        // 设置页里换了区服后若不重载,用户看到的是上一个渠道的缓存内容(表现为"切了区服没反应")。
-        if (item.ViewModel is WikiViewModel wiki)
-        {
-            wiki.OnNavigatedTo();
-        }
-        // 画质可能已在启动器页改过,设置页只在构造时读过一次:进页时重新同步显示。
-        if (item.ViewModel is SettingsViewModel settingsPage)
-        {
-            settingsPage.OnNavigatedTo();
-        }
+        // 统一派发进页钩子(各页按需执行首次懒加载/状态同步/重拉)
+        CurrentPage?.OnNavigatedTo();
     }
 
     /// <summary>

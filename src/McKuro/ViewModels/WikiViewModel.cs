@@ -220,8 +220,6 @@ public sealed partial class WikiViewModel : ViewModelBase
         // 设置页改开关后即时生效:关闭时两个播放器层立即隐藏,WebView 由视图随后回收
         WeakReferenceMessenger.Default.Register<WikiViewModel, WikiBannerVideoSettingsChangedMessage>(this,
             static (recipient, message) => recipient.BannerVideoEnabled = message.Value);
-        // 进入页面自动加载(对齐其他页面的自动刷新)
-        _ = LoadAsync();
     }
 
     /// <summary>在默认浏览器中打开网页。</summary>
@@ -242,6 +240,8 @@ public sealed partial class WikiViewModel : ViewModelBase
     [RelayCommand]
     private Task LoadAsync() => LoadInternalAsync();
 
+    private bool _hasLoadedOnce;
+
     /// <summary>
     /// 导航到资讯页时调用:渠道变了就重载。
     /// <para>
@@ -249,12 +249,13 @@ public sealed partial class WikiViewModel : ViewModelBase
     /// 若不重载,用户看到的是旧渠道的内容 —— 表现为"切了区服没反应"。
     /// </para>
     /// </summary>
-    public void OnNavigatedTo()
+    public override void OnNavigatedTo()
     {
-        if (ServerType == _lastLoadedServer)
+        if (_hasLoadedOnce && ServerType == _lastLoadedServer)
         {
             return;
         }
+        _hasLoadedOnce = true;
         // 渠道变更必须重拉。_lastLoadedServer 由 LoadInternalAsync 在真正开始加载时记录:
         // 此前在这里提前记下,而加载中 LoadInternalAsync 直接 return,换区服会被误记为"已加载";
         // 加载中调用时由 LoadInternalAsync 结束后按最新渠道补跑一轮。
@@ -283,6 +284,7 @@ public sealed partial class WikiViewModel : ViewModelBase
         }
 
         IsBusy = true;
+        _hasLoadedOnce = true;
         // 本轮使用的渠道:各段加载统一用它,并记为"已加载"(构造时的首次加载也记,首次进入页面不再重复下载)
         var server = ServerType;
         _lastLoadedServer = server;

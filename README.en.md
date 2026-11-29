@@ -121,7 +121,7 @@ McKuro/
 │   ├── Services/                   # Update (self-update) / Launcher / Notification / Redeem / Settings and the rest
 │   └── Infrastructure/             # SQLite (Microsoft.Data.Sqlite)
 ├── src/ThirdParty/Sparkle.Live2DView/  # vendored Live2D rendering control (MIT)
-└── tests/McKuro.Tests/             # xUnit unit tests (2040 cases)
+└── tests/McKuro.Tests/             # xUnit unit tests (2125 cases)
 ```
 
 ## Usage Guide
@@ -150,7 +150,7 @@ Every API account (KuroBBS / Cloud Wuthering Waves / Official Guide Site) signs 
 
 ### Live2D Model (Windows / macOS / Linux)
 
-The Cubism Core runtime and the two forms of 心 ship with the installer, so the model is on the Home page out of the box — no manual runtime placement or model import needed.
+The Cubism Core runtime ships with the installer; character models are not bundled. Place your Cubism model folder in `live2d/` or import one from Settings.
 
 In the **Live2D Model** block of Settings:
 
@@ -193,7 +193,7 @@ Settings checks GitHub Releases (default repository `ZPC5560/McKuro`); the updat
 
 ## Testing & CI
 
-- `tests/McKuro.Tests`: **2040 xUnit unit tests** (log decryption, gacha analysis, banner statistics, update pipeline, notifications, i18n, and more).
+- `tests/McKuro.Tests`: **2125 xUnit unit tests** (log decryption, gacha analysis, banner statistics, update pipeline, notifications, i18n, and more).
 - `build-and-test.yml`: build + test on Linux for every push/PR; release tags or manual dispatch run the full-platform AOT publishes and attach Release assets.
 - `website.yml`: rebuilds and deploys the website whenever `website/` or `website-src/` changes, failing on any drift between built output and committed artifacts.
 

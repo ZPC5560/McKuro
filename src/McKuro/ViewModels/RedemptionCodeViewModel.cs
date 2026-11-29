@@ -32,9 +32,19 @@ public sealed partial class RedemptionCodeViewModel : ViewModelBase
     [ObservableProperty]
     private RedemptionCodeItem? _selectedGlobal;
 
+    private bool _hasLoadedOnce;
+
     public RedemptionCodeViewModel()
     {
-        _ = LoadAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
+        if (!_hasLoadedOnce)
+        {
+            _hasLoadedOnce = true;
+            _ = LoadAsync();
+        }
     }
 
     [RelayCommand]
@@ -49,6 +59,7 @@ public sealed partial class RedemptionCodeViewModel : ViewModelBase
         {
             return;
         }
+        _hasLoadedOnce = true;
         IsLoading = true;
         try
         {

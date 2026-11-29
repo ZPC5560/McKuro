@@ -29,6 +29,7 @@ mkdir -p "$PKG/opt/McKuro" "$PKG/usr/share/applications" \
          "$PKG/usr/share/icons/hicolor/256x256/apps" "$PKG/usr/share/pixmaps"
 cp -R "$PUB"/. "$PKG/opt/McKuro/"
 find "$PKG/opt/McKuro" -name '*.pdb' -delete
+find "$PKG/opt/McKuro" -name '*.dbg' -delete
 rm -rf "$PKG/opt/McKuro/McKuro.dSYM"
 # hpatchz.exe 为 Windows 差分工具,Linux 包剔除
 rm -rf "$PKG/opt/McKuro/Assets/HpatchzResource"

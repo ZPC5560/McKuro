@@ -986,10 +986,12 @@ public sealed partial class TowerViewModel : ViewModelBase
                 if (message.Value == GameSessionEndReason.Finished)
                 {
                     recipient._lastLoadAt = DateTime.MinValue;
-                    _ = recipient.LoadAsync();
+                    if (recipient._hasLoadedOnce)
+                    {
+                        _ = recipient.LoadAsync();
+                    }
                 }
             });
-        _ = LoadAsync();
     }
 
     // ---------------- 页面可见时的自动刷新 ----------------
@@ -1104,7 +1106,7 @@ public sealed partial class TowerViewModel : ViewModelBase
     /// 失焦(切去玩游戏)不停表 —— 副屏边玩边看是真实场景,刷新节奏保持 20 秒不变。
     /// </para>
     /// </summary>
-    public void SetShellVisible(bool visible)
+    public override void SetShellVisible(bool visible)
     {
         if (_shellVisible == visible)
         {
@@ -1173,14 +1175,17 @@ public sealed partial class TowerViewModel : ViewModelBase
     public const int TabMatrix = 1;
     public const int TabSlash = 2;
 
+    private bool _hasLoadedOnce;
+
     /// <summary>
     /// 导航到深塔/海墟页时调用:重新拉取数据。
     /// 页面 VM 在 App 启动时就全部建好并只构造一次(见 MainWindowViewModel),构造函数里的
     /// 那次加载发生在启动瞬间;没有这个入口,页面上永远是启动那一刻的战绩快照
     /// —— 这正是"深塔海墟数据不刷新"的原因(游戏内打完再进来还是旧分,只能重启 App)。
     /// </summary>
-    public void OnNavigatedTo()
+    public override void OnNavigatedTo()
     {
+        _hasLoadedOnce = true;
         if (IsBusy)
         {
             // 加载中切了账号:结束后按新账号重载(LoadAsync 的 finally 里补跑)
@@ -1241,6 +1246,7 @@ public sealed partial class TowerViewModel : ViewModelBase
             return;
         }
         IsBusy = true;
+        _hasLoadedOnce = true;
         _lastLoadAt = DateTime.Now;
         _reloadPending = false;
         try

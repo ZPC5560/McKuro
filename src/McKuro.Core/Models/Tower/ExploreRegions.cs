@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Generic;
 
 namespace McKuro.Core.Models.Tower;
@@ -30,50 +31,50 @@ public static class ExploreRegionCatalog
     public const string OtherKey = "Other";
 
     /// <summary>国家/地区 id → 子地区列表(顺序即左栏展示顺序)。</summary>
-    private static readonly Dictionary<int, SubRegion[]> Map = new()
+    private static readonly FrozenDictionary<int, SubRegion[]> Map = new Dictionary<int, SubRegion[]>
     {
         // 瑝珑:今州(1.x 主线所在) + 梦州(3.5 开放玄方地界,含 46「梦枢天罗」)
         [1] =
         [
-            new SubRegion("Jinzhou", LabelKeyOf("Jinzhou"), new HashSet<int>
+            new SubRegion("Jinzhou", LabelKeyOf("Jinzhou"), new[]
             {
                 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14,
-            }),
-            new SubRegion("Mengzhou", LabelKeyOf("Mengzhou"), new HashSet<int>
+            }.ToFrozenSet()),
+            new SubRegion("Mengzhou", LabelKeyOf("Mengzhou"), new[]
             {
                 46, 44001, 44002, 44003, 44004,
-            }),
+            }.ToFrozenSet()),
         ],
         // 黎那汐塔:拉古那(2.0~2.3 多地 + 2.5 隐海试验场) / 七丘(2.4 七丘、2.6 桑古伊斯狩原)
         // 区域名与官方/社区地区页的辖地对齐:拉古那 13 个区域,七丘 2 个区域(七丘本体 + 桑古伊斯狩原)
         [3] =
         [
-            new SubRegion("Ragunna", LabelKeyOf("Ragunna"), new HashSet<int>
+            new SubRegion("Ragunna", LabelKeyOf("Ragunna"), new[]
             {
                 16, 17, 18, 19, 20, 21, 22, 23, 25, 27, 28, 32, 34,
-            }),
-            new SubRegion("Septimont", LabelKeyOf("Septimont"), new HashSet<int>
+            }.ToFrozenSet()),
+            new SubRegion("Septimont", LabelKeyOf("Septimont"), new[]
             {
                 33, 36,
-            }),
+            }.ToFrozenSet()),
         ],
         // 罗伊冰原:拉海洛(3.0) / 冰原地表(3.1) / 黯原(3.3) —— 三个子地区的区域名单与官方版本说明逐一核对过
         [4] =
         [
-            new SubRegion("LahaiRoi", LabelKeyOf("LahaiRoi"), new HashSet<int>
+            new SubRegion("LahaiRoi", LabelKeyOf("LahaiRoi"), new[]
             {
                 36102, 36105, 36106, 36107, 36108, 36109, 36110, 36111, 36112,
-            }),
-            new SubRegion("IceSurface", LabelKeyOf("IceSurface"), new HashSet<int>
+            }.ToFrozenSet()),
+            new SubRegion("IceSurface", LabelKeyOf("IceSurface"), new[]
             {
                 41001, 41002, 41004, 41005, 41006,
-            }),
-            new SubRegion("DarkPlain", LabelKeyOf("DarkPlain"), new HashSet<int>
+            }.ToFrozenSet()),
+            new SubRegion("DarkPlain", LabelKeyOf("DarkPlain"), new[]
             {
                 42001, 42002, 42003, 42004,
-            }),
+            }.ToFrozenSet()),
         ],
-    };
+    }.ToFrozenDictionary();
 
     /// <summary>该国家是否配置了子地区(没有配置的国家/地区保持扁平)。</summary>
     public static bool HasSubRegions(int countryId) => Map.ContainsKey(countryId);

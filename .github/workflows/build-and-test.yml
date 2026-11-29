@@ -100,6 +100,14 @@ jobs:
       - name: Publish (AOT, self-contained)
         run: dotnet publish src/McKuro/McKuro.csproj -c Release -r win-x64 --self-contained -p:PublishAot=true
 
+      # 排除调试符号/静态库/运行期日志(与 installer/setup.iss 口径一致,避免 ~280MB pdb 进入 artifact 与绿色 zip)
+      - name: Clean debug symbols & logs from publish dir
+        shell: pwsh
+        run: |
+          $pub = "src/McKuro/bin/Release/net10.0/win-x64/publish"
+          Get-ChildItem -Path $pub -Include *.pdb,*.lib -Recurse -File | Remove-Item -Force
+          Remove-Item -Path (Join-Path $pub "logs") -Recurse -Force -ErrorAction SilentlyContinue
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -170,8 +178,8 @@ jobs:
         run: |
           ver="${GITHUB_REF_NAME#v}"
           zip="McKuro-${{ matrix.rid }}-$ver.zip"
-          # 平铺打包(zip 根即程序目录,解压后 chmod +x 即可运行)
-          (cd "src/McKuro/bin/Release/net10.0/${{ matrix.rid }}/publish" && zip -qr "$GITHUB_WORKSPACE/$zip" .)
+          # 平铺打包(zip 根即程序目录,解压后 chmod +x 即可运行);排除调试符号与 Windows 专属载荷
+          (cd "src/McKuro/bin/Release/net10.0/${{ matrix.rid }}/publish" && zip -qr "$GITHUB_WORKSPACE/$zip" . -x '*.pdb' '*.dSYM' '*.dSYM/' '*.dSYM/*' '*HpatchzResource*')
           # 摘要不再作为资产上传(GitHub 自动为资产生成 sha256,见 Windows job 说明)
           cd "$GITHUB_WORKSPACE"
           gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
@@ -224,7 +232,8 @@ jobs:
         run: |
           ver="${GITHUB_REF_NAME#v}"
           tar="McKuro-linux-x64-$ver.tar.gz"
-          tar -czf "$GITHUB_WORKSPACE/$tar" -C "src/McKuro/bin/Release/net10.0/linux-x64/publish" .
+          # 排除调试符号与 Windows 专属载荷
+          tar --exclude='*.pdb' --exclude='*.dbg' --exclude='*.dSYM' --exclude='HpatchzResource' -czf "$GITHUB_WORKSPACE/$tar" -C "src/McKuro/bin/Release/net10.0/linux-x64/publish" .
           # 摘要不再作为资产上传(Linux 无自动更新资产;GitHub 为资产生成的 sha256 供手动下载自校验)
           cd "$GITHUB_WORKSPACE"
           gh release upload "$GITHUB_REF_NAME" "$tar" --clobber

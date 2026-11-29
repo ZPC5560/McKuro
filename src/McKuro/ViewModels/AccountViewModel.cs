@@ -415,7 +415,6 @@ public sealed partial class AccountViewModel : ViewModelBase
         // 自动进行同一账号判定
         RefreshSameAccountAuto();
         SelectInitialLoginCard();
-        _ = RefreshGameRoleLabelsAsync();
     }
 
     /// <summary>
@@ -425,7 +424,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     /// 若上一次校验仍在进行,则只做"当前账号已变"时的重跑(见 <see cref="ValidateSessionsAsync"/>)。
     /// </para>
     /// </summary>
-    public void OnNavigatedTo()
+    public override void OnNavigatedTo()
     {
         if (!_localPlayersLoaded)
         {

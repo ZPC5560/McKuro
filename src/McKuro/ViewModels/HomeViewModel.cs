@@ -391,6 +391,17 @@ public sealed partial class HomeViewModel : ViewModelBase
     /// <summary>每日数据倒计时(体力/结晶单质)每秒刷新。</summary>
     private readonly DispatcherTimer _countdownTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    private bool _isPageActive;
+    private bool _shellVisible = true;
+    private bool _hasLoadedOnce;
+    private bool _needsReload;
+
+    /// <summary>判断主页倒计时定时器是否应当运行(仅页面激活且主窗口可见时运行;纯函数供单测)。</summary>
+    public static bool ShouldRunCountdown(bool isPageActive, bool shellVisible)
+        => isPageActive && shellVisible;
+
+    public bool IsPageActive => _isPageActive;
+
     public HomeViewModel()
     {
         _countdownTimer.Tick += (_, _) => TickCountdowns();
@@ -400,22 +411,59 @@ public sealed partial class HomeViewModel : ViewModelBase
             {
                 if (message.Value == GameSessionEndReason.Finished)
                 {
-                    _ = recipient.RefreshDailyAsync();
+                    if (recipient._hasLoadedOnce)
+                    {
+                        _ = recipient.RefreshDailyAsync();
+                    }
+                    else
+                    {
+                        recipient._needsReload = true;
+                    }
                 }
             });
         // 设置页 Live2D 开关/导入/参数调整后即时同步(模型显示层由视图订阅属性变化重建)
         WeakReferenceMessenger.Default.Register<HomeViewModel, Live2DSettingsChangedMessage>(this,
             static (recipient, _) => recipient.RefreshLive2D());
-        RefreshState();
+        RefreshState(loadLocalAccounts: false);
         RefreshLive2D();
-        _ = RefreshDailyAsync();
         _ = RevealAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
+        if (!_hasLoadedOnce || _needsReload)
+        {
+            _hasLoadedOnce = true;
+            _needsReload = false;
+            _ = RefreshDailyAsync();
+        }
     }
 
     public override void SetPageActive(bool active)
     {
-        if (active)
+        if (_isPageActive == active)
         {
+            return;
+        }
+        _isPageActive = active;
+        SyncCountdownTimer();
+    }
+
+    public override void SetShellVisible(bool visible)
+    {
+        if (_shellVisible == visible)
+        {
+            return;
+        }
+        _shellVisible = visible;
+        SyncCountdownTimer();
+    }
+
+    private void SyncCountdownTimer()
+    {
+        if (ShouldRunCountdown(_isPageActive, _shellVisible))
+        {
+            TickCountdowns();
             _countdownTimer.Start();
         }
         else
@@ -439,7 +487,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         RevealOpacity = 1;
     }
 
-    private void RefreshState()
+    private void RefreshState(bool loadLocalAccounts = true)
     {
         IsInstalled = AppServices.Paths.IsGameInstalled;
         InstallStateText = IsInstalled ? LanguageService.Format("Launcher.GameReady") : LanguageService.Format("Launcher.NotInstalled");
@@ -454,8 +502,11 @@ public sealed partial class HomeViewModel : ViewModelBase
         var account = AppServices.KuroAccounts.Current;
         IsLoggedIn = account is not null;
         RebuildHomeAccountOptions();
-        // 后台枚举本地启动器登录凭证对应的全部角色(对齐 Haiyu 的账号列表数据源)
-        _ = LoadLocalAccountsAsync();
+        if (loadLocalAccounts)
+        {
+            // 后台枚举本地启动器登录凭证对应的全部角色(对齐 Haiyu 的账号列表数据源)
+            _ = LoadLocalAccountsAsync();
+        }
     }
 
     // ---------- 今日数据绑定账号(识别本地启动器登录凭证,与 Haiyu 账号列表同一数据源) ----------

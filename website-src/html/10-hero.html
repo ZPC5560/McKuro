@@ -27,6 +27,158 @@
       <p class="hero__meta mono">
         <span class="meta__pair"><span class="meta__ver">最新版 <b data-rail="version"><!--VER--></b></span><span class="meta__sep" aria-hidden="true">·</span><span class="meta__date" data-rail="date"><!--DATE--></span></span><span class="meta__sep meta__sep--os" aria-hidden="true">·</span><span class="meta__os">Windows / macOS / Linux</span>
       </p>
+
+      <!-- Hero promotional reel: 4-act live preview of the desktop app -->
+      <div class="promo" id="hero-promo" data-promo aria-roledescription="carousel" aria-label="McKuro 功能宣传动画">
+        <div class="promo__chrome">
+          <span class="promo__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="promo__title">McKuro</span>
+          <span class="promo__live" data-promo-status><span class="promo__live-dot" aria-hidden="true"></span><span>01 / 04 · 启动更新</span></span>
+          <button class="promo__play" type="button" data-promo-toggle aria-label="暂停宣传动画" aria-pressed="false">
+            <svg class="icon-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/></svg>
+            <svg class="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.7a.8.8 0 0 1 1.2-.68l8.1 5.3a.8.8 0 0 1 0 1.36l-8.1 5.3a.8.8 0 0 1-1.2-.68V2.7Z"/></svg>
+          </button>
+        </div>
+
+        <div class="promo__body">
+          <div class="promo__rail" style="--active:0" data-promo-rail aria-hidden="true">
+            <span class="promo__rail-pill"></span>
+            <button class="promo__rail-btn is-on" type="button" tabindex="-1" data-promo-go="0"><svg class="ico"><use href="#i-download-simple"></use></svg></button>
+            <button class="promo__rail-btn" type="button" tabindex="-1" data-promo-go="1"><svg class="ico"><use href="#i-house"></use></svg></button>
+            <button class="promo__rail-btn" type="button" tabindex="-1" data-promo-go="2"><svg class="ico"><use href="#i-chart-donut"></use></svg></button>
+            <button class="promo__rail-btn" type="button" tabindex="-1" data-promo-go="3"><svg class="ico"><use href="#i-trophy"></use></svg></button>
+          </div>
+
+          <div class="promo__stage">
+            <!-- Act 1: Launcher & speed waveform -->
+            <section class="pscene is-on" data-scene="0" data-label="01 / 04 · 启动更新" aria-label="启动与极速更新">
+              <div class="pscene__head">
+                <span class="pscene__h">差量更新与实时速率波形</span>
+                <span class="pscene__chip">Native AOT · 零依赖</span>
+              </div>
+              <div class="p-launch">
+                <div class="p-ring">
+                  <svg viewBox="0 0 92 92" aria-hidden="true">
+                    <circle class="p-ring__track" cx="46" cy="46" r="36"/>
+                    <circle class="p-ring__arc" cx="46" cy="46" r="36"/>
+                  </svg>
+                  <span class="p-ring__val"><b class="mono">78%</b><span>预下载</span></span>
+                </div>
+                <div class="p-speed">
+                  <div class="p-speed__top">
+                    <span class="p-speed__num mono">68.4<small>MB/s</small></span>
+                    <span class="p-speed__eta mono">剩余 01:42</span>
+                  </div>
+                  <svg class="p-wave" viewBox="0 0 280 50" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="p-wave-g" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#5A8DEE" stop-opacity=".34"/>
+                        <stop offset="100%" stop-color="#5A8DEE" stop-opacity="0"/>
+                      </linearGradient>
+                    </defs>
+                    <path class="p-wave__area" fill="url(#p-wave-g)" d="M0,44 C26,38 42,24 68,26 C94,28 112,14 142,16 C170,18 192,8 222,12 C246,15 262,9 276,10 L276,50 L0,50 Z"/>
+                    <path class="p-wave__line" d="M0,44 C26,38 42,24 68,26 C94,28 112,14 142,16 C170,18 192,8 222,12 C246,15 262,9 276,10"/>
+                    <circle class="p-wave__dot" cx="276" cy="10" r="6" fill="#5A8DEE" fill-opacity=".26"/>
+                    <circle class="p-wave__dot" cx="276" cy="10" r="3" fill="#2A5BC0"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="p-pills">
+                <span class="p-pill"><i></i>全量 / 精简分级预下载</span>
+                <span class="p-pill"><i></i>断点续传与自动备份</span>
+                <span class="p-pill"><i></i>DX11 / DLSS 参数管理</span>
+              </div>
+            </section>
+
+            <!-- Act 2: Daily overview & live countdown -->
+            <section class="pscene" data-scene="1" data-label="02 / 04 · 今日数据" aria-label="今日数据与倒计时">
+              <div class="pscene__head">
+                <span class="pscene__h">九项今日数据 · 回满实时倒计时</span>
+                <span class="pscene__chip pscene__chip--ok mono" data-promo-clock>05:35:48 后满</span>
+              </div>
+              <div class="p-daily">
+                <div class="p-stat" style="--st:20ms;--pct:77%">
+                  <span class="p-stat__top"><span>结晶波片</span><svg class="ico" aria-hidden="true"><use href="#i-lightning"></use></svg></span>
+                  <span class="p-stat__val"><b class="mono">184<i>/240</i></b><em class="mono">77%</em></span>
+                  <span class="p-stat__bar"><i></i></span>
+                </div>
+                <div class="p-stat" style="--st:80ms;--pct:45%">
+                  <span class="p-stat__top"><span>结晶单质</span><svg class="ico" aria-hidden="true"><use href="#i-sparkle"></use></svg></span>
+                  <span class="p-stat__val"><b class="mono">216<i>/480</i></b><em class="mono">45%</em></span>
+                  <span class="p-stat__bar"><i></i></span>
+                </div>
+                <div class="p-stat" style="--st:140ms;--pct:100%">
+                  <span class="p-stat__top"><span>每日活跃度</span><svg class="ico" aria-hidden="true"><use href="#i-star"></use></svg></span>
+                  <span class="p-stat__val"><b class="mono">100<i>/100</i></b><em class="mono">已满</em></span>
+                  <span class="p-stat__bar p-stat__bar--ok"><i></i></span>
+                </div>
+                <div class="p-stat" style="--st:200ms;--pct:67%">
+                  <span class="p-stat__top"><span>战歌同奏</span><svg class="ico" aria-hidden="true"><use href="#i-trophy"></use></svg></span>
+                  <span class="p-stat__val"><b class="mono">2<i>/3</i></b><em class="mono">剩 1 次</em></span>
+                  <span class="p-stat__bar"><i></i></span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Act 3: Gacha trend & 5-star analysis -->
+            <section class="pscene" data-scene="2" data-label="03 / 04 · 抽卡分析" aria-label="抽卡曲线与出货统计">
+              <div class="pscene__head">
+                <span class="pscene__h">每日抽数平滑曲线 · 保底与歪率</span>
+                <span class="pscene__chip">本地解密 / 云鸣潮</span>
+              </div>
+              <div class="p-gacha">
+                <div class="p-chart">
+                  <div class="p-chart__lbl"><span>每日抽数趋势</span><span class="mono">总计 328 抽</span></div>
+                  <svg viewBox="0 0 220 70" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="p-gacha-g" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#1677FF" stop-opacity=".35"/>
+                        <stop offset="100%" stop-color="#1677FF" stop-opacity=".02"/>
+                      </linearGradient>
+                    </defs>
+                    <line class="p-chart__grid" x1="0" y1="18" x2="220" y2="18"/>
+                    <line class="p-chart__grid" x1="0" y1="42" x2="220" y2="42"/>
+                    <line class="p-chart__grid" x1="0" y1="64" x2="220" y2="64"/>
+                    <path class="p-chart__area" fill="url(#p-gacha-g)" d="M0,62 C24,58 34,26 56,30 C78,34 94,52 118,46 C142,40 156,12 180,16 C198,19 208,38 220,34 L220,64 L0,64 Z"/>
+                    <path class="p-chart__line" d="M0,62 C24,58 34,26 56,30 C78,34 94,52 118,46 C142,40 156,12 180,16 C198,19 208,38 220,34"/>
+                  </svg>
+                </div>
+                <div class="p-pulls">
+                  <div class="p-pulls__head"><span>五星出货记录</span><span class="p-grade">S+</span></div>
+                  <div class="p-pull"><span class="p-pull__row"><span>守岸人</span><b class="mono">18 抽 · UP</b></span><span class="p-pull__track"><i class="p-pull__fill" style="--pct:24%;--st:120ms"></i></span></div>
+                  <div class="p-pull"><span class="p-pull__row"><span>椿</span><b class="mono">42 抽 · UP</b></span><span class="p-pull__track"><i class="p-pull__fill p-pull__fill--mid" style="--pct:54%;--st:210ms"></i></span></div>
+                  <div class="p-pull"><span class="p-pull__row"><span>维里奈</span><b class="mono">68 抽 · 歪</b></span><span class="p-pull__track"><i class="p-pull__fill p-pull__fill--warn" style="--pct:85%;--st:300ms"></i></span></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Act 4: Tower live tracking & lightweight engine -->
+            <section class="pscene" data-scene="3" data-label="04 / 04 · 深塔轻核" aria-label="深塔海墟与轻量内核">
+              <div class="pscene__head">
+                <span class="pscene__h">深塔海墟实时追踪 · 轻量化内核</span>
+                <span class="pscene__chip pscene__chip--ok">指纹无抖动刷新</span>
+              </div>
+              <div class="p-towers">
+                <div class="p-tcard" style="--st:20ms"><span class="p-tcard__name">逆境深塔</span><span class="p-tcard__score mono">30<small>/30★</small></span><span class="p-tcard__tag">满星达成</span></div>
+                <div class="p-tcard" style="--st:90ms"><span class="p-tcard__name">终焉矩阵</span><span class="p-tcard__score mono">100<small>%</small></span><span class="p-tcard__tag">当期通关</span></div>
+                <div class="p-tcard" style="--st:160ms"><span class="p-tcard__name">冥歌海墟</span><span class="p-tcard__score mono">5500</span><span class="p-tcard__tag">SSS 评级</span></div>
+              </div>
+              <div class="p-metrics">
+                <div class="p-metric" style="--st:220ms"><b class="mono">按需懒加载</b><span>12 页零冷启动风暴</span></div>
+                <div class="p-metric" style="--st:280ms"><b class="mono">~400 MB</b><span>高水位自动交还工作集</span></div>
+                <div class="p-metric" style="--st:340ms"><b class="mono">2125 项</b><span>自动化测试守卫全绿</span></div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div class="promo__bar" role="tablist" aria-label="宣传动画章节">
+          <button class="promo__seg is-on" type="button" role="tab" aria-selected="true" data-promo-go="0"><span class="promo__seg-lbl">01 启动更新</span><span class="promo__seg-track"><i class="promo__seg-fill"></i></span></button>
+          <button class="promo__seg" type="button" role="tab" aria-selected="false" data-promo-go="1"><span class="promo__seg-lbl">02 今日数据</span><span class="promo__seg-track"><i class="promo__seg-fill"></i></span></button>
+          <button class="promo__seg" type="button" role="tab" aria-selected="false" data-promo-go="2"><span class="promo__seg-lbl">03 抽卡分析</span><span class="promo__seg-track"><i class="promo__seg-fill"></i></span></button>
+          <button class="promo__seg" type="button" role="tab" aria-selected="false" data-promo-go="3"><span class="promo__seg-lbl">04 深塔轻核</span><span class="promo__seg-track"><i class="promo__seg-fill"></i></span></button>
+        </div>
+      </div>
     </div>
 
     <!-- Which form 心 is wearing. Buttons are generated by hero-figure.js; the group is

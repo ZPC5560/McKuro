@@ -57,7 +57,7 @@ public sealed class LocalFileVersion
 }
 
 /// <summary>游戏更新编排:检查更新、预下载、安装、启动。</summary>
-public sealed class GameUpdater : IGameUpdater
+public sealed partial class GameUpdater : IGameUpdater
 {
     /// <summary>预下载标记文件名(位于暂存目录内)。</summary>
     private const string MarkerFileName = "predownload.json";
@@ -616,7 +616,8 @@ public sealed class GameUpdater : IGameUpdater
     }
 
     /// <summary>版本号形态("3.7.0"/"3.7.0.1"),用于从补丁清单路径里挑出版本号。</summary>
-    private static readonly Regex VersionInPathRegex = new(@"\d+(?:\.\d+)+", RegexOptions.Compiled);
+    [GeneratedRegex(@"\d+(?:\.\d+)+")]
+    private static partial Regex VersionInPathRegex();
 
     /// <summary>
     /// 从服务端补丁清单提取历史版本号,新→旧排序。
@@ -676,7 +677,7 @@ public sealed class GameUpdater : IGameUpdater
             return null;
         }
         // 关键:先去重(游戏版本在路径里重复出现),再取第 2 个作为补丁目标版本
-        var distinct = VersionInPathRegex.Matches(config.IndexFile)
+        var distinct = VersionInPathRegex().Matches(config.IndexFile)
             .Select(m => m.Value)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();

@@ -676,6 +676,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </summary>
     private string _lastAppliedVideoSource = "";
 
+    private bool _hasLoadedOnce;
+    private bool _needsReload;
+
     public LauncherViewModel()
     {
         // 渠道唯一来源是设置(启动页不再单独维护一份下拉框 —— 已删掉那份从未被任何
@@ -685,7 +688,6 @@ public sealed partial class LauncherViewModel : ViewModelBase
         VideoEnabled = AppServices.Settings.Current.BackgroundVideoEnabled;
         _lastLoadedVideoSetting = AppServices.Settings.Current.BackgroundVideoEnabled;
         _lastAppliedVideoSource = VideoSourceFingerprint(AppServices.Settings.Current);
-        _ = LoadLauncherInfoAsync();
 
         // 游戏进程监控:状态驱动启动按钮文案(启动中→游戏中→启动游戏)与游戏结束动作
         AppServices.GameMonitor.StateChanged += OnGameSessionStateChanged;
@@ -697,19 +699,21 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             Dispatcher.UIThread.Post(() => r.OnGameDirectoryChanged(m.Value));
         });
-
-        // 已设置目录则自动检查更新(对齐 Haiyu 加载后自动检查)。
-        // 静默:结论落在标题卡/按钮/版本号,不刷状态栏(用户反馈"每次进页都弹一句已是最新")。
-        if (IsInstalled)
-        {
-            _ = CheckUpdateSilentlyAsync();
-        }
     }
 
     /// <summary>游戏目录变更处理:重新识别并自动加载(对齐 Haiyu 选目录后的自动识别)。</summary>
     private void OnGameDirectoryChanged(string gameRoot)
     {
         RefreshState();
+        if (!_hasLoadedOnce)
+        {
+            _needsReload = true;
+            if (!IsInstalled)
+            {
+                StatusText = string.IsNullOrEmpty(gameRoot) ? LanguageService.Format("Launcher.NoGameDir") : LanguageService.Format("Launcher.DirInvalid", GamePathResolver.ExeRootName);
+            }
+            return;
+        }
         _ = LoadLauncherInfoAsync();
         if (IsInstalled)
         {
@@ -724,9 +728,13 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <summary>
     /// 导航到启动页时调用:同步渠道/背景视频来源,配置变化时重新加载官方背景(无需重启)。
     /// </summary>
-    public void OnNavigatedTo()
+    public override void OnNavigatedTo()
     {
         var s = AppServices.Settings.Current;
+        var isFirstLoad = !_hasLoadedOnce;
+        _hasLoadedOnce = true;
+        var needInfoReload = isFirstLoad || _needsReload;
+        _needsReload = false;
 
         // 离开再回来时,上一页留下的"已是最新"之类一次性提示不该跟着回来
         // (它本来就是"刚才那次检查"的结论,不是当前状态)。
@@ -757,7 +765,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         var wantVideo = s.BackgroundVideoEnabled;
         // 官方背景若尚未成功加载过(没有可恢复的缓存),来源变化时也要补一次加载(见下方注释)。
         // 两个条件合并成一次调用:旧实现分两处各发一次,同一次导航可能并发两次加载(L25)。
-        if (wantVideo != _lastLoadedVideoSetting || serverChanged || (sourceChanged && !_officialBackgroundKnown))
+        if (needInfoReload || wantVideo != _lastLoadedVideoSetting || serverChanged || (sourceChanged && !_officialBackgroundKnown))
         {
             _lastLoadedVideoSetting = wantVideo;
             _ = LoadLauncherInfoAsync();

@@ -167,6 +167,28 @@ public partial class App : Application
             // Start 幂等,重复触发无副作用。
             window.Opened += (_, _) => _reminderScheduler?.Start();
 
+            // 优雅退出:先停掉后台调度器,再释放全局 DI 容器与文件日志句柄
+            desktop.Exit += (_, _) =>
+            {
+                try
+                {
+                    _scheduler?.Dispose();
+                }
+                catch (Exception)
+                {
+                    // 退出阶段忽略释放异常
+                }
+                try
+                {
+                    _reminderScheduler?.Dispose();
+                }
+                catch (Exception)
+                {
+                    // 退出阶段忽略释放异常
+                }
+                AppServices.Shutdown();
+            };
+
             // 单实例:主窗口就绪后开始监听「唤起」信号(次实例启动→本实例显示并聚焦)。
             SingleInstanceGuard.StartActivationListener();
 

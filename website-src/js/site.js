@@ -60,6 +60,125 @@
     }, { passive: true });
   }
 
+  /* ---------- 1b. hero promotional reel (4-act product showcase) ----------
+     Cycles smoothly through 4 signature workflows inside the hero window.
+     Respects prefers-reduced-motion (stays on act 1, still clickable), pauses on
+     hover/focus, off-screen (IntersectionObserver), or hidden tab, and drives the
+     bottom timeline progress fill purely on the compositor thread. */
+  var promo = $("[data-promo]");
+  if (promo) {
+    var pScenes = $$(".pscene", promo);
+    var pSegs = $$(".promo__seg", promo);
+    var pRailBtns = $$(".promo__rail-btn", promo);
+    var pRail = $("[data-promo-rail]", promo);
+    var pStatus = $("[data-promo-status] span:last-child", promo);
+    var pToggle = $("[data-promo-toggle]", promo);
+    var pClock = $("[data-promo-clock]", promo);
+    var PROMO_DUR = 4200;
+    var pIdx = 0;
+    var pRemaining = PROMO_DUR;
+    var pStartedAt = 0;
+    var pTimer = 0;
+    var pUserPaused = reduce;
+    var pHoverPaused = false;
+    var pInView = true;
+    var pClockSec = 5 * 3600 + 35 * 60 + 48;
+
+    var isPromoPaused = function () {
+      return pUserPaused || pHoverPaused || !pInView || document.hidden;
+    };
+
+    var syncPromoPause = function () {
+      var paused = isPromoPaused();
+      promo.setAttribute("data-paused", paused ? "true" : "false");
+      promo.setAttribute("data-user-paused", pUserPaused ? "true" : "false");
+      if (pToggle) {
+        pToggle.setAttribute("aria-pressed", String(pUserPaused));
+        pToggle.setAttribute("aria-label", pUserPaused ? "继续播放宣传动画" : "暂停宣传动画");
+      }
+      if (paused) {
+        if (pTimer) {
+          clearTimeout(pTimer);
+          pTimer = 0;
+          pRemaining = Math.max(200, pRemaining - (performance.now() - pStartedAt));
+        }
+      } else if (!pTimer && pScenes.length > 1) {
+        pStartedAt = performance.now();
+        pTimer = window.setTimeout(function () {
+          pTimer = 0;
+          showPromoScene((pIdx + 1) % pScenes.length);
+        }, pRemaining);
+      }
+    };
+
+    var showPromoScene = function (next) {
+      pIdx = ((next % pScenes.length) + pScenes.length) % pScenes.length;
+      if (pTimer) { clearTimeout(pTimer); pTimer = 0; }
+      pRemaining = PROMO_DUR;
+      if (pRail) { pRail.style.setProperty("--active", String(pIdx)); }
+      pScenes.forEach(function (sc, i) {
+        var on = i === pIdx;
+        sc.classList.toggle("is-on", on);
+        if (on && pStatus) { pStatus.textContent = sc.getAttribute("data-label") || ""; }
+      });
+      pRailBtns.forEach(function (b, i) { b.classList.toggle("is-on", i === pIdx); });
+      pSegs.forEach(function (seg, i) {
+        var on = i === pIdx;
+        seg.classList.remove("is-on");
+        seg.classList.toggle("is-done", i < pIdx);
+        seg.setAttribute("aria-selected", String(on));
+        if (on) {
+          void seg.offsetWidth; // restart progress bar cleanly from 0
+          seg.classList.add("is-on");
+        }
+      });
+      syncPromoPause();
+    };
+
+    $$("[data-promo-go]", promo).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var target = parseInt(btn.getAttribute("data-promo-go"), 10);
+        if (!isNaN(target)) { showPromoScene(target); }
+      });
+    });
+
+    if (pToggle) {
+      pToggle.addEventListener("click", function () {
+        pUserPaused = !pUserPaused;
+        syncPromoPause();
+      });
+    }
+
+    promo.addEventListener("pointerenter", function () { pHoverPaused = true; syncPromoPause(); });
+    promo.addEventListener("pointerleave", function () { pHoverPaused = false; syncPromoPause(); });
+    promo.addEventListener("focusin", function () { pHoverPaused = true; syncPromoPause(); });
+    promo.addEventListener("focusout", function (e) {
+      if (!promo.contains(e.relatedTarget)) { pHoverPaused = false; syncPromoPause(); }
+    });
+
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (en) {
+        pInView = en[0].isIntersecting;
+        syncPromoPause();
+      }, { threshold: 0.1 }).observe(promo);
+    }
+    document.addEventListener("visibilitychange", syncPromoPause);
+
+    /* Tick the Act 2 stamina countdown once per second only while visible & running */
+    if (pClock && !reduce) {
+      window.setInterval(function () {
+        if (!pInView || document.hidden || pIdx !== 1) { return; }
+        pClockSec = pClockSec > 1 ? pClockSec - 1 : 5 * 3600 + 35 * 60 + 48;
+        var h = String(Math.floor(pClockSec / 3600)).padStart(2, "0");
+        var m = String(Math.floor((pClockSec % 3600) / 60)).padStart(2, "0");
+        var s = String(pClockSec % 60).padStart(2, "0");
+        pClock.textContent = h + ":" + m + ":" + s + " 后满";
+      }, 1000);
+    }
+
+    showPromoScene(0);
+  }
+
   /* ---------- 2. reveal on scroll ----------
      Deliberately narrow. A landing page that animates every section turns reading
      into waiting, and each extra reveal devalues the next one. The moments kept:

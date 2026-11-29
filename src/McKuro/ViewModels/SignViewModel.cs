@@ -72,17 +72,39 @@ public sealed partial class SignViewModel : ViewModelBase
     /// <summary>签到历史统计(按物品聚合,星声置顶,参照 WutheringWavesTool signHistoryListView)。</summary>
     public ObservableCollection<McKuro.Core.Models.Kuro.SignRecordItem> SignHistory { get; } = [];
 
+    private bool _hasLoadedOnce;
+    private bool _needsReload;
+
     public SignViewModel()
     {
         _autoSignEnabled = AppServices.Settings.Current.AutoSignEnabled;
         RefreshAutoRunStatusText();
-        RefreshAccount();
+        RefreshAccount(triggerRemote: false);
 
         // 账号页登录/切号/移除后自动刷新本页(与 RolesViewModel 同一消息源)
         WeakReferenceMessenger.Default.Register<SignViewModel, RolesRefreshRequestedMessage>(this, static (recipient, _) =>
         {
-            recipient.RefreshAccount();
+            if (recipient._hasLoadedOnce)
+            {
+                recipient.RefreshAccount(triggerRemote: true);
+            }
+            else
+            {
+                recipient._needsReload = true;
+                recipient.RefreshAccount(triggerRemote: false);
+            }
         });
+    }
+
+    public override void OnNavigatedTo()
+    {
+        RefreshAutoRunStatusText();
+        if (!_hasLoadedOnce || _needsReload)
+        {
+            _hasLoadedOnce = true;
+            _needsReload = false;
+            RefreshAccount(triggerRemote: true);
+        }
     }
 
     partial void OnAutoSignEnabledChanged(bool value)
@@ -98,7 +120,7 @@ public sealed partial class SignViewModel : ViewModelBase
             : LanguageService.Format("Sign.AutoPending");
     }
 
-    private void RefreshAccount()
+    private void RefreshAccount(bool triggerRemote = true)
     {
         var accounts = AppServices.KuroAccounts.GetAccounts();
         IsLoggedIn = accounts.Count > 0;
@@ -106,8 +128,11 @@ public sealed partial class SignViewModel : ViewModelBase
         OnPropertyChanged(nameof(AccountTooltipText));
         if (accounts.Count > 0)
         {
-            // 异步校验各账号 token 并拉取全部角色(失效账号只提示,不自动移除)
-            _ = RefreshAllAccountsAsync(accounts);
+            if (triggerRemote)
+            {
+                // 异步校验各账号 token 并拉取全部角色(失效账号只提示,不自动移除)
+                _ = RefreshAllAccountsAsync(accounts);
+            }
         }
         else if (_refreshingRoles)
         {
@@ -214,6 +239,7 @@ public sealed partial class SignViewModel : ViewModelBase
         }
         _refreshingRoles = true;
         _rerunRefreshPending = false;
+        _hasLoadedOnce = true;
         IsBusy = true;
         // 本轮代次:旧一轮遗留的签到状态查询(后台)据此丢弃,不覆盖新一轮的奖励格子/历史
         var generation = ++_refreshGeneration;

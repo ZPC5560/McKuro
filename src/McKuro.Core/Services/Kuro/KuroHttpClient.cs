@@ -49,10 +49,43 @@ internal sealed class KuroHttpClient
             request.Headers.TryAddWithoutValidation(key, value);
         }
 
-        var encoded = new FormUrlEncodedContent(form ?? []);
-        var query = encoded.ReadAsStringAsync().GetAwaiter().GetResult();
+        var query = EncodeFormUrlEncoded(form);
         request.Content = new StringContent(query, Encoding.UTF8, "application/x-www-form-urlencoded");
         return request;
+    }
+
+    /// <summary>
+    /// 纯同步 application/x-www-form-urlencoded 编码,与 <see cref="FormUrlEncodedContent"/> 逐字节等价
+    /// (UTF-8 percent-encoding + 空格编码为 <c>+</c>),避免 <c>ReadAsStringAsync().GetAwaiter().GetResult()</c> 同步阻塞。
+    /// </summary>
+    internal static string EncodeFormUrlEncoded(Dictionary<string, string>? form)
+    {
+        if (form is null || form.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder();
+        foreach (var (key, value) in form)
+        {
+            if (sb.Length > 0)
+            {
+                sb.Append('&');
+            }
+            sb.Append(EncodeFormPart(key));
+            sb.Append('=');
+            sb.Append(EncodeFormPart(value));
+        }
+        return sb.ToString();
+    }
+
+    private static string EncodeFormPart(string? data)
+    {
+        if (string.IsNullOrEmpty(data))
+        {
+            return string.Empty;
+        }
+        return Uri.EscapeDataString(data).Replace("%20", "+", StringComparison.Ordinal);
     }
 
     /// <summary>构造设备指纹头(android 客户端风格)。</summary>

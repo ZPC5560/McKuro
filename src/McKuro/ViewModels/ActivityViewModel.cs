@@ -246,9 +246,19 @@ public sealed partial class ActivityViewModel : ViewModelBase
         return ticks;
     }
 
+    private bool _hasLoadedOnce;
+
     public ActivityViewModel()
     {
-        _ = LoadAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
+        if (!_hasLoadedOnce)
+        {
+            _hasLoadedOnce = true;
+            _ = LoadAsync();
+        }
     }
 
     [RelayCommand]
@@ -260,6 +270,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
         {
             return;
         }
+        _hasLoadedOnce = true;
         IsBusy = true;
         System.Console.Error.WriteLine("MCKURO-GANTT load begin");
         try

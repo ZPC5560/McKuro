@@ -653,6 +653,9 @@ public sealed partial class RolesViewModel : ViewModelBase
 
     public IReadOnlyList<string> SortOptions { get; } = [SortByStar, SortByName];
 
+    private bool _hasLoadedOnce;
+    private bool _needsReload;
+
     public RolesViewModel(IMessenger? messenger = null)
     {
         _messenger = messenger ?? WeakReferenceMessenger.Default;
@@ -668,9 +671,6 @@ public sealed partial class RolesViewModel : ViewModelBase
             : LanguageService.Format("Roles.GuideNotLoggedIn");
         // 详情导航项(带达成度标识;状态由攻略数据刷新)
         InitializeDetailSections();
-        // 默认加载本地缓存,不自动请求库街区(频繁访问易触发账号风控);
-        // 在线获取分两层:「同步」按钮只拉角色列表,角色详情在选中角色时按需单发
-        LoadFromLocal();
 
         // 登录/切号后自动同步 → 仅读缓存:在线列表获取依赖用户点击「同步」,详情按选择角色时拉取
         _messenger.Register<RolesViewModel, RolesRefreshRequestedMessage>(this, static (recipient, message) =>
@@ -679,7 +679,14 @@ public sealed partial class RolesViewModel : ViewModelBase
             recipient.CancelRoleSync();
             recipient.TokenText = AppServices.Settings.Current.KujiequToken;
             recipient.RoleIdText = AppServices.Settings.Current.RoleId;
-            recipient.LoadFromLocal();
+            if (recipient._hasLoadedOnce)
+            {
+                recipient.LoadFromLocal();
+            }
+            else
+            {
+                recipient._needsReload = true;
+            }
         });
     }
 
@@ -881,8 +888,17 @@ public sealed partial class RolesViewModel : ViewModelBase
     /// 表现为"必须点同步才有攻略数据"。进入页面时补一次即可,已有数据则不重复请求。
     /// </para>
     /// </summary>
-    public void OnNavigatedTo()
+    public override void OnNavigatedTo()
     {
+        if (!_hasLoadedOnce || _needsReload)
+        {
+            _hasLoadedOnce = true;
+            _needsReload = false;
+            // 默认加载本地缓存,不自动请求库街区(频繁访问易触发账号风控);
+            // 在线获取分两层:「同步」按钮只拉角色列表,角色详情在选中角色时按需单发
+            LoadFromLocal();
+            return;
+        }
         if (SelectedRole is null)
         {
             return;
@@ -2192,6 +2208,8 @@ public sealed partial class RolesViewModel : ViewModelBase
     [RelayCommand]
     private void LoadFromLocal()
     {
+        _hasLoadedOnce = true;
+        _needsReload = false;
         var accountId = CurrentAccountId;
         var result = AppServices.Roles.LoadFromCache(accountId, RoleIdText);
         if (result.IsSuccess)

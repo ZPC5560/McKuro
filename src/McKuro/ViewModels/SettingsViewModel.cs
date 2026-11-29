@@ -152,7 +152,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <c>Settings.Current.ResourceLevel</c>),而本 VM 只在构造时读过一次 —— 进页时重新同步显示(M37)。
     /// <para>需要由 MainWindowViewModel.NavigateTo 在切到设置页时调用。</para>
     /// </summary>
-    public void OnNavigatedTo()
+    public override void OnNavigatedTo()
     {
         // 更新包占用按需重算:目录内容只在下载/安装/清理时变化,进页刷新一次即可,
         // 不必常驻轮询(单次枚举最多几百个文件 + 几次 syscall)。

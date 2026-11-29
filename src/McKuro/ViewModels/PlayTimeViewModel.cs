@@ -64,6 +64,9 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
 
     public ObservableCollection<PlayHourCell> HourlyCells { get; } = [];
 
+    private bool _hasLoadedOnce;
+    private bool _needsReload;
+
     public PlayTimeViewModel()
     {
         // 游戏进程正常退出后重新解析日志(游玩期间产生的新时段要计入今日时长)
@@ -72,12 +75,32 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
             {
                 if (message.Value == GameSessionEndReason.Finished)
                 {
-                    _ = recipient.AnalyzeAsync();
+                    if (recipient._hasLoadedOnce)
+                    {
+                        _ = recipient.AnalyzeAsync();
+                    }
+                    else
+                    {
+                        recipient._needsReload = true;
+                    }
                 }
             });
-        RefreshFromDb();
-        // 进入页面自动解析日志(页面不再提供"解析日志"按钮)
-        _ = AnalyzeAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
+        if (!_hasLoadedOnce)
+        {
+            _hasLoadedOnce = true;
+            _needsReload = false;
+            RefreshFromDb();
+            _ = AnalyzeAsync();
+        }
+        else if (_needsReload)
+        {
+            _needsReload = false;
+            _ = AnalyzeAsync();
+        }
     }
 
     /// <summary>重新解析游戏日志并刷新统计。</summary>
@@ -88,6 +111,7 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
         {
             return;
         }
+        _hasLoadedOnce = true;
         IsBusy = true;
         try
         {

@@ -93,7 +93,13 @@ public sealed class LauncherInfoService
         {
             AutomaticDecompression = System.Net.DecompressionMethods.All,
             ConnectTimeout = TimeSpan.FromSeconds(8),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         };
+        // 系统代理:macOS 上 HttpClient.DefaultProxy 不读系统代理,与 AppServices / AsyncImage / CloudGameService 对齐显式注入
+        if (McKuro.Core.Services.Infrastructure.SystemProxyDetector.Detect() is { } proxy)
+        {
+            handler.Proxy = proxy;
+        }
         var client = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromSeconds(12),

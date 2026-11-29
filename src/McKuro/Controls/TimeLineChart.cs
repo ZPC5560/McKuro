@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using McKuro.Core.Models.Gacha;
 
@@ -75,22 +76,108 @@ public sealed class TimeLineChart : Control
         return sb.ToString();
     }
 
-    // ---- 配色(对齐抽卡页浅色底 + 品牌蓝) ----
-    private static readonly IBrush CurveBrush = new SolidColorBrush(Color.Parse("#1677FF"));
-    private static readonly IBrush GridBrush = new SolidColorBrush(Color.Parse("#E5E6EB"));
-    private static readonly IBrush AxisTextBrush = new SolidColorBrush(Color.Parse("#86909C"));
-    private static readonly IBrush AxisDateBrush = new SolidColorBrush(Color.Parse("#C9CDD4"));
-    private static readonly IBrush EmptyBrush = new SolidColorBrush(Color.Parse("#C9CDD4"));
-    private static readonly IBrush FillBrush = new LinearGradientBrush
+    /// <summary>
+    /// 主题配色快照(浅色/深色各预缓存一份静态实例,渲染期按 <see cref="StyledElement.ActualThemeVariant"/>
+    /// 直接复用,避免每帧新建画刷与画笔)。
+    /// </summary>
+    public sealed class ChartPalette
     {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops =
+        public required IBrush CurveBrush { get; init; }
+        public required IBrush GridBrush { get; init; }
+        public required IBrush AxisTextBrush { get; init; }
+        public required IBrush AxisDateBrush { get; init; }
+        public required IBrush EmptyBrush { get; init; }
+        public required IBrush FillBrush { get; init; }
+        public required IBrush HoverDotFillBrush { get; init; }
+        public required IBrush TipBgBrush { get; init; }
+        public required Pen GridPen { get; init; }
+        public required Pen AxisPen { get; init; }
+        public required Pen CurvePen { get; init; }
+        public required Pen HoverDotPen { get; init; }
+    }
+
+    // ---- 配色:浅色保持既有精确色值(零视觉回归),深色对齐 App.axaml 语义色板 ----
+    private static readonly ChartPalette LightPalette = CreateLightPalette();
+    private static readonly ChartPalette DarkPalette = CreateDarkPalette();
+
+    private static ChartPalette CreateLightPalette()
+    {
+        var curve = new SolidColorBrush(Color.Parse("#1677FF"));
+        var grid = new SolidColorBrush(Color.Parse("#E5E6EB"));
+        var axisText = new SolidColorBrush(Color.Parse("#86909C"));
+        var axisDate = new SolidColorBrush(Color.Parse("#C9CDD4"));
+        var empty = new SolidColorBrush(Color.Parse("#C9CDD4"));
+        var fill = new LinearGradientBrush
         {
-            new GradientStop(Color.Parse("#661677FF"), 0),
-            new GradientStop(Color.Parse("#051677FF"), 1),
-        },
-    };
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.Parse("#661677FF"), 0),
+                new GradientStop(Color.Parse("#051677FF"), 1),
+            },
+        };
+        var tipBg = new SolidColorBrush(Color.FromArgb(235, 24, 30, 42));
+        return new ChartPalette
+        {
+            CurveBrush = curve,
+            GridBrush = grid,
+            AxisTextBrush = axisText,
+            AxisDateBrush = axisDate,
+            EmptyBrush = empty,
+            FillBrush = fill,
+            HoverDotFillBrush = Brushes.White,
+            TipBgBrush = tipBg,
+            GridPen = new Pen(grid, 1),
+            AxisPen = new Pen(axisText, 1),
+            CurvePen = new Pen(curve, 2),
+            HoverDotPen = new Pen(curve, 2),
+        };
+    }
+
+    private static ChartPalette CreateDarkPalette()
+    {
+        // 对齐 App.axaml Dark 语义色板:
+        // McKuroAccent/SemiColorPrimary=#5A8DEE, McKuroNavDivider=#26FFFFFF,
+        // McKuroInputStroke=#4DFFFFFF, SemiColorText2=#99FFFFFF, SemiColorBg2=#94141D32
+        var curve = new SolidColorBrush(Color.Parse("#5A8DEE"));
+        var grid = new SolidColorBrush(Color.Parse("#26FFFFFF"));
+        var axisLine = new SolidColorBrush(Color.Parse("#4DFFFFFF"));
+        var axisText = new SolidColorBrush(Color.Parse("#99FFFFFF"));
+        var axisDate = new SolidColorBrush(Color.Parse("#80FFFFFF"));
+        var empty = new SolidColorBrush(Color.Parse("#73FFFFFF"));
+        var fill = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.Parse("#665A8DEE"), 0),
+                new GradientStop(Color.Parse("#055A8DEE"), 1),
+            },
+        };
+        var hoverDotFill = new SolidColorBrush(Color.Parse("#FF141D32"));
+        var tipBg = new SolidColorBrush(Color.FromArgb(242, 35, 48, 74));
+        return new ChartPalette
+        {
+            CurveBrush = curve,
+            GridBrush = grid,
+            AxisTextBrush = axisText,
+            AxisDateBrush = axisDate,
+            EmptyBrush = empty,
+            FillBrush = fill,
+            HoverDotFillBrush = hoverDotFill,
+            TipBgBrush = tipBg,
+            GridPen = new Pen(grid, 1),
+            AxisPen = new Pen(axisLine, 1),
+            CurvePen = new Pen(curve, 2),
+            HoverDotPen = new Pen(curve, 2),
+        };
+    }
+
+    /// <summary>按主题变体返回静态预缓存配色(Dark 返回深色系,其余回退浅色系)。</summary>
+    public static ChartPalette ResolvePalette(ThemeVariant? variant)
+        => variant == ThemeVariant.Dark ? DarkPalette : LightPalette;
 
     private static readonly int[] NiceSteps =
         [1, 2, 3, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
@@ -138,6 +225,12 @@ public sealed class TimeLineChart : Control
         ValuesProperty.Changed.AddClassHandler<TimeLineChart>((o, _) => o.OnDataChanged());
         LabelsProperty.Changed.AddClassHandler<TimeLineChart>((o, _) => o.OnDataChanged());
         TipsProperty.Changed.AddClassHandler<TimeLineChart>((o, _) => o.OnDataChanged());
+    }
+
+    public TimeLineChart()
+    {
+        // 自身事件订阅(不挂到外部对象,无泄漏):切主题时立刻作废旧色值的 FormattedText 缓存并重绘。
+        ActualThemeVariantChanged += OnActualThemeVariantChanged;
     }
 
     // 当前订阅的三个集合(同 SpeedTrendChart:具名处理器 + 换集合时退订)。
@@ -218,18 +311,28 @@ public sealed class TimeLineChart : Control
     private static readonly Typeface BoldTypeface = new(
         FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
 
-    // 静态 Pen:brushes 均为本类静态资源,Pen 可安全共享;免每次 Render/网格线 new Pen。
-    private static readonly Pen GridPen = new(GridBrush, 1);
-    private static readonly Pen AxisPen = new(AxisTextBrush, 1);
-    private static readonly Pen CurvePen = new(CurveBrush, 2);
-    private static readonly Pen HoverDotPen = new(CurveBrush, 2);
-
     // 文本形状化(FormattedText)缓存:悬浮重绘只随 _hoverIndex 变化,
     // 刻度/日期标签文本不变,复用可免每帧 ~10 次文本 shaping。
+    // 主题切换时必须清空(FormattedText 烘焙了画刷引用),避免深浅主题混用旧色字。
     private readonly Dictionary<int, FormattedText> _tickTexts = new();
     private readonly Dictionary<string, FormattedText> _dateTexts = new(StringComparer.Ordinal);
     private FormattedText? _emptyText;
+    private bool? _cachedThemeIsDark;
     private readonly List<Point> _points = new();
+
+    private void OnActualThemeVariantChanged(object? sender, EventArgs e)
+    {
+        ClearTextCaches();
+        InvalidateVisual();
+    }
+
+    private void ClearTextCaches()
+    {
+        _tickTexts.Clear();
+        _dateTexts.Clear();
+        _emptyText = null;
+        _cachedThemeIsDark = null;
+    }
 
     /// <summary>
     /// 安全夹取:<paramref name="max"/> 小于 <paramref name="min"/> 时退化为 <paramref name="min"/>。
@@ -252,7 +355,6 @@ public sealed class TimeLineChart : Control
     }
 
     // ---- 悬浮提示状态 ----
-    private static readonly IBrush TipBgBrush = new SolidColorBrush(Color.FromArgb(235, 24, 30, 42));
     private static readonly IBrush TipTextBrush = Brushes.White;
     private int _hoverIndex = -1;
 
@@ -305,6 +407,16 @@ public sealed class TimeLineChart : Control
             return;
         }
 
+        // 主题配色与文本缓存同步:切主题后若尚未经由事件清过缓存,这里兜底失效,避免混用旧色字
+        var variant = ActualThemeVariant;
+        var isDark = variant == ThemeVariant.Dark;
+        if (_cachedThemeIsDark != isDark)
+        {
+            ClearTextCaches();
+            _cachedThemeIsDark = isDark;
+        }
+        var palette = ResolvePalette(variant);
+
         // 布局:左侧单位刻度栏 + 绘图区,底部日期带
         const double axisLeft = 36;
         const double plotTop = 12;
@@ -316,7 +428,7 @@ public sealed class TimeLineChart : Control
         var values = Values;
         if (values is null || values.Count == 0)
         {
-            var empty = _emptyText ??= Text(McKuro.Services.LanguageService.Format("Gacha.ChartEmpty"), 12, EmptyBrush);
+            var empty = _emptyText ??= Text(McKuro.Services.LanguageService.Format("Gacha.ChartEmpty"), 12, palette.EmptyBrush);
             context.DrawText(empty, new Point((width - empty.Width) / 2, (height - empty.Height) / 2));
             return;
         }
@@ -339,17 +451,17 @@ public sealed class TimeLineChart : Control
         foreach (var tick in ticks)
         {
             var y = YFor(tick);
-            context.DrawLine(GridPen, new Point(axisLeft, y), new Point(width - 8, y));
+            context.DrawLine(palette.GridPen, new Point(axisLeft, y), new Point(width - 8, y));
             if (!_tickTexts.TryGetValue(tick, out var label))
             {
-                label = Text(tick.ToString(CultureInfo.InvariantCulture), 10, AxisTextBrush);
+                label = Text(tick.ToString(CultureInfo.InvariantCulture), 10, palette.AxisTextBrush);
                 _tickTexts[tick] = label;
             }
             var ly = SafeClamp(y - label.Height / 2, 1, height - label.Height - 1);
             context.DrawText(label, new Point(axisLeft - 6 - label.Width, ly));
         }
         // 底部轴线稍深
-        context.DrawLine(AxisPen, new Point(axisLeft, plotBottom), new Point(width - 8, plotBottom));
+        context.DrawLine(palette.AxisPen, new Point(axisLeft, plotBottom), new Point(width - 8, plotBottom));
 
         // 数据点(像素坐标,复用列表避免每帧分配)
         var n = values.Count;
@@ -365,7 +477,7 @@ public sealed class TimeLineChart : Control
 
         if (n == 1)
         {
-            context.DrawEllipse(CurveBrush, null, points[0], 3, 3);
+            context.DrawEllipse(palette.CurveBrush, null, points[0], 3, 3);
             return;
         }
 
@@ -402,14 +514,14 @@ public sealed class TimeLineChart : Control
         {
             SmoothFigure(g, true);
         }
-        context.DrawGeometry(FillBrush, null, fill);
+        context.DrawGeometry(palette.FillBrush, null, fill);
 
         var line = new StreamGeometry();
         using (var g = line.Open())
         {
             SmoothFigure(g, false);
         }
-        context.DrawGeometry(null, CurvePen, line);
+        context.DrawGeometry(null, palette.CurvePen, line);
 
         // 底部稀疏日期(最多 6 个,避免拥挤重叠)
         if (Labels is not null && Labels.Count > 0)
@@ -420,7 +532,7 @@ public sealed class TimeLineChart : Control
                 var key = Labels[Math.Min(i, Labels.Count - 1)] ?? "";
                 if (!_dateTexts.TryGetValue(key, out var label))
                 {
-                    label = Text(key, 10, AxisDateBrush);
+                    label = Text(key, 10, palette.AxisDateBrush);
                     _dateTexts[key] = label;
                 }
                 var x = SafeClamp(points[i].X - label.Width / 2, 0, width - label.Width);
@@ -432,7 +544,7 @@ public sealed class TimeLineChart : Control
         if (_hoverIndex >= 0 && _hoverIndex < n)
         {
             var pt = points[_hoverIndex];
-            context.DrawEllipse(Brushes.White, HoverDotPen, pt, 4.5, 4.5);
+            context.DrawEllipse(palette.HoverDotFillBrush, palette.HoverDotPen, pt, 4.5, 4.5);
 
             var tip = Tips is not null && _hoverIndex < Tips.Count
                 ? Tips[_hoverIndex]
@@ -464,7 +576,7 @@ public sealed class TimeLineChart : Control
                         by = Math.Max(6, height - boxH - 6);
                     }
                 }
-                context.FillRectangle(TipBgBrush, new Rect(bx, by, boxW, boxH), 6f);
+                context.FillRectangle(palette.TipBgBrush, new Rect(bx, by, boxW, boxH), 6f);
                 var ty = by + 7;
                 foreach (var t in texts)
                 {

@@ -124,28 +124,53 @@ public sealed class SpeedTrendChart : Control
     }
 
     private INotifyCollectionChanged? _observed;
+    private bool _attached;
 
     private void OnValuesChanged()
     {
-        // 集合实例换了才重订阅,避免同一集合被多次赋值时叠出一堆事件处理器。
-        var collection = Values as INotifyCollectionChanged;
-        if (!ReferenceEquals(_observed, collection))
+        if (_attached)
         {
-            if (_observed is not null)
-            {
-                _observed.CollectionChanged -= OnCollectionChanged;
-            }
-            _observed = collection;
-            if (_observed is not null)
-            {
-                _observed.CollectionChanged += OnCollectionChanged;
-            }
+            Resubscribe(Values as INotifyCollectionChanged);
         }
         Dispatcher.UIThread.Post(InvalidateVisual);
     }
 
+    /// <summary>按目标集合重订阅(实例未变则不动,避免叠加处理器)。</summary>
+    private void Resubscribe(INotifyCollectionChanged? next)
+    {
+        if (ReferenceEquals(_observed, next))
+        {
+            return;
+        }
+        if (_observed is not null)
+        {
+            _observed.CollectionChanged -= OnCollectionChanged;
+        }
+        _observed = next;
+        if (_observed is not null)
+        {
+            _observed.CollectionChanged += OnCollectionChanged;
+        }
+    }
+
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         => Dispatcher.UIThread.Post(InvalidateVisual);
+
+    /// <summary>挂上视觉树才订阅:视图被丢弃(离开启动页)时退订,常驻 ViewModel 的集合不再引用本控件。</summary>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _attached = true;
+        Resubscribe(Values as INotifyCollectionChanged);
+        InvalidateVisual();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _attached = false;
+        Resubscribe(null);
+    }
 
     private Pen? _linePen;
     private IBrush? _linePenBrush;
@@ -195,13 +220,11 @@ public sealed class SpeedTrendChart : Control
             return;
         }
 
-        var stepX = take > 1 ? width / (take - 1) : width;
-
         // 末端光点有半径,若最后一个点正好压在画布右沿会被 ClipToBounds 切掉半边(看起来像一条断线);
         // 贝塞尔控制点也可能轻微超出上下边距。这里左右各让出光晕半径,上下留 VerticalPadding。
         var rightInset = ShowLastPoint ? 5.0 : 0.0;
         var usableWidth = Math.Max(1, width - rightInset);
-        stepX = take > 1 ? usableWidth / (take - 1) : usableWidth;
+        var stepX = take > 1 ? usableWidth / (take - 1) : usableWidth;
 
         var points = _points;
         points.Clear();
@@ -215,10 +238,23 @@ public sealed class SpeedTrendChart : Control
             points.Add(new Point(x, y));
         }
 
-        // ---------- 面积(曲线 → 底边闭合) ----------
+        // 提前算一次离地高度与切线斜率,面积填充与曲线描边共用,避免每帧重复计算
+        double[]? slopes = null;
         if (points.Count >= 2)
         {
-            var area = BuildCurve(points, baselineY, closeToBottom: baselineY);
+            var heights = new double[points.Count];
+            for (var i = 0; i < points.Count; i++)
+            {
+                // 离地高度:恒为正,量纲与速度一致;两侧对称的曲线在这里才有正确的峰谷方向
+                heights[i] = baselineY - points[i].Y;
+            }
+            slopes = SpeedChartMath.Slopes(heights);
+        }
+
+        // ---------- 面积(曲线 → 底边闭合) ----------
+        if (slopes is not null)
+        {
+            var area = BuildCurve(points, slopes, closeToBottom: baselineY);
             context.DrawGeometry(FillBrush, null, area);
         }
 
@@ -248,9 +284,9 @@ public sealed class SpeedTrendChart : Control
             _linePenBrush = LineBrush;
             _linePenThickness = LineThickness;
         }
-        if (points.Count >= 2)
+        if (slopes is not null)
         {
-            context.DrawGeometry(null, _linePen, BuildCurve(points, baselineY, closeToBottom: null));
+            context.DrawGeometry(null, _linePen, BuildCurve(points, slopes, closeToBottom: null));
         }
 
         // ---------- 末端光点 ----------
@@ -282,7 +318,7 @@ public sealed class SpeedTrendChart : Control
     }
 
     /// <summary>
-    /// 把点序列转成平滑曲线(Catmull-Rom 切线 → 三次贝塞尔,与 FlClash 的 LineChart 同一套算法),
+    /// 把点序列与预计算的切线斜率转成平滑曲线(Catmull-Rom 切线 → 三次贝塞尔,与 FlClash 的 LineChart 同一套算法),
     /// 可选闭合到基线用于面积填充。
     /// <para>
     /// 切线在「相对基线的高度」空间计算(越高的点数值越大,恒为正),这样
@@ -291,18 +327,10 @@ public sealed class SpeedTrendChart : Control
     /// </para>
     /// </summary>
     /// <param name="points">屏幕坐标点列(旧 → 新)。</param>
-    /// <param name="heightBase">基线 y(通常就是画布底);用它与点的 y 差得到"离地高度"。</param>
+    /// <param name="slopes">相对基线高度空间的每点切线斜率(由 <see cref="SpeedChartMath.Slopes"/> 预计算)。</param>
     /// <param name="closeToBottom">非空表示曲线要闭合到该 y 形成面积。</param>
-    private static StreamGeometry BuildCurve(List<Point> points, double heightBase, double? closeToBottom)
+    private static StreamGeometry BuildCurve(List<Point> points, double[] slopes, double? closeToBottom)
     {
-        var heights = new double[points.Count];
-        for (var i = 0; i < points.Count; i++)
-        {
-            // 离地高度:恒为正,量纲与速度一致;两侧对称的曲线在这里才有正确的峰谷方向
-            heights[i] = heightBase - points[i].Y;
-        }
-        var slopes = SpeedChartMath.Slopes(heights);
-
         var geo = new StreamGeometry();
         using (var g = geo.Open())
         {

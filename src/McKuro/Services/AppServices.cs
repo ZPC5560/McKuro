@@ -213,6 +213,55 @@ public static class AppServices
         _initialized = true;
     }
 
+    /// <summary>
+    /// 优雅退出时释放全局容器与日志工厂(幂等、不抛异常)。
+    /// <para>
+    /// <see cref="Services"/> 负责释放所有由 DI 构造的 <see cref="IDisposable"/> 单例
+    /// (数据库连接、HttpClient 等);<see cref="LoggerFactory"/> 作为外部实例注入容器,
+    /// DI 不会代为释放,须在此显式 <see cref="IDisposable.Dispose"/> 以刷新并关闭文件日志句柄。
+    /// </para>
+    /// </summary>
+    public static void Shutdown()
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+        _initialized = false;
+
+        var services = Services;
+        var loggerFactory = LoggerFactory;
+        Services = null!;
+        LoggerFactory = null!;
+
+        try
+        {
+            GameMonitor.Dispose();
+        }
+        catch (Exception)
+        {
+            // 退出阶段忽略释放异常,确保其余资源继续清理
+        }
+
+        try
+        {
+            (services as IDisposable)?.Dispose();
+        }
+        catch (Exception)
+        {
+            // 退出阶段忽略释放异常
+        }
+
+        try
+        {
+            loggerFactory?.Dispose();
+        }
+        catch (Exception)
+        {
+            // 退出阶段忽略释放异常
+        }
+    }
+
     /// <summary>供测试或工具项目以自定义数据目录构建完整容器。</summary>
     public static IServiceProvider BuildForTesting(string dataDir, ILoggerFactory? loggerFactory = null)
     {
