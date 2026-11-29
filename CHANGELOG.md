@@ -41,6 +41,68 @@
 
 单语命令仍可单独取：`extract <版本>` 出中文（历史行为不变），`extract <版本> --lang en` 出英文（缺失时回退中文并向 stderr 告警），`has-lang <版本> en` 用退出码回答该版有没有英文（CI 用它决定是否拼双语）。
 
+## [1.3.8.7] - 2026-11-29
+
+### Added
+
+- **官网首屏新增四幕交互式宣传动画**：在首页标题与下载入口下方加入复刻桌面端 Mica 液态玻璃质感的 4 幕动态预览剧场（启动更新与速率波形 / 今日数据与实时倒计时 / 抽卡曲线与五星出货 / 深塔海墟与轻量化内核），支持章节点击切换、暂停/继续、悬停暂停、离屏自动停表及 `prefers-reduced-motion` 无障碍适配
+- **新增 82 项自动化守卫与回归测试**（单元测试总数增至 **2125**）：覆盖 CI 打包瘦身与跨平台载荷、Core 层编码等价性与 AOT 正则、控件事件退订与主题切换、页面激活与窗口最小化停表、懒加载及优雅退出链路
+
+### Changed
+
+- **大幅缩减安装包与绿色包体积**：剥离原内置 Live2D「心」双形态模型资源（仅保留三平台 Cubism Core 运行时与许可声明，用户可自行导入外部模型）；CI 打包阶段统一排除 `*.pdb` / `*.lib` / `*.dbg` / `*.dSYM` 等 ~280 MB 调试符号，并按目标平台/RID 仅分发对应平台的原生库与工具（`WebView2.Core.dll` 仅限 Windows JIT、`hpatchz.exe` 仅限 Windows、三平台 `Live2DCubismCore` 各自按平台打包）
+- **非首屏页面改为按需首次加载，消除冷启动风暴**：将 `ViewModelBase` 统一收口出 `OnNavigatedTo()`、`SetPageActive(bool)` 与 `SetShellVisible(bool)`，12 个常驻页面中非首屏页面的联网与磁盘重任务全部延后至首次进入时触发，降低冷启动内存、带宽峰值与接口并发风控风险
+- **资源闸门与后台停表全面收口**：解耦 Live2D / mpv / WebView 的加载与释放闸门；主页 1 秒倒计时随切页、窗口最小化与托盘隐藏自动停表；手动关闭或被挤出的悬浮提醒卡片立即停止 8 秒计时器；应用退出时经 `desktop.Exit` 与 `AppServices.Shutdown()` 按序释放后台调度器、DI 容器与文件日志句柄
+- **抽卡每日趋势图适配深浅色双主题**：`TimeLineChart` 预缓存明暗两套语义色板并响应 `ActualThemeVariantChanged` 清理文本缓存重绘，浅色零回归、深色清晰柔和
+- **Core 层 AOT 与网络微优化**：`LauncherInfoService` 补齐系统代理检测与 5 分钟连接池轮换；`GameUpdater` 版本号正则迁移为 Native AOT 源生成 `[GeneratedRegex]`；`ExploreRegions` 与 `GitHubIpFronting` 静态查找表改为 `FrozenDictionary` / `FrozenSet`；`KuroHttpClient.BuildPost` 移除 `.ReadAsStringAsync().GetAwaiter().GetResult()` 同步阻塞，改用纯同步 URL 表单编码
+- **桌面端交互细节与官网同步**：统一按钮反馈、面板材质与弹窗标题字号，补齐行内 `code` 样式；官网同步更新模块说明与 `2125` 项单元测试统计
+
+### Removed
+
+- **移除随包内置的 Live2D「心」双形态模型文件**：仅随包分发 Cubism Core 运行时与 `NOTICE.txt`，原有配置指向已移除模型时静默降级不崩溃，放入 `%APPDATA%\McKuro\live2d\` 或通过设置页导入后即可正常显示
+
+### Fixed
+
+- **修复抽卡每日趋势图在布局压扁时导致进程崩溃退出**：`TimeLineChart.Render` 在布局瞬态下拿到极小高度时 `Math.Clamp` 上界可小于下界并抛出 `ArgumentException`，Avalonia 渲染阶段未捕获异常会直接终止进程；现统一走 `SafeClamp` 防护并补齐回归测试
+- **修复 `App.axaml` 动效令牌前向引用导致的启动崩溃**：调整资源定义顺序并新增 XAML 静态资源前向引用守卫测试
+- **修复 `SpeedTrendChart` 切页事件订阅泄漏与重复曲线计算**：补齐 `OnAttachedToVisualTree` / `OnDetachedFromVisualTree` 成对订阅与退订，防止常驻 `LauncherViewModel` 集合钉住旧控件实例；单次计算 `Slopes` 复用于面积与折线绘制
+- **修复 `LauncherView` 确认委托解绑遗漏**：引入 `_hookedVm` 成对解绑并补清 `_injectedPredownloadSpec`
+- **修复 `SettingsView.axaml` 缺失编译绑定声明**：为「跳过校验路径」列表的 `<DataTemplate>` 补齐 `x:DataType="x:String"` 与强类型命令绑定，避免 Native AOT 裁剪退化
+- **修复角色页演示视频释放后画面空白**：视频会话释放后自动以技能图标作为静态封面兜底
+- **修复官网 720px 断点两处同款数据卡字号不一致**（WT-05）
+
+<!--en-->
+
+### Added
+
+- **Four-act interactive promotional reel on the website hero**: embedded a Mica liquid-glass mini app showcase directly below the hero CTA (Launcher & speed waveform / Daily overview & live countdown / Gacha trend & 5★ pull bars / Tower tracking & lightweight core) with scene jump controls, pause/resume, hover-to-pause, off-screen auto-pause, and `prefers-reduced-motion` support
+- **82 new automated guard and regression tests** (bringing the suite to **2,125 passing tests**): covering CI packaging & cross-platform asset filtering, Core form encoding equivalence & source-generated regex, control subscription cleanup & theme switching, page/window visibility timer gating, lazy loading, and graceful shutdown
+
+### Changed
+
+- **Major installer and portable archive size reduction**: stripped the bundled Live2D dual-form model assets (keeping only the cross-platform Cubism Core runtimes and `NOTICE.txt` so users can import their own models); CI archives now strip ~280 MB of `*.pdb` / `*.lib` / `*.dbg` / `*.dSYM` debug symbols and package platform-specific native binaries (`WebView2.Core.dll`, `hpatchz.exe`, and `Live2DCubismCore`) strictly per target platform/RID
+- **On-demand first-visit loading for non-initial pages**: unified `ViewModelBase` with `OnNavigatedTo()`, `SetPageActive(bool)`, and `SetShellVisible(bool)`, deferring heavy network and disk initialization of non-initial pages until their first navigation to eliminate cold-start request bursts and lower memory footprint
+- **Tighter resource gates and background timer suspension**: decoupled Live2D / mpv / WebView load and release gates; Home's 1-second countdown timer now suspends on tab switch, window minimize, and tray hide; dismissed or evicted reminder cards stop their 8-second timers immediately; app exit now disposes schedulers, the DI container, and file loggers cleanly via `desktop.Exit` and `AppServices.Shutdown()`
+- **Dark-theme support for the Gacha daily trend chart**: `TimeLineChart` now uses pre-cached light and dark palettes and reacts to `ActualThemeVariantChanged` to refresh text caches with zero per-frame allocations
+- **Core AOT & networking polish**: added system proxy detection and 5-minute connection pooling to `LauncherInfoService`; migrated `GameUpdater`'s version regex to AOT source-generated `[GeneratedRegex]`; converted `ExploreRegions` and `GitHubIpFronting` static lookup tables to `FrozenDictionary` / `FrozenSet`; replaced `.ReadAsStringAsync().GetAwaiter().GetResult()` in `KuroHttpClient.BuildPost` with pure synchronous form encoding
+- **Desktop UI & website alignment**: unified button feedback, panel materials, dialog heading scale, and inline `code` styling; updated website module descriptions and the 2,125 unit-test metric
+
+### Removed
+
+- **Removed bundled Live2D dual-form character model assets**: only the Cubism Core runtime and `NOTICE.txt` remain bundled; existing settings referencing removed models degrade silently without crashing, and external models dropped in `%APPDATA%\McKuro\live2d\` or imported via Settings work as before
+
+### Fixed
+
+- **Fixed process crash when the Gacha daily chart is compressed during layout**: transient tiny heights caused `Math.Clamp` max < min inside `TimeLineChart.Render`, terminating the process; all clamps now go through `SafeClamp` with regression tests
+- **Fixed startup crash caused by a `StaticResource` forward reference in `App.axaml`**: reordered resource definitions and added a regression guard test
+- **Fixed `SpeedTrendChart` view-switch memory leak and duplicate curve math**: paired `OnAttachedToVisualTree` / `OnDetachedFromVisualTree` collection-event cleanup and reused a single `Slopes` calculation for both area fill and stroke
+- **Fixed incomplete delegate detachment in `LauncherView`**: tracked `_hookedVm` for paired unbinding and cleared `_injectedPredownloadSpec`
+- **Fixed missing compiled-binding metadata in `SettingsView.axaml`**: added `x:DataType="x:String"` and typed command binding on the skip-verify path list `DataTemplate` for Native AOT safety
+- **Fixed blank frame on the Roles page after skill demo video release**: falls back to the skill icon as a static cover when the video session is released
+- **Fixed mismatched data-card font size at the website's 720 px breakpoint** (WT-05)
+
+<!--/en-->
+
 ## [1.3.8.6] - 2026-11-26
 
 ### Changed
