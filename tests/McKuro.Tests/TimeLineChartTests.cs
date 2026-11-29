@@ -89,4 +89,29 @@ public class TimeLineChartTests
         var tip = TimeLineChart.BuildTip(new DailyPull { Date = new DateOnly(2026, 5, 29), Count = 5 });
         Assert.Equal("2026-05-29\n共 5 抽", tip);
     }
+
+    /// <summary>
+    /// 回归:图表被布局压扁时 Render 曾在 Math.Clamp 抛 ArgumentException → 进程直接终止。
+    /// 实测复现:窗口 1440×900、导航到抽卡页,该帧 height=9(标签高 15.3),
+    /// height - label.Height - 1 = -6.3 &lt; 1,Clamp 抛 '1' cannot be greater than -6.3。
+    /// </summary>
+    [Fact]
+    public void SafeClamp_MaxBelowMin_DegradesToMin_InsteadOfThrowing()
+    {
+        // 崩溃帧的真实取值:min=1,max=-6.30078125
+        Assert.Equal(1d, TimeLineChart.SafeClamp(-3.5, 1, -6.30078125));
+
+        // 其它 Render 里同款形态:日期标签、悬浮卡
+        Assert.Equal(0d, TimeLineChart.SafeClamp(120, 0, 80 - 400));
+        Assert.Equal(6d, TimeLineChart.SafeClamp(120, 6, 300 - 400 - 6));
+    }
+
+    [Fact]
+    public void SafeClamp_NormalRange_BehavesLikeMathClamp()
+    {
+        Assert.Equal(5d, TimeLineChart.SafeClamp(5, 0, 10));
+        Assert.Equal(0d, TimeLineChart.SafeClamp(-5, 0, 10));
+        Assert.Equal(10d, TimeLineChart.SafeClamp(50, 0, 10));
+        Assert.Equal(7d, TimeLineChart.SafeClamp(7, 7, 7));
+    }
 }

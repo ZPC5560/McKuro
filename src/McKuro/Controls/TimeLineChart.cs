@@ -231,6 +231,19 @@ public sealed class TimeLineChart : Control
     private FormattedText? _emptyText;
     private readonly List<Point> _points = new();
 
+    /// <summary>
+    /// 安全夹取:<paramref name="max"/> 小于 <paramref name="min"/> 时退化为 <paramref name="min"/>。
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Math.Clamp(double,double,double)"/> 在 max &lt; min 时抛 <see cref="ArgumentException"/>,
+    /// 而自绘控件的 Render 抛异常 = 进程直接终止(Avalonia 不兜底)。
+    /// 本控件在布局瞬态里会拿到极小高度(实测 9px:被压扁的那一帧
+    /// height - label.Height - 1 = -6.3),此时"把标签夹进可视区"这件事本身没有意义,
+    /// 退化到上边界即可,绝不能让它抛出去。
+    /// </remarks>
+    public static double SafeClamp(double value, double min, double max)
+        => Math.Clamp(value, min, Math.Max(min, max));
+
     private static FormattedText Text(string text, double fontSize, IBrush brush, bool bold = false)
     {
         return new FormattedText(
@@ -332,7 +345,7 @@ public sealed class TimeLineChart : Control
                 label = Text(tick.ToString(CultureInfo.InvariantCulture), 10, AxisTextBrush);
                 _tickTexts[tick] = label;
             }
-            var ly = Math.Clamp(y - label.Height / 2, 1, height - label.Height - 1);
+            var ly = SafeClamp(y - label.Height / 2, 1, height - label.Height - 1);
             context.DrawText(label, new Point(axisLeft - 6 - label.Width, ly));
         }
         // 底部轴线稍深
@@ -410,7 +423,7 @@ public sealed class TimeLineChart : Control
                     label = Text(key, 10, AxisDateBrush);
                     _dateTexts[key] = label;
                 }
-                var x = Math.Clamp(points[i].X - label.Width / 2, 0, width - label.Width);
+                var x = SafeClamp(points[i].X - label.Width / 2, 0, width - label.Width);
                 context.DrawText(label, new Point(x, plotBottom + 8));
             }
         }
@@ -441,7 +454,7 @@ public sealed class TimeLineChart : Control
                 totalH -= 3;
                 var boxW = maxW + 24;
                 var boxH = totalH + 14;
-                var bx = Math.Clamp(pt.X - boxW / 2, 6, Math.Max(6, width - boxW - 6));
+                var bx = SafeClamp(pt.X - boxW / 2, 6, width - boxW - 6);
                 var by = pt.Y - boxH - 12;
                 if (by < 6)
                 {
