@@ -126,22 +126,22 @@ public class ControlsOptimizationTests
         Assert.Same(light, defaultPalette);
         Assert.Same(light, nullPalette);
 
-        Assert.Equal(Color.Parse("#1677FF"), Assert.IsType<SolidColorBrush>(light.CurveBrush).Color);
-        Assert.Equal(Color.Parse("#E5E6EB"), Assert.IsType<SolidColorBrush>(light.GridBrush).Color);
-        Assert.Equal(Color.Parse("#86909C"), Assert.IsType<SolidColorBrush>(light.AxisTextBrush).Color);
-        Assert.Equal(Color.Parse("#C9CDD4"), Assert.IsType<SolidColorBrush>(light.AxisDateBrush).Color);
-        Assert.Equal(Color.Parse("#C9CDD4"), Assert.IsType<SolidColorBrush>(light.EmptyBrush).Color);
+        Assert.Equal(Color.Parse("#1677FF"), light.CurveColor);
+        Assert.Equal(Color.Parse("#E5E6EB"), light.GridColor);
+        Assert.Equal(Color.Parse("#86909C"), light.AxisTextColor);
+        Assert.Equal(Color.Parse("#C9CDD4"), light.AxisDateColor);
+        Assert.Equal(Color.Parse("#C9CDD4"), light.EmptyColor);
         Assert.Same(Brushes.White, light.HoverDotFillBrush);
 
         var fill = Assert.IsType<LinearGradientBrush>(light.FillBrush);
-        Assert.Equal(2, fill.GradientStops.Count);
-        Assert.Equal(Color.Parse("#661677FF"), fill.GradientStops[0].Color);
-        Assert.Equal(Color.Parse("#051677FF"), fill.GradientStops[1].Color);
+        Assert.Equal(2, light.FillStopColors.Count);
+        Assert.Equal(Color.Parse("#661677FF"), light.FillStopColors[0]);
+        Assert.Equal(Color.Parse("#051677FF"), light.FillStopColors[1]);
 
-        Assert.Same(light.GridBrush, light.GridPen.Brush);
-        Assert.Same(light.AxisTextBrush, light.AxisPen.Brush);
-        Assert.Same(light.CurveBrush, light.CurvePen.Brush);
-        Assert.Same(light.CurveBrush, light.HoverDotPen.Brush);
+        Assert.Same(light.GridBrush, light.GridPenBrush);
+        Assert.Same(light.AxisTextBrush, light.AxisPenBrush);
+        Assert.Same(light.CurveBrush, light.CurvePenBrush);
+        Assert.Same(light.CurveBrush, light.HoverDotPenBrush);
     }
 
     [Fact]
@@ -156,17 +156,11 @@ public class ControlsOptimizationTests
         Assert.NotSame(light, dark1);
 
         // 网格线、轴字色、日期字色、空态字色、曲线与填充均与浅色区分开
-        var darkCurve = Assert.IsType<SolidColorBrush>(dark1.CurveBrush).Color;
-        var darkGrid = Assert.IsType<SolidColorBrush>(dark1.GridBrush).Color;
-        var darkAxisText = Assert.IsType<SolidColorBrush>(dark1.AxisTextBrush).Color;
-        var darkAxisDate = Assert.IsType<SolidColorBrush>(dark1.AxisDateBrush).Color;
-        var darkEmpty = Assert.IsType<SolidColorBrush>(dark1.EmptyBrush).Color;
-
-        Assert.Equal(Color.Parse("#5A8DEE"), darkCurve);
-        Assert.True(darkGrid.A < 0x80, "深色主题网格线应为低透明柔和线条,避免刺眼亮灰");
-        Assert.Equal(255, darkAxisText.R);
-        Assert.Equal(255, darkAxisDate.R);
-        Assert.Equal(255, darkEmpty.R);
+        Assert.Equal(Color.Parse("#5A8DEE"), dark1.CurveColor);
+        Assert.True(dark1.GridColor.A < 0x80, "深色主题网格线应为低透明柔和线条,避免刺眼亮灰");
+        Assert.Equal(255, dark1.AxisTextColor.R);
+        Assert.Equal(255, dark1.AxisDateColor.R);
+        Assert.Equal(255, dark1.EmptyColor.R);
 
         Assert.NotSame(light.GridPen, dark1.GridPen);
         Assert.NotSame(light.AxisPen, dark1.AxisPen);
@@ -175,10 +169,9 @@ public class ControlsOptimizationTests
         Assert.NotSame(light.FillBrush, dark1.FillBrush);
 
         var darkFill = Assert.IsType<LinearGradientBrush>(dark1.FillBrush);
-        Assert.Equal(2, darkFill.GradientStops.Count);
-        Assert.Equal(darkCurve.R, darkFill.GradientStops[0].Color.R);
-        Assert.Equal(darkCurve.G, darkFill.GradientStops[0].Color.G);
-        Assert.Equal(darkCurve.B, darkFill.GradientStops[0].Color.B);
+        Assert.Equal(2, dark1.FillStopColors.Count);
+        Assert.Equal(Color.Parse("#665A8DEE"), dark1.FillStopColors[0]);
+        Assert.Equal(Color.Parse("#055A8DEE"), dark1.FillStopColors[1]);
     }
 
     [Fact]

@@ -94,6 +94,18 @@ public sealed class TimeLineChart : Control
         public required Pen AxisPen { get; init; }
         public required Pen CurvePen { get; init; }
         public required Pen HoverDotPen { get; init; }
+
+        public required Color CurveColor { get; init; }
+        public required Color GridColor { get; init; }
+        public required Color AxisTextColor { get; init; }
+        public required Color AxisDateColor { get; init; }
+        public required Color EmptyColor { get; init; }
+
+        public required IReadOnlyList<Color> FillStopColors { get; init; }
+        public required IBrush GridPenBrush { get; init; }
+        public required IBrush AxisPenBrush { get; init; }
+        public required IBrush CurvePenBrush { get; init; }
+        public required IBrush HoverDotPenBrush { get; init; }
     }
 
     // ---- 配色:浅色保持既有精确色值(零视觉回归),深色对齐 App.axaml 语义色板 ----
@@ -102,11 +114,17 @@ public sealed class TimeLineChart : Control
 
     private static ChartPalette CreateLightPalette()
     {
-        var curve = new SolidColorBrush(Color.Parse("#1677FF"));
-        var grid = new SolidColorBrush(Color.Parse("#E5E6EB"));
-        var axisText = new SolidColorBrush(Color.Parse("#86909C"));
-        var axisDate = new SolidColorBrush(Color.Parse("#C9CDD4"));
-        var empty = new SolidColorBrush(Color.Parse("#C9CDD4"));
+        var curveColor = Color.Parse("#1677FF");
+        var gridColor = Color.Parse("#E5E6EB");
+        var axisTextColor = Color.Parse("#86909C");
+        var axisDateColor = Color.Parse("#C9CDD4");
+        var emptyColor = Color.Parse("#C9CDD4");
+
+        var curve = new SolidColorBrush(curveColor);
+        var grid = new SolidColorBrush(gridColor);
+        var axisText = new SolidColorBrush(axisTextColor);
+        var axisDate = new SolidColorBrush(axisDateColor);
+        var empty = new SolidColorBrush(emptyColor);
         var fill = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
@@ -132,20 +150,34 @@ public sealed class TimeLineChart : Control
             AxisPen = new Pen(axisText, 1),
             CurvePen = new Pen(curve, 2),
             HoverDotPen = new Pen(curve, 2),
+            CurveColor = curveColor,
+            GridColor = gridColor,
+            AxisTextColor = axisTextColor,
+            AxisDateColor = axisDateColor,
+            EmptyColor = emptyColor,
+            FillStopColors = [Color.Parse("#661677FF"), Color.Parse("#051677FF")],
+            GridPenBrush = grid,
+            AxisPenBrush = axisText,
+            CurvePenBrush = curve,
+            HoverDotPenBrush = curve,
         };
     }
 
     private static ChartPalette CreateDarkPalette()
     {
-        // 对齐 App.axaml Dark 语义色板:
-        // McKuroAccent/SemiColorPrimary=#5A8DEE, McKuroNavDivider=#26FFFFFF,
-        // McKuroInputStroke=#4DFFFFFF, SemiColorText2=#99FFFFFF, SemiColorBg2=#94141D32
-        var curve = new SolidColorBrush(Color.Parse("#5A8DEE"));
-        var grid = new SolidColorBrush(Color.Parse("#26FFFFFF"));
-        var axisLine = new SolidColorBrush(Color.Parse("#4DFFFFFF"));
-        var axisText = new SolidColorBrush(Color.Parse("#99FFFFFF"));
-        var axisDate = new SolidColorBrush(Color.Parse("#80FFFFFF"));
-        var empty = new SolidColorBrush(Color.Parse("#73FFFFFF"));
+        var curveColor = Color.Parse("#5A8DEE");
+        var gridColor = Color.Parse("#26FFFFFF");
+        var axisLineColor = Color.Parse("#4DFFFFFF");
+        var axisTextColor = Color.Parse("#99FFFFFF");
+        var axisDateColor = Color.Parse("#80FFFFFF");
+        var emptyColor = Color.Parse("#73FFFFFF");
+
+        var curve = new SolidColorBrush(curveColor);
+        var grid = new SolidColorBrush(gridColor);
+        var axisLine = new SolidColorBrush(axisLineColor);
+        var axisText = new SolidColorBrush(axisTextColor);
+        var axisDate = new SolidColorBrush(axisDateColor);
+        var empty = new SolidColorBrush(emptyColor);
         var fill = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
@@ -172,6 +204,16 @@ public sealed class TimeLineChart : Control
             AxisPen = new Pen(axisLine, 1),
             CurvePen = new Pen(curve, 2),
             HoverDotPen = new Pen(curve, 2),
+            CurveColor = curveColor,
+            GridColor = gridColor,
+            AxisTextColor = axisTextColor,
+            AxisDateColor = axisDateColor,
+            EmptyColor = emptyColor,
+            FillStopColors = [Color.Parse("#665A8DEE"), Color.Parse("#055A8DEE")], // Dark
+            GridPenBrush = grid,
+            AxisPenBrush = axisText,
+            CurvePenBrush = curve,
+            HoverDotPenBrush = curve,
         };
     }
 
