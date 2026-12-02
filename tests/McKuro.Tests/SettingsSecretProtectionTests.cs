@@ -163,7 +163,10 @@ public class SettingsSecretProtectionTests : IDisposable
         }
         else
         {
-            Assert.Equal("abc", once);
+            // macOS/Linux 自 1.3.8.8 起用 AES-256-GCM 落盘(此前是明文透传):
+            // 密文必须带版本前缀、与明文不同,且能解回原值。
+            Assert.StartsWith(SecretProtector.AesGcmPrefix, once);
+            Assert.NotEqual("abc", once);
         }
     }
 }
