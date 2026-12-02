@@ -4,6 +4,11 @@
 # workflow 的 run: 块在 Linux runner 上执行,同样必须 LF
 *.yml text eol=lf
 
+# tools/ 下的脚本会被 CI(Linux/macOS)直接 exec,CRLF 会让 bash/python 报错;
+# 打包卫生测试对此有断言,规则必须留在 .gitattributes 里,否则新克隆出来又是 CRLF。
+tools/*.sh text eol=lf
+tools/*.py text eol=lf
+
 # 官网:build.py 以 LF 写出,CI 会重新构建并比对 git diff,
 # 若被 autocrlf 转成 CRLF 会导致比对永远不通过。
 # 只列出真正的文本文件,不要用 `website-src/**` 这种通配:
