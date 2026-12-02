@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using McKuro.Core.Models.Roles;
+using McKuro.Core.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -647,10 +648,13 @@ public sealed class IconDiskCacheService
         return removed;
     }
 
+    private static readonly System.Buffers.SearchValues<char> UnsafeCategoryChars =
+        System.Buffers.SearchValues.Create(['\\', '/', ':']);
+
     /// <summary>分类名是否可安全用作子目录名(拒绝空/分隔符/<c>..</c>)。</summary>
     private static bool IsSafeCategory(string category)
         => !string.IsNullOrWhiteSpace(category)
-           && category.IndexOfAny(new[] { '\\', '/', ':' }) < 0
+           && category.AsSpan().IndexOfAny(UnsafeCategoryChars) < 0
            && !category.Contains("..", StringComparison.Ordinal);
 
     /// <summary>把名称清洗为合法文件名(非法文件名字符替换为 '_')。</summary>
@@ -756,31 +760,15 @@ public sealed class IconDiskCacheService
         }
 
         var dir = Path.Combine(_cacheDir, category);
-        Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, Safe(name) + ".png");
-        // 原子落盘:先写一次性临时文件,再 File.Move(overwrite) 替换。
-        // 直接 File.WriteAllBytes 若在写入中途崩溃/断电,会留下半截 PNG;而 GetCachedIconPath
-        // 只做 File.Exists 校验,坏缓存会被永久命中(每次进详情页都显示不出图标)。
-        var tmp = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        
         try
         {
-            File.WriteAllBytes(tmp, bytes);
-            File.Move(tmp, path, overwrite: true);
+            AtomicFile.WriteAllBytes(path, bytes, privateMode: false);
         }
         catch (Exception)
         {
-            try
-            {
-                if (File.Exists(tmp))
-                {
-                    File.Delete(tmp); // 失败不留临时文件(PurgeCategory 只清 *.png)
-                }
-            }
-            catch (Exception)
-            {
-                // 临时文件清理失败无害
-            }
-            throw; // 交给 DownloadAndStoreAsync 静默:索引不更新,下次进详情页会重试
+            return false; // 交给 DownloadAndStoreAsync 静默:索引不更新,下次进详情页会重试
         }
         lock (_lock)
         {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using McKuro.Core.Models.Gacha;
+using McKuro.Core.Infrastructure;
 using Microsoft.Extensions.Logging;
 
 namespace McKuro.Core.Services.Gacha;
@@ -187,15 +188,7 @@ public sealed class GachaIconCatalogService
     {
         try
         {
-            var dir = Path.GetDirectoryName(_cachePath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-            var tempPath = _cachePath + ".tmp-" + Guid.NewGuid().ToString("N");
-            File.WriteAllText(tempPath,
-                JsonSerializer.Serialize(cache, IconCatalogJsonContext.Default.IconCatalogCache));
-            File.Move(tempPath, _cachePath, overwrite: true);
+            AtomicFile.WriteJson(_cachePath, cache, IconCatalogJsonContext.Default.IconCatalogCache, privateMode: false);
         }
         catch (Exception ex)
         {

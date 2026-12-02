@@ -241,7 +241,7 @@ public sealed class AppSettings
     /// </summary>
     public bool NotifEnabled { get; set; } = true;
 
-    /// <summary>活动临期提醒(版本/卡池活动结束前 3 天内)。</summary>
+    /// <summary>活动临期提醒(版本活动结束前 3 天内;换取活动卡池不提醒)。</summary>
     public bool NotifActivityEnabled { get; set; } = true;
 
     /// <summary>登录状态提醒(库街区/云鸣潮/攻略站会话失效)。</summary>
@@ -401,9 +401,7 @@ public sealed class SettingsService : ISettingsService
             try
             {
                 var json = Serialize(_settings);
-                var temp = WriteTemp(_settingsPath, json);
-                // 整个过程持锁:Save 写入的一定是最新内容,直接提交
-                File.Move(temp, _settingsPath, overwrite: true);
+                AtomicFile.WriteAllText(_settingsPath, json, privateMode: true);
                 _lastWrittenVersion = Math.Max(_lastWrittenVersion, target);
             }
             catch (Exception ex)

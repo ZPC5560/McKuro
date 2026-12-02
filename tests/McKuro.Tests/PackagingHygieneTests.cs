@@ -3,14 +3,7 @@ using System.Xml.Linq;
 namespace McKuro.Tests;
 
 /// <summary>
-/// 打包瘦身与跨平台载荷清理的静态回归守卫。
-/// <para>
-/// 约束对象:
-/// 1) CI 发布流水线(<c>.github/workflows/build-and-test.yml</c>)不得把调试符号(<c>*.pdb</c>/<c>*.lib</c>/<c>*.dbg</c>/<c>*.dSYM</c>)、
-///    运行期日志(<c>logs\</c>)或 Windows 专属差分工具(<c>HpatchzResource</c>)打进分发包;
-/// 2) Linux/macOS 打包脚本持续清理调试符号与 Windows 专属载荷并保持 LF 换行;
-/// 3) <c>McKuro.csproj</c> 对跨平台原生/托管载荷按目标平台/RID 条件拷贝,同时保留 Live2D 许可声明(<c>NOTICE.txt</c>)。
-/// </para>
+/// 打包瘦身、跨平台载荷清理、CI 门禁与依赖基线的静态回归守卫。
 /// </summary>
 public sealed class PackagingHygieneTests
 {
@@ -72,6 +65,23 @@ public sealed class PackagingHygieneTests
     private static IReadOnlyList<XElement> NoneItems(XDocument csproj)
         => csproj.Descendants("None").ToList();
 
+    private static string StripYamlComments(string yaml)
+        => string.Join('\n', yaml.Split('\n').Where(l => !l.TrimStart().StartsWith('#')));
+
+    [Fact]
+    public void BuildTest_具备并发控制与双平台构建矩阵()
+    {
+        var workflow = Source(".github/workflows/build-and-test.yml");
+        Assert.Contains("concurrency:", workflow);
+        Assert.Contains("group: ci-${{ github.ref }}", workflow);
+        Assert.Contains("cancel-in-progress: true", workflow);
+
+        var job = ExtractJobSection(workflow, "build-test");
+        Assert.Contains("os: [ubuntu-latest, windows-latest]", job);
+        Assert.Contains("fail-fast: false", job);
+        Assert.Contains("dotnet test McKuro.slnx", job);
+    }
+
     [Fact]
     public void PublishWin_在上传Artifact与打Zip前清理调试符号静态库与日志()
     {
@@ -92,37 +102,43 @@ public sealed class PackagingHygieneTests
     }
 
     [Fact]
-    public void PublishMacOS_打包裸Zip时排除调试符号与Windows差分工具()
+    public void PublishMacOS_已移除Zip压缩包仅上传Dmg()
     {
         var workflow = Source(".github/workflows/build-and-test.yml");
-        var job = ExtractJobSection(workflow, "publish-macos");
+        var job = StripYamlComments(ExtractJobSection(workflow, "publish-macos"));
 
-        var zipStepStart = job.IndexOf("name: Zip & attach to release", StringComparison.Ordinal);
-        var appStepStart = job.IndexOf("name: Build .app bundle & attach to release", StringComparison.Ordinal);
-        Assert.True(zipStepStart >= 0 && appStepStart > zipStepStart, "publish-macos 打包步骤结构异常");
-
-        var zipStep = job[zipStepStart..appStepStart];
-        Assert.Contains(" -x ", zipStep);
-        Assert.Contains("*.pdb", zipStep);
-        Assert.Contains("*.dSYM", zipStep);
-        Assert.Contains("HpatchzResource", zipStep);
+        Assert.DoesNotContain("Zip & attach to release", job);
+        Assert.DoesNotContain(".app.zip", job);
+        Assert.DoesNotContain("McKuro-${{ matrix.rid }}-$ver.zip", job);
+        Assert.Contains("Build .app bundle & attach to release", job);
+        Assert.Contains(".dmg", job);
     }
 
     [Fact]
-    public void PublishLinux_打包TarGz时排除调试符号与Windows差分工具()
+    public void PublishLinux_已移除TarGz压缩包仅上传DebRpm并带Glibc检查()
     {
         var workflow = Source(".github/workflows/build-and-test.yml");
-        var job = ExtractJobSection(workflow, "publish-linux");
+        var job = StripYamlComments(ExtractJobSection(workflow, "publish-linux"));
 
-        var tarStepStart = job.IndexOf("name: Tar & attach to release", StringComparison.Ordinal);
-        var rpmStepStart = job.IndexOf("name: Install rpm tooling", StringComparison.Ordinal);
-        Assert.True(tarStepStart >= 0 && rpmStepStart > tarStepStart, "publish-linux 打包步骤结构异常");
+        Assert.DoesNotContain("Tar & attach to release", job);
+        Assert.DoesNotContain(".tar.gz", job);
+        Assert.Contains("tools/check-linux-glibc.sh", job);
+        Assert.Contains("Build deb/rpm & attach to release", job);
+        Assert.Contains(".deb", job);
+        Assert.Contains(".rpm", job);
+    }
 
-        var tarStep = job[tarStepStart..rpmStepStart];
-        Assert.Contains("--exclude='*.pdb'", tarStep);
-        Assert.Contains("--exclude='*.dbg'", tarStep);
-        Assert.Contains("--exclude='*.dSYM'", tarStep);
-        Assert.Contains("--exclude='HpatchzResource'", tarStep);
+    [Fact]
+    public void Setup_包含InnoSetup静默安装与卸载冒烟测试()
+    {
+        var workflow = Source(".github/workflows/build-and-test.yml");
+        var job = ExtractJobSection(workflow, "setup");
+
+        Assert.Contains("Smoke test installer", job);
+        Assert.Contains("Start-Process", job);
+        Assert.Contains("/VERYSILENT", job);
+        Assert.Contains("McKuro.exe", job);
+        Assert.Contains("unins000.exe", job);
     }
 
     [Fact]
@@ -138,14 +154,46 @@ public sealed class PackagingHygieneTests
     }
 
     [Fact]
-    public void MacOS打包脚本清理PdbDsym与HpatchzResource且保持LF()
+    public void MacOS打包脚本仅产出Dmg且清理调试符号并保持LF()
     {
         var script = Source("packaging/make-mac-app.sh");
 
         Assert.DoesNotContain("\r", script);
+        Assert.DoesNotContain("zip -qry", script);
         Assert.Contains("-name '*.pdb' -delete", script);
         Assert.Contains("McKuro.dSYM", script);
         Assert.Contains("Assets/HpatchzResource", script);
+        Assert.Contains("hdiutil create", script);
+    }
+
+    [Fact]
+    public void Glibc检查与签名脚本均保持LF换行()
+    {
+        Assert.DoesNotContain("\r", Source("tools/check-linux-glibc.sh"));
+        Assert.DoesNotContain("\r", Source("tools/make-update-key.sh"));
+        Assert.DoesNotContain("\r", Source("tools/make-update-manifest.py"));
+    }
+
+    [Fact]
+    public void Cpm_Sqlite锁定10_0_10避免LinuxGlibc234破坏()
+    {
+        var doc = XDocument.Parse(Source("Directory.Packages.props"));
+        var sqlite = doc.Descendants("PackageVersion").SingleOrDefault(e =>
+            string.Equals((string?)e.Attribute("Include"), "Microsoft.Data.Sqlite", StringComparison.Ordinal));
+
+        Assert.NotNull(sqlite);
+        Assert.Equal("10.0.10", (string?)sqlite!.Attribute("Version"));
+    }
+
+    [Fact]
+    public void Csproj_Aot体积裁剪与GcConserveMemory已配置()
+    {
+        var doc = XDocument.Parse(Source("src/McKuro/McKuro.csproj"));
+        Assert.Contains(doc.Descendants("OptimizationPreference"), e => e.Value == "Size");
+        Assert.Contains(doc.Descendants("IlcFoldIdenticalMethodBodies"), e => e.Value == "true");
+        Assert.Contains(doc.Descendants("EventSourceSupport"), e => e.Value == "false");
+        Assert.Contains(doc.Descendants("RuntimeHostConfigurationOption"),
+            e => (string?)e.Attribute("Include") == "System.GC.ConserveMemory" && (string?)e.Attribute("Value") == "5");
     }
 
     [Fact]

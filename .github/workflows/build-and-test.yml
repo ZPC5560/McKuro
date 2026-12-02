@@ -13,14 +13,22 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
   build-test:
-    name: Build & Test (Linux)
-    runs-on: ubuntu-latest
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     permissions:
       contents: read
 
@@ -28,18 +36,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # CHANGELOG.md 是发布说明的唯一数据源(Release 正文 + 官网更新日志都从它渲染)。
-      # 它此前**没有任何 CI 把关**:`check` 只在 website.yml 里通过 build.py 的 SystemExit 间接生效,
-      # 而本工作流不构建站点 —— 于是双语规则(自 <!--bilingual-from:--> 指定的版本起必须带英文块)
-      # 在主 CI 上完全不设防,缺英文只在真正打 tag 发布时才炸。
-      # 放在 Checkout 之后、任何构建之前:文档不合规就没必要再跑几分钟的 restore/build/test。
       - name: Validate CHANGELOG structure & bilingual rules
+        if: matrix.os == 'ubuntu-latest'
         run: python3 tools/changelog.py check
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: global.json
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -56,30 +60,27 @@ jobs:
         run: dotnet build McKuro.slnx -c Release --no-restore
 
       - name: Test
-        run: dotnet test tests/McKuro.Tests/McKuro.Tests.csproj -c Release --no-build --logger "trx;LogFileName=test-results.trx"
+        run: dotnet test McKuro.slnx -c Release --no-build --logger "trx;LogFileName=test-results.trx"
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results
-          path: TestResults/*.trx
+          name: test-results-${{ matrix.os }}
+          path: "**/TestResults/*.trx"
           if-no-files-found: ignore
 
   publish-win:
     name: Publish Windows AOT (win-x64)
-    # 手动触发(勾选 publish_win)或 tag v* 发布时运行
     if: (github.event_name == 'workflow_dispatch' && inputs.publish_win == true) || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     permissions:
-      contents: write   # tag 发布时把 zip 绿色包附加到 GitHub Release
+      contents: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # tag 发布第一步:Release 正文取自 CHANGELOG.md(与官网更新日志同源),
-      # 后续各 job 的 gh release upload 因此必然有目标 Release
       - name: Sync release notes from CHANGELOG.md
         if: startsWith(github.ref, 'refs/tags/v')
         uses: ./.github/actions/sync-release-notes
@@ -87,7 +88,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: global.json
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -104,7 +105,7 @@ jobs:
       - name: Clean debug symbols & logs from publish dir
         shell: pwsh
         run: |
-          $pub = "src/McKuro/bin/Release/net10.0/win-x64/publish"
+          $pub = "src/McKuro/bin/Release/net11.0/win-x64/publish"
           Get-ChildItem -Path $pub -Include *.pdb,*.lib -Recurse -File | Remove-Item -Force
           Remove-Item -Path (Join-Path $pub "logs") -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -112,9 +113,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: McKuro-win-x64
-          path: src/McKuro/bin/Release/net10.0/win-x64/publish/
+          path: src/McKuro/bin/Release/net11.0/win-x64/publish/
 
-      # zip 绿色包附加到 Release(应用内自更新的"优先 zip"通道依赖此资产;版本号取 tag)
+      # zip 绿色包附加到 Release(应用内自更新的"优先 zip"通道依赖此资产;优先 7z -mx=9)
       - name: Attach zip to release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -122,16 +123,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          $zip = "McKuro-win-x64-$ver.zip"
-          Compress-Archive -Path src/McKuro/bin/Release/net10.0/win-x64/publish/* -DestinationPath $zip
-          # 不再上传 *.sha256 摘要资产:GitHub 会为每个资产自动计算 sha256,
-          # Release 页上可复制、API 的 assets[].digest 与 expanded_assets 片段都能取到,
-          # 客户端(UpdateChecksum.ParseDigest)直接用它校验下载包。
-          gh release upload $env:GITHUB_REF_NAME $zip --clobber
+          $zip = "$PWD/McKuro-win-x64-$ver.zip"
+          $pub = "src/McKuro/bin/Release/net11.0/win-x64/publish"
+          if (Get-Command 7z -ErrorAction SilentlyContinue) {
+            Push-Location $pub
+            7z a -tzip -mx=9 "$zip" *
+            if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
+            Pop-Location
+          } else {
+            Compress-Archive -Path "$pub/*" -DestinationPath "$zip" -CompressionLevel Optimal
+          }
+          gh release upload $env:GITHUB_REF_NAME "$zip" --clobber
 
   publish-macos:
     name: Publish macOS AOT (${{ matrix.rid }})
-    # 仅 tag 发布时运行;AOT 无法交叉编译,macOS 产物必须 macOS runner
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     permissions:
@@ -147,7 +152,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: global.json
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -157,43 +162,27 @@ jobs:
           restore-keys: |
             nuget-osx-${{ matrix.rid }}-
 
-      # 幂等保证 Release 存在且正文=CHANGELOG.md 小节(matrix 并发下 create||edit 结果一致)
       - name: Sync release notes from CHANGELOG.md
         uses: ./.github/actions/sync-release-notes
 
       - name: Publish (AOT, self-contained)
         run: dotnet publish src/McKuro/McKuro.csproj -c Release -r ${{ matrix.rid }} --self-contained -p:PublishAot=true
 
-      # 把 libmpv 依赖树打包进 publish/libmpv(启动页视频开箱可用)。
-      # 仅 arm64:runner 是 Apple Silicon,brew 只有 arm64 dylib,x64 包混入会加载失败(回退静态封面)。
       - name: Bundle libmpv into publish dir
         if: matrix.rid == 'osx-arm64'
         run: |
           brew install mpv
-          bash src/McKuro/bundle-mpv-macos.sh "src/McKuro/bin/Release/net10.0/${{ matrix.rid }}/publish"
+          bash src/McKuro/bundle-mpv-macos.sh "src/McKuro/bin/Release/net11.0/${{ matrix.rid }}/publish"
 
-      - name: Zip & attach to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          zip="McKuro-${{ matrix.rid }}-$ver.zip"
-          # 平铺打包(zip 根即程序目录,解压后 chmod +x 即可运行);排除调试符号与 Windows 专属载荷
-          (cd "src/McKuro/bin/Release/net10.0/${{ matrix.rid }}/publish" && zip -qr "$GITHUB_WORKSPACE/$zip" . -x '*.pdb' '*.dSYM' '*.dSYM/' '*.dSYM/*' '*HpatchzResource*')
-          # 摘要不再作为资产上传(GitHub 自动为资产生成 sha256,见 Windows job 说明)
-          cd "$GITHUB_WORKSPACE"
-          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
-
-      # .app 包:应用图标 + Info.plist + ad-hoc 签名(双击启动/Dock 图标正常)+ 拖拽安装 .dmg
+      # 仅产出并上传拖拽安装盘 .dmg(不再生成裸 .zip 或 .app.zip 压缩包)
       - name: Build .app bundle & attach to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          appzip="McKuro-${{ matrix.rid }}-$ver.app.zip"
           dmg="McKuro-${{ matrix.rid }}-$ver.dmg"
-          bash packaging/make-mac-app.sh "src/McKuro/bin/Release/net10.0/${{ matrix.rid }}/publish" "$ver" "$GITHUB_WORKSPACE/$appzip"
-          gh release upload "$GITHUB_REF_NAME" "$GITHUB_WORKSPACE/$appzip" "$GITHUB_WORKSPACE/$dmg" --clobber
+          bash packaging/make-mac-app.sh "src/McKuro/bin/Release/net11.0/${{ matrix.rid }}/publish" "$ver" "$GITHUB_WORKSPACE/$dmg"
+          gh release upload "$GITHUB_REF_NAME" "$GITHUB_WORKSPACE/$dmg" --clobber
 
   publish-linux:
     name: Publish Linux AOT (linux-x64)
@@ -209,7 +198,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: global.json
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -219,36 +208,27 @@ jobs:
           restore-keys: |
             nuget-linux-
 
-      # 幂等保证 Release 存在且正文=CHANGELOG.md 小节
       - name: Sync release notes from CHANGELOG.md
         uses: ./.github/actions/sync-release-notes
 
       - name: Publish (AOT, self-contained)
         run: dotnet publish src/McKuro/McKuro.csproj -c Release -r linux-x64 --self-contained -p:PublishAot=true
 
-      - name: Tar & attach to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          tar="McKuro-linux-x64-$ver.tar.gz"
-          # 排除调试符号与 Windows 专属载荷
-          tar --exclude='*.pdb' --exclude='*.dbg' --exclude='*.dSYM' --exclude='HpatchzResource' -czf "$GITHUB_WORKSPACE/$tar" -C "src/McKuro/bin/Release/net10.0/linux-x64/publish" .
-          # 摘要不再作为资产上传(Linux 无自动更新资产;GitHub 为资产生成的 sha256 供手动下载自校验)
-          cd "$GITHUB_WORKSPACE"
-          gh release upload "$GITHUB_REF_NAME" "$tar" --clobber
+      # 报告 ELF 产物的最高 GLIBC / GLIBCXX 符号版本(切至低 glibc 容器后可传入 `2.28 3.4.25` 启用硬门禁)
+      - name: Check GLIBC dependencies
+        run: bash tools/check-linux-glibc.sh "src/McKuro/bin/Release/net11.0/linux-x64/publish"
 
       - name: Install rpm tooling
         run: sudo apt-get update && sudo apt-get install -y rpm
 
-      # .deb(dpkg-deb)+ .rpm(rpmbuild 预置树直装):/opt/McKuro + 桌面项 + 图标
+      # 仅产出并上传 .deb 与 .rpm 安装包(不再生成 .tar.gz 压缩包)
       - name: Build deb/rpm & attach to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ver="${GITHUB_REF_NAME#v}"
           mkdir -p dist
-          bash packaging/make-linux-packages.sh "src/McKuro/bin/Release/net10.0/linux-x64/publish" "$ver" dist
+          bash packaging/make-linux-packages.sh "src/McKuro/bin/Release/net11.0/linux-x64/publish" "$ver" dist
           gh release upload "$GITHUB_REF_NAME" "dist/mckuro_${ver}_amd64.deb" "dist/mckuro-$ver-1.x86_64.rpm" --clobber
 
   setup:
@@ -257,47 +237,55 @@ jobs:
     if: (github.event_name == 'workflow_dispatch' && inputs.publish_win == true) || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     permissions:
-      contents: write   # tag 发布时把安装包附加到 GitHub Release
+      contents: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # 幂等保证 Release 存在且正文=CHANGELOG.md 小节(installer attach 前)
       - name: Sync release notes from CHANGELOG.md
         if: startsWith(github.ref, 'refs/tags/v')
         uses: ./.github/actions/sync-release-notes
 
-      # 复用 publish-win 的 AOT 产物,不再重复 10 分钟链接构建;
-      # 落到 setup.iss 的 MyAppPublishDir 默认路径
       - name: Download publish artifact
         uses: actions/download-artifact@v8
         with:
           name: McKuro-win-x64
-          path: src/McKuro/bin/Release/net10.0/win-x64/publish
+          path: src/McKuro/bin/Release/net11.0/win-x64/publish
 
       - name: Install Inno Setup
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress --params '"/LANG=ChineseSimplified"'
-          # choco 静默安装可能不含可选语言组件,缺失时从 issrc 官方仓库补(与 6.7.x 编译器匹配)
           $isl = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
           if (-not (Test-Path $isl)) {
-            Write-Host "ChineseSimplified.isl missing, downloading from jrsoftware/issrc..."
             Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl' -OutFile $isl
           }
 
       - name: Compile installer
         shell: pwsh
         run: |
-          # tag 触发取 tag 版本号;dispatch 从 csproj 读(避免硬编码回退到旧版本)
           if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') {
             $version = $Matches[1]
           } else {
             $version = (Select-String -Path src/McKuro/McKuro.csproj -Pattern '<Version>([^<]+)</Version>').Matches[0].Groups[1].Value
           }
-          Write-Host "installer version: $version"
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\setup.iss /DMyAppVersion=$version
+
+      # 真实静默安装(含空格路径) → 校验产物 → 静默卸载 → 校验清理
+      - name: Smoke test installer
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP "mckuro install dir"
+          $exe = (Get-Item "artifacts/setup/McKuro-setup-*.exe" | Select-Object -First 1).FullName
+          $dirArg = '/DIR="' + $installDir + '"'
+          $p = Start-Process $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',$dirArg -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup exited with $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $installDir "McKuro.exe"))) { throw "McKuro.exe not found in $installDir" }
+          $u = Start-Process (Join-Path $installDir "unins000.exe") -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstaller exited with $($u.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $installDir "McKuro.exe")) { throw "McKuro.exe still exists after uninstall" }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
@@ -311,5 +299,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # exe 是 Windows 上 zip 缺失时的回退更新资产;摘要同样由 GitHub 自动生成
           gh release upload "${{ github.ref_name }}" artifacts/setup/*.exe --clobber
+
+  sign-manifest:
+    name: Sign Update Manifest
+    needs: [publish-win, publish-macos, publish-linux, setup]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Generate & sign update manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::UPDATE_SIGNING_KEY is not set; skipping update.json signing."
+            exit 0
+          fi
+
+          mkdir -p tmp_assets manifest
+          gh release download "$GITHUB_REF_NAME" -D tmp_assets
+
+          KEY="$RUNNER_TEMP/update-signing-key.pem"
+          ( umask 077; printf '%s\n' "$UPDATE_SIGNING_KEY" > "$KEY" )
+          python3 tools/make-update-manifest.py \
+            --tag "$GITHUB_REF_NAME" \
+            --dist tmp_assets \
+            --repo "$GITHUB_REPOSITORY" \
+            --key "$KEY" \
+            --out-dir manifest
+          rm -f "$KEY"
+
+          gh release upload "$GITHUB_REF_NAME" manifest/update.json manifest/update.json.sig --clobber

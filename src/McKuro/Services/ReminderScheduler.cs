@@ -14,7 +14,7 @@ namespace McKuro.Services;
 /// 提醒调度器:后台周期检查各类提醒,经 <see cref="ReminderNotifier.Raise"/> 弹出悬浮通知
 /// (除设置页外全局显示;同 Key 当日只弹一次,类别可在设置页关闭)——
 /// <list type="bullet">
-/// <item>活动临期:版本活动 + 换取活动(卡池)距结束 ≤3 天提醒,与活动页忽略名单互通(每 6 小时,按天去重)</item>
+/// <item>活动临期:版本活动距结束 ≤3 天提醒,与活动页忽略名单互通(每 6 小时,按天去重)</item>
 /// <item>登录状态:库街区/云鸣潮/攻略站会话校验,失效提醒「前往账号页」(每 2 小时,按天去重)</item>
 /// <item>战歌同奏(周本):本周最后一天(周日/周一 4 点前)仍有剩余次数提醒(每小时,按周去重)</item>
 /// <item>每日活跃度:19 点后仍为 0 提醒(每小时,按天去重)</item>
@@ -226,11 +226,16 @@ public sealed class ReminderScheduler : IDisposable
     }
 
     /// <summary>
-    /// 活动临期:版本活动 + 换取活动(卡池)距结束 ≤3 天提醒(按天去重)。
+    /// 活动临期:<b>仅版本活动</b>距结束 ≤3 天提醒(按天去重)。
     /// <para>
-    /// 两类<b>共用一份忽略名单</b>(活动页「忽略」按钮写入的 <c>IgnoredEndingActivityIds</c>),
-    /// Key 统一由 <see cref="ActivityReminderPolicy"/> 生成。此前卡池那条分支既没查忽略名单、
-    /// 活动页卡池卡片上也没有忽略按钮,于是"忽略了活动、重开软件照样弹《活动即将结束》"。
+    /// 换取活动(卡池)不再提醒:卡池到期是玩家预期内的轮换,不像版本活动结束会带走
+    /// 限时内容;当年卡池那条分支反而是"忽略了活动、重开软件照样弹《活动即将结束》"的
+    /// 来源(它一度没接忽略名单),索性整条下线,活动页卡池卡片上的忽略按钮与
+    /// <c>pool:</c> Key 一并移除。
+    /// </para>
+    /// <para>
+    /// 忽略名单键由 <see cref="ActivityReminderPolicy"/> 统一生成;每次检查都重新读设置,
+    /// 用户本次运行期间刚点下的「忽略」才会立即生效。
     /// </para>
     /// </summary>
     private static async Task CheckActivityAsync(CancellationToken ct)
@@ -239,7 +244,7 @@ public sealed class ReminderScheduler : IDisposable
         // 忽略名单每次检查都重新读:用户可能在本次运行期间刚点过「忽略」,读启动时的快照会晚 6 小时才生效
         var ignored = AppServices.Settings.Current.IgnoredEndingActivityIds ?? [];
 
-        // 1. 版本活动(hot-content-side;Key 与活动页甘特条一致:标题|开始|结束)
+        // 版本活动(hot-content-side;Key 与活动页甘特条一致:标题|开始|结束)
         var hots = await AppServices.Wiki.GetEventDataAsync(WikiType.Waves, ct).ConfigureAwait(false);
         if (hots is not null)
         {
@@ -264,45 +269,6 @@ public sealed class ReminderScheduler : IDisposable
                     LanguageService.Format("Notif.ActivityMessage",
                         displayTitle, ActivityViewModel.FormatRemaining(end - now), end.ToString("MM-dd")),
                     NavigationKeys.Activity);
-            }
-        }
-
-        // 2. 换取活动(events-side:角色池/武器池)—— 与版本活动同口径判定、同一份忽略名单
-        var pools = await AppServices.Wiki.GetEventTabDataListAsync(WikiType.Waves, ct).ConfigureAwait(false);
-        if (pools is not null)
-        {
-            foreach (var events in pools)
-            {
-                if (events?.Tabs is null)
-                {
-                    continue;
-                }
-                foreach (var tab in events.Tabs)
-                {
-                    if (tab.CountDown?.DateRange is not { Count: 2 })
-                    {
-                        continue;
-                    }
-                    if (!TryParseRange(tab.CountDown.DateRange, out var start, out var end)
-                        || !ActivityReminderPolicy.IsExpiring(end, now, ExpiringWindow))
-                    {
-                        continue;
-                    }
-                    // 空名回退文案必须与活动页一致,否则 Key 对不上、忽略名单失效
-                    var poolName = tab.Name ?? LanguageService.Format("Activity.PoolFallback");
-                    var poolKey = ActivityReminderPolicy.PoolKey(poolName, start, end);
-                    if (ActivityReminderPolicy.IsIgnored(ignored, poolKey))
-                    {
-                        continue;
-                    }
-                    AppServices.Reminders.Raise(
-                        $"act:{poolKey}",
-                        NotificationKind.ActivityEnding,
-                        LanguageService.Format("Notif.ActivityTitle"),
-                        LanguageService.Format("Notif.ActivityMessage",
-                            poolName, ActivityViewModel.FormatRemaining(end - now), end.ToString("MM-dd")),
-                        NavigationKeys.Activity);
-                }
             }
         }
     }

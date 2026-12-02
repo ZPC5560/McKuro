@@ -11,5 +11,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/McKuro.Tests/McKuro.Tests.csproj" />
+    <Project Path="tests/McKuro.UiTests/McKuro.UiTests.csproj" />
   </Folder>
 </Solution>

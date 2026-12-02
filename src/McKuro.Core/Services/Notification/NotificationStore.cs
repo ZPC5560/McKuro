@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using McKuro.Core.Infrastructure;
 using McKuro.Core.Services.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -68,14 +69,7 @@ public sealed class NotificationStore
         Prune(ledger);
         try
         {
-            var dir = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-            var tempPath = _path + ".tmp-" + Guid.NewGuid().ToString("N");
-            File.WriteAllText(tempPath, JsonSerializer.Serialize(ledger, NotificationJsonContext.Default.ReminderLedger));
-            File.Move(tempPath, _path, overwrite: true);
+            AtomicFile.WriteJson(_path, ledger, NotificationJsonContext.Default.ReminderLedger, privateMode: false);
         }
         catch (Exception ex)
         {

@@ -117,7 +117,12 @@ internal static class VideoTranscoder
             {
                 ctx.EndFile += (_, e) => done.TrySetResult(e.Reason);
                 ctx.LoadFile(sourcePath).Invoke();
-                var finished = await Task.WhenAny(done.Task, Task.Delay(Timeout)).ConfigureAwait(false);
+                using var timeoutCts = new CancellationTokenSource();
+                var finished = await Task.WhenAny(done.Task, Task.Delay(Timeout, timeoutCts.Token)).ConfigureAwait(false);
+                if (finished == done.Task)
+                {
+                    await timeoutCts.CancelAsync().ConfigureAwait(false);
+                }
                 if (finished != done.Task || done.Task.Result != MpvEndFileReason.EndOfFile)
                 {
                     System.Console.Error.WriteLine(

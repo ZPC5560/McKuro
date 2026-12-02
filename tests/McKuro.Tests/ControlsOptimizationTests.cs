@@ -126,14 +126,15 @@ public class ControlsOptimizationTests
         Assert.Same(light, defaultPalette);
         Assert.Same(light, nullPalette);
 
+        // 一律读 ChartPalette 上的纯值快照,不读 IBrush/IPen 的属性:
+        // palette 是静态实例,可变画刷的 Color/GradientStops 带线程亲和性,并行测试线程读会抛异常。
         Assert.Equal(Color.Parse("#1677FF"), light.CurveColor);
         Assert.Equal(Color.Parse("#E5E6EB"), light.GridColor);
         Assert.Equal(Color.Parse("#86909C"), light.AxisTextColor);
         Assert.Equal(Color.Parse("#C9CDD4"), light.AxisDateColor);
         Assert.Equal(Color.Parse("#C9CDD4"), light.EmptyColor);
-        Assert.Same(Brushes.White, light.HoverDotFillBrush);
+        Assert.Equal(Colors.White, ColorOf(light.HoverDotFillBrush));
 
-        var fill = Assert.IsType<LinearGradientBrush>(light.FillBrush);
         Assert.Equal(2, light.FillStopColors.Count);
         Assert.Equal(Color.Parse("#661677FF"), light.FillStopColors[0]);
         Assert.Equal(Color.Parse("#051677FF"), light.FillStopColors[1]);
@@ -168,11 +169,21 @@ public class ControlsOptimizationTests
         Assert.NotSame(light.HoverDotPen, dark1.HoverDotPen);
         Assert.NotSame(light.FillBrush, dark1.FillBrush);
 
-        var darkFill = Assert.IsType<LinearGradientBrush>(dark1.FillBrush);
+        Assert.IsAssignableFrom<IGradientBrush>(dark1.FillBrush);
         Assert.Equal(2, dark1.FillStopColors.Count);
         Assert.Equal(Color.Parse("#665A8DEE"), dark1.FillStopColors[0]);
         Assert.Equal(Color.Parse("#055A8DEE"), dark1.FillStopColors[1]);
     }
+
+    /// <summary>
+    /// 读取配色里画刷的颜色。<b>必须按 <see cref="ISolidColorBrush"/> 接口读</b>,
+    /// 不能 <c>Assert.IsType&lt;SolidColorBrush&gt;</c>:palette 是静态实例,一旦退化成
+    /// 可变画刷(<see cref="AvaloniaObject"/>),读取 <c>Color</c> 就要过 Dispatcher 线程校验,
+    /// 并行跑测试时谁先初始化就绑定谁的线程,别的类再读即抛
+    /// "The calling thread cannot access this object"(这是曾经真实出现过的 flaky)。
+    /// </summary>
+    private static Color ColorOf(IBrush brush)
+        => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
 
     [Fact]
     public void TimeLineChart_ThemeChange_ClearsTextCaches_AndRenderAvoidsBrushPenAllocations()

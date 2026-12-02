@@ -3,10 +3,10 @@
 ; 本地调试: 安装 Inno Setup 6 后运行 ISCC.exe setup.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.8.7"
+  #define MyAppVersion "1.3.8.8"
 #endif
 #ifndef MyAppPublishDir
-  #define MyAppPublishDir "..\src\McKuro\bin\Release\net10.0\win-x64\publish"
+  #define MyAppPublishDir "..\src\McKuro\bin\Release\net11.0\win-x64\publish"
 #endif
 
 #define MyAppName "McKuro · 鸣潮启动器"

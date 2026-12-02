@@ -176,7 +176,7 @@ public sealed class PoolStats
         CardPoolType.CharacterNovice;
 
     /// <summary>是否处于大保底(上一个五星歪了,下一金必 UP;仅 50/50 池有意义)。</summary>
-    public bool IsGuaranteedUp => IsFiftyFifty && FiveStarEntries.LastOrDefault()?.IsOffBanner == true;
+    public bool IsGuaranteedUp => IsFiftyFifty && FiveStarEntries.Count > 0 && FiveStarEntries[^1].IsOffBanner == true;
 
     /// <summary>下一抽获得 5★ 的概率(0~1,按当前垫抽数估算)。</summary>
     public double NextFiveStarRate => GachaRateModel.FiveStarRateAtPity(CurrentPity);

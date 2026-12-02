@@ -27,6 +27,9 @@ public sealed class AppUpdateInfo
     /// </summary>
     public bool HasChecksum => !string.IsNullOrWhiteSpace(Sha256);
 
+    /// <summary>该更新条目是否已通过离线 ECDSA P-256 签名清单校验。</summary>
+    public bool IsSignatureVerified { get; init; }
+
     /// <summary>Release 页面地址(供 UI「查看发布说明」跳转);可能为 null。</summary>
     public string? ReleaseUrl { get; init; }
 }
@@ -42,6 +45,8 @@ public sealed class AppUpdateInfo
 public sealed class AppUpdateService
 {
     private readonly HttpClient _http;
+
+    internal UpdateManifestVerifier? ManifestVerifier { get; set; }
 
     /// <summary>
     /// 域前置开启时检查请求所用客户端的工厂(每次检查新建、用完即弃;检查有 5 分钟缓存限频,
@@ -138,8 +143,17 @@ public sealed class AppUpdateService
                 return ApplyAccelerator(cached!, accelerator);
             }
 
-            var info = await UseCheckClientAsync(http => CheckViaApiAsync(trimmed, http, ct), ct).ConfigureAwait(false)
-                ?? await UseCheckClientAsync(http => CheckViaHtmlAsync(trimmed, http, ct), ct).ConfigureAwait(false);
+            AppUpdateInfo? info;
+            try
+            {
+                info = await UseCheckClientAsync(http => CheckViaApiAsync(trimmed, http, ct), ct).ConfigureAwait(false)
+                    ?? await UseCheckClientAsync(http => CheckViaHtmlAsync(trimmed, http, ct), ct).ConfigureAwait(false);
+            }
+            catch (UpdateSignatureVerificationException)
+            {
+                // 明确发现签名清单但验签失败:不得回退到无签名的 HTML 通道，直接拒绝本次更新
+                return null;
+            }
 
             _cached = info;
             _cachedAt = DateTime.UtcNow;
@@ -228,6 +242,42 @@ public sealed class AppUpdateService
                 return null;
             }
 
+            string? manifestUrl = null;
+            string? signatureUrl = null;
+            foreach (var candidate in release.Assets ?? [])
+            {
+                if (string.Equals(candidate.Name, "update.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    manifestUrl = candidate.BrowserDownloadUrl;
+                }
+                if (string.Equals(candidate.Name, "update.json.sig", StringComparison.OrdinalIgnoreCase))
+                {
+                    signatureUrl = candidate.BrowserDownloadUrl;
+                }
+            }
+
+            UpdateManifest? manifest = null;
+            if (ManifestVerifier is not null && manifestUrl is not null && signatureUrl is not null)
+            {
+                try
+                {
+                    var manifestBytes = await http.GetByteArrayAsync(manifestUrl, ct).ConfigureAwait(false);
+                    var signatureBytes = await http.GetByteArrayAsync(signatureUrl, ct).ConfigureAwait(false);
+                    if (!ManifestVerifier.TryVerifyAndParse(manifestBytes, signatureBytes, out manifest))
+                    {
+                        throw new UpdateSignatureVerificationException("update.json 离线签名验证失败");
+                    }
+                }
+                catch (UpdateSignatureVerificationException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    throw new UpdateSignatureVerificationException("拉取或解析 update.json 签名清单失败");
+                }
+            }
+
             var picked = PickAsset(release.Assets?.Select(a => a.Name) ?? []);
             var asset = picked is null
                 ? null
@@ -237,23 +287,38 @@ public sealed class AppUpdateService
                 return null;
             }
 
+            var assetManifest = manifest?.Assets.GetValueOrDefault(asset.Name!);
+            var verifiedEntry = assetManifest is not null
+                && !string.IsNullOrWhiteSpace(assetManifest.Sha256)
+                && assetManifest.Size >= 0
+                ? assetManifest
+                : null;
+
             return new AppUpdateInfo
             {
                 Version = release.TagName.TrimStart('v', 'V'),
                 AssetName = asset.Name!,
-                AssetSize = asset.Size ?? 0,
+                AssetSize = verifiedEntry?.Size ?? asset.Size ?? 0,
                 DownloadUrl = asset.BrowserDownloadUrl!,
-                Sha256 = UpdateChecksum.ParseSha256(release.Body, asset.Name!)
+                Sha256 = verifiedEntry?.Sha256
+                         ?? UpdateChecksum.ParseSha256(release.Body, asset.Name!)
                          ?? UpdateChecksum.ParseDigest(asset.Digest)
                          ?? await FetchAssetSha256Async(release, asset.Name!, http, ct).ConfigureAwait(false),
+                IsSignatureVerified = verifiedEntry is not null,
                 ReleaseUrl = string.IsNullOrWhiteSpace(release.HtmlUrl) ? null : release.HtmlUrl,
             };
+        }
+        catch (UpdateSignatureVerificationException)
+        {
+            throw;
         }
         catch (Exception)
         {
             return null;
         }
     }
+
+    private sealed class UpdateSignatureVerificationException(string message) : Exception(message);
 
     /// <summary>
     /// 资产旁若附有 <c>&lt;资产名&gt;.sha256</c> 小文件则取用其摘要(发布方未在正文写摘要时的兜底)。
@@ -393,7 +458,11 @@ public sealed class AppUpdateService
                ?? candidates.FirstOrDefault(n => n!.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                ?? (platform == "win"
                    ? candidates.FirstOrDefault(n => n!.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                   : null);
+                   // macOS 自 1.3.8.8 起只发布 .dmg(不再有裸 zip):没有这条回退,
+                   // 检查更新会在两端都拿不到资产 → 静默返回"已是最新",macOS 更新通道等于断掉。
+                   : platform == "osx"
+                       ? candidates.FirstOrDefault(n => n!.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
+                       : null);
     }
 
     private static bool IsPlatformAsset(string name, string platform, string arch) => platform switch

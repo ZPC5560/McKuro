@@ -105,6 +105,33 @@ public class AppUpdateServiceTests
         Assert.Null(AppUpdateService.PickAsset(V120Assets, "linux"));
     }
 
+    // 1.3.8.8 起 macOS 只发布 .dmg(CI 不再产出裸 zip / .app.zip)。
+    // 若没有 dmg 回退,检查更新在两个通道都挑不到资产 → 静默当作"已是最新",macOS 更新彻底失效。
+    private static readonly string[] V1388Assets =
+    [
+        "mckuro-1.3.8.8-1.x86_64.rpm",
+        "McKuro-osx-arm64-1.3.8.8.dmg",
+        "McKuro-osx-x64-1.3.8.8.dmg",
+        "McKuro-setup-1.3.8.8.exe",
+        "McKuro-win-x64-1.3.8.8.zip",
+        "mckuro_1.3.8.8_amd64.deb",
+    ];
+
+    [Theory]
+    [InlineData("arm64", "McKuro-osx-arm64-1.3.8.8.dmg")]
+    [InlineData("x64", "McKuro-osx-x64-1.3.8.8.dmg")]
+    public void PickAsset_Mac_FallsBackToDmg_WhenNoZipIsPublished(string arch, string expected)
+    {
+        Assert.Equal(expected, AppUpdateService.PickAsset(V1388Assets, "osx", arch));
+    }
+
+    [Fact]
+    public void PickAsset_Mac_StillPrefersZip_WhenBothArePresent()
+    {
+        // 过渡期回归:老版本 tag 里 zip 与 dmg 并存时,仍走经过验证的 zip 替换流程
+        Assert.Equal("McKuro-osx-arm64-1.2.0.zip", AppUpdateService.PickAsset(V120Assets, "osx", "arm64"));
+    }
+
     [Fact]
     public void GitHub_Release_Json_Deserializes_With_SourceGen_Context()
     {

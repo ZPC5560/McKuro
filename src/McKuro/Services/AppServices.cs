@@ -495,7 +495,7 @@ public static class AppServices
                 }
             }
             var id = Guid.NewGuid().ToString("N");
-            File.WriteAllText(path, id);
+            AtomicFile.WriteAllText(path, id, privateMode: true);
             return id;
         }
         catch (Exception)

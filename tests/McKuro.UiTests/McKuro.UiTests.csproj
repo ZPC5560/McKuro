@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 无头 Avalonia UI 回归测试:无需窗口系统,在 Linux/Windows/macOS CI 中直接验证 App.axaml 资源加载、
+       主题切换与页面视图实例化。Avalonia.Headless.XUnit 12.1.6 依赖 xunit.v3 3.2.2,独立于 McKuro.Tests(xUnit v2)。 -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <PackageReference Include="Avalonia.Skia" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\McKuro\McKuro.csproj" />
+    <ProjectReference Include="..\..\src\McKuro.Core\McKuro.Core.csproj" />
+  </ItemGroup>
+</Project>

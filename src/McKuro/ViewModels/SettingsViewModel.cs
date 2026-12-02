@@ -1791,6 +1791,19 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 return;
             }
 
+            if (fileName.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
+            {
+                // macOS 安装盘:应用未签名也未公证,挂载后无法可靠地自我替换
+                // (/Applications 里那层还要用户拖拽确认),所以这里只负责挂载并交回用户,
+                // 不做零点击安装 —— 含糊地"假装在装"比明确告知更糟。
+                AppUpdateStatusText = LanguageService.Format("Update.DmgOpened");
+                if (!AppServices.OpenInFileManager(localPath))
+                {
+                    AppUpdateStatusText = LanguageService.Format("Update.DmgOpenFailed", localPath);
+                }
+                return;
+            }
+
             AppUpdateStatusText = LanguageService.Format("Update.SilentInstalling");
             AppUpdateInstalling = true;
             // /DIR 显式锁定当前安装目录:自更新链路零选择、零歧义(zip 便携版无卸载注册表项,

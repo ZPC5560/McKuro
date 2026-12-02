@@ -41,6 +41,80 @@
 
 单语命令仍可单独取：`extract <版本>` 出中文（历史行为不变），`extract <版本> --lang en` 出英文（缺失时回退中文并向 stderr 告警），`has-lang <版本> en` 用退出码回答该版有没有英文（CI 用它决定是否拼双语）。
 
+## [1.3.8.8] - 2026-12-02
+
+### Added
+
+- **新增独立的崩溃报告链路**：托管异常不再只混在主日志里 —— `WriteCrash` 为每次未处理异常单独落一份报告（含来源、版本、OS、进程 ID、面包屑），按异常实例引用去重，自动只保留最近 20 份；`TaskScheduler.UnobservedTaskException` 单独写入 `unobserved.log` 并在超过 2 MB 时轮转。`Program.Main` 的启动段也加了面包屑与兜底 `try/catch`，启动期崩溃不再静默退出
+- **新增 Windows 原生崩溃捕获**：`WindowsNativeCrashLog` 以 `SetUnhandledExceptionFilter` 接管原生未处理异常，把异常码（`EXCEPTION_ACCESS_VIOLATION` / `STATUS_HEAP_CORRUPTION` 等）、异常地址与最近面包屑写进独立文件，用于定位 libmpv / Live2DCubismCore / WebView2 等原生库触发的崩溃（此前这类崩溃完全无痕）。纯 P/Invoke 实现，不依赖反射，兼容 Native AOT
+- **新增崩溃安全原子落盘**：`AtomicFile` 统一「写同目录一次性临时文件 → `Flush(flushToDisk: true)` 刷盘 → 原子替换」，并补上损坏文件隔离（`Quarantine`）与 `privateMode` 下 0600/0700 权限收紧；设置、通知台账、图标目录、资源包标记、payload 落盘、设备 ID 全部改走该实现，写入中途断电/被杀不再留下半截文件
+- **新增 macOS / Linux 密钥加密**：这两个平台此前是**明文**保存 token / 手机号 / 设备号。现改用 AES-256-GCM（`aesgcm:v1:` 前缀），主密钥优先存入系统钥匙串（macOS `security` / Linux `secret-tool`），无钥匙串的无头环境回退到 0600 私有密钥文件；旧明文数据在下次保存时自动转密文，解密失败返回空串绝不抛异常
+- **新增更新包离线签名校验**：发布流程在 CI 里生成并用 ECDSA P-256 私钥签名 `update.json`（资产名 / 大小 / sha256 清单），客户端优先采用验签通过的清单条目作为下载地址与摘要，并标记 `IsSignatureVerified`；一旦**发现了签名清单但验签失败**，直接拒绝本次更新而不再回退到无签名的 HTML 通道
+- **新增 Avalonia 无头 UI 测试工程**：`tests/McKuro.UiTests` 以 `Avalonia.Headless.XUnit` 加载真实的 `App.axaml` 资源与样式，端到端冒烟验证启动装配（`App.HeadlessTestMode` 跳过后台调度与网络初始化），并已并入解决方案与 CI
+- **新增构建质量门禁与集中包管理**：引入 `Directory.Packages.props`（CPM）统一全部包版本；对本仓库自有工程开启 `TreatWarningsAsErrors` + `AnalysisLevel=latest-recommended`（vendored `Sparkle.Live2DView` 豁免，依赖漏洞公告保留为警告）
+- **新增自动化守卫与回归测试**（单元测试总数增至 **2153**）：覆盖崩溃报告与 Windows 原生崩溃捕获、原子落盘与跨平台密钥加密、更新清单验签与 macOS dmg 资产选择、双平台 CI 矩阵与打包口径
+
+### Changed
+
+- **升级到 .NET 11 / SDK 11.0.100**：`TargetFramework` 全面改为 `net11.0`，`global.json` 锁 11.0.100（`rollForward: latestFeature`），CI 从硬编码 `10.0.x` 改为读取 `global.json`；`Microsoft.Extensions.*` 系列升到 11.0.0，并按 `NU1510` 移除了已内置于 net11.0 共享框架的 `*.Abstractions` 直接引用，避免与框架自带程序集冲突
+- **新增 AOT 体积与运行期特性裁剪**：指定 RID 的 Release 发布启用 `OptimizationPreference=Size`、`IlcFoldIdenticalMethodBodies`，并关闭 `EventSourceSupport` / `DebuggerSupport` / `HttpActivityPropagationSupport` / `MetricsSupport` / `MetadataUpdaterSupport` / `BinaryFormatter` 等桌面端用不到的特性
+- **从源头收敛图形与 GC 内存**：Skia 增加 `MaxGpuResourceSizeBytes = 48 MB` 上限，抑制多角色立绘、抽卡图与封面反复切换导致的显存/工作集膨胀；宿主配置 `System.GC.ConserveMemory = 5`，与既有空闲工作集交还逻辑互补
+- **打包产物只保留真正的安装格式**：macOS 仅产出 `.dmg`、Linux 仅产出 `.deb` / `.rpm`，不再附带裸 `.zip` / `.app.zip` / `.tar.gz`；Windows zip 绿色包优先用 `7z -mx=9` 压缩。README 的资产表随之更新
+- **CI 从单平台扩展为双平台矩阵**：`build-test` 同时在 `ubuntu-latest` 与 `windows-latest` 上构建并跑全量测试（含新增的 UI 测试工程），并加了 `concurrency.cancel-in-progress`，同一分支的旧运行会被新提交取消
+- **换取活动（卡池）不再参与临期提醒**：卡池到期属于玩家预期内的轮换，与版本活动「错过就没」性质不同；`pool:` 前缀 Key、卡池卡片的忽略按钮与对应调度分支一并下线，老设置里残留的 `pool:` 记录在清理时顺手移除。设置页文案同步改为「版本活动结束前 3 天内每日提醒（换取活动卡池不提醒）」
+
+### Removed
+
+- **移除 `AppUpdateService` 中卡池相关的提醒入口与设置项**：`ActivityReminderPolicy.PoolKey` 与 `ActivityPoolItem.IsIgnored` / `IgnoreButtonText` / `TogglePoolIgnoreCommand` 删除，避免与主提醒链路重复打扰
+
+### Fixed
+
+- **修复创建桌面快捷方式偶发失败（间歇性死锁）**：`DesktopShortcutService` 重定向了 PowerShell 的 `stderr` 却从不读取，管道缓冲区（约 4 KB）写满后子进程阻塞在写 stderr 上永不退出，`WaitForExit(30s)` 只能干等到超时 —— 表现为「偶尔创建快捷方式失败」。改为异步 `ReadToEndAsync` 持续消费，超时后按进程树杀掉避免残留 `powershell` 占住 `.lnk`
+- **修复图表预缓存画刷的跨线程访问崩溃**：`TimeLineChart` 的浅色/深色 palette 是**静态**实例，可变画刷（`SolidColorBrush` / `LinearGradientBrush`）是 `AvaloniaObject`，谁先读就绑定谁的线程，另一线程再读会抛「The calling thread cannot access this object」。改用 `Immutable*` 变体并统一为 `IPen`，任何线程只读都安全
+- **修复视频转码超时计时器泄漏**：`VideoTranscoder` 的 `Task.Delay(Timeout)` 在转码正常结束后仍在后台空转最长 5 分钟，现改为可取消的 `CancellationTokenSource`，成功路径立即取消
+- **修复设置页/通知台账/图标缓存的非原子写入**：改用 `AtomicFile` 后，写一半被中断不再产生「半截 JSON / 半截 PNG」被永久命中的坏缓存
+- **修复 `HomeViewModel` 账号切换的全量枚举**：`Options.FirstOrDefault()` 改为下标访问，避免在热路径上走 LINQ 枚举器
+- **修复 `IconDiskCacheService` 分类名安全检查的逐次分配**：`IndexOfAny(new[]{...})` 改为 `SearchValues<char>` + `Span` 重载，热路径零分配
+- **修复 macOS 自更新通道随打包改版失效**：CI 改为只发布 `.dmg` 后，`PickAsset` 仍只认 `.zip`，两个检查通道都会挑不到资产并静默当作「已是最新」——macOS 更新等于断掉。现补 `.dmg` 回退（zip 与 dmg 并存时仍优先走已验证的 zip 替换流程），并在下载完成后挂载安装盘、明确提示把 McKuro 拖入「应用程序」，不再假装零点击安装
+
+<!--en-->
+
+### Added
+
+- **New dedicated crash-report pipeline**: managed exceptions no longer only land in the main log — `WriteCrash` writes one report per unhandled exception (source, version, OS, PID, breadcrumbs), deduplicates by exception instance identity, and keeps only the 20 most recent files; `TaskScheduler.UnobservedTaskException` goes to its own `unobserved.log` which rotates at 2 MB. `Program.Main` now records breadcrumbs and wraps the startup path in a fallback `try/catch`, so early crashes are no longer silent
+- **Windows native crash capture**: `WindowsNativeCrashLog` installs a `SetUnhandledExceptionFilter` hook that records the exception code (`EXCEPTION_ACCESS_VIOLATION`, `STATUS_HEAP_CORRUPTION`, …), the faulting address and recent breadcrumbs to a standalone file — making libmpv / Live2DCubismCore / WebView2 native faults diagnosable for the first time. Pure P/Invoke, no reflection, Native AOT safe
+- **Crash-safe atomic writes**: `AtomicFile` centralizes "write a per-call temp file in the same directory → `Flush(flushToDisk: true)` → atomic replace", plus corrupt-file quarantine (`Quarantine`) and 0600/0700 permission tightening under `privateMode`; settings, the notification ledger, the icon catalog, resource-pack markers, payload dumps and the device ID all route through it, so an interrupted write can no longer leave a half-written file behind
+- **macOS / Linux secret encryption**: these platforms previously stored tokens, phone numbers and device IDs **in plaintext**. They now use AES-256-GCM (`aesgcm:v1:` prefix) with a master key kept in the OS keychain (macOS `security` / Linux `secret-tool`), falling back to a 0600 private key file on headless systems; legacy plaintext values are re-encrypted transparently on the next save, and a failed decrypt returns an empty string instead of throwing
+- **Offline update-manifest signature verification**: the release pipeline now generates and signs `update.json` (asset name / size / sha256 manifest) with an ECDSA P-256 key, and the client prefers verified manifest entries for both download URL and digest, exposing `IsSignatureVerified`. If a manifest **is present but fails verification**, the update is rejected outright rather than silently falling back to the unsigned HTML channel
+- **New Avalonia headless UI test project**: `tests/McKuro.UiTests` loads the real `App.axaml` resources and styles via `Avalonia.Headless.XUnit` and smoke-tests the startup wiring end to end (`App.HeadlessTestMode` skips background schedulers and network init); it is wired into the solution and CI
+- **Build quality gate and central package management**: added `Directory.Packages.props` (CPM) to pin every package version, plus `TreatWarningsAsErrors` with `AnalysisLevel=latest-recommended` for first-party projects (vendored `Sparkle.Live2DView` is exempt and dependency advisories stay warnings)
+- **New automated guard and regression tests** (bringing the suite to **2,153 passing tests**): covering crash reporting and Windows native crash capture, atomic writes and cross-platform secret encryption, update-manifest verification and macOS dmg asset selection, and the two-OS CI matrix and packaging rules
+
+### Changed
+
+- **Upgraded to .NET 11 / SDK 11.0.100**: `TargetFramework` is now `net11.0`, `global.json` pins 11.0.100 (`rollForward: latestFeature`) and CI reads `global.json` instead of hard-coding `10.0.x`; the `Microsoft.Extensions.*` packages moved to 11.0.0, and direct `*.Abstractions` references were dropped per `NU1510` because they now ship in the net11.0 shared framework
+- **New AOT size and feature trimming**: RID-specific Release publishes enable `OptimizationPreference=Size` and `IlcFoldIdenticalMethodBodies` and disable `EventSourceSupport`, `DebuggerSupport`, `HttpActivityPropagationSupport`, `MetricsSupport`, `MetadataUpdaterSupport`, `BinaryFormatter` and other features a desktop app never uses
+- **Graphics and GC memory reined in at the source**: Skia now caps `MaxGpuResourceSizeBytes` at 48 MB to curb VRAM/working-set growth from repeatedly switching character art, gacha art and covers, and the host sets `System.GC.ConserveMemory = 5` to complement the existing idle working-set trimmer
+- **Packaging ships only real install formats**: macOS publishes `.dmg` only and Linux `.deb` / `.rpm` only, dropping the bare `.zip` / `.app.zip` / `.tar.gz` assets; the Windows portable zip now prefers `7z -mx=9`. The README asset tables were updated to match
+- **CI moved from one platform to a two-OS matrix**: `build-test` now builds and runs the full suite (including the new UI test project) on both `ubuntu-latest` and `windows-latest`, with `concurrency.cancel-in-progress` so a new push cancels the stale run on the same branch
+- **Banner pools no longer trigger expiring reminders**: a banner ending is an expected rotation rather than a "gone for good" event like a version activity ending, so the `pool:` key prefix, the pool card's ignore button and the corresponding scheduler branch were removed, and leftover `pool:` entries are pruned from existing settings. The settings copy now reads "daily alert within 3 days before a version event ends (banner pools excluded)"
+
+### Removed
+
+- **Removed the pool reminder entry points and settings from `AppUpdateService`'s sibling reminder path**: `ActivityReminderPolicy.PoolKey` plus `ActivityPoolItem.IsIgnored` / `IgnoreButtonText` / `TogglePoolIgnoreCommand` are gone, eliminating duplicate noise alongside the main reminder pipeline
+
+### Fixed
+
+- **Fixed intermittent desktop-shortcut creation failures (a deadlock)**: `DesktopShortcutService` redirected PowerShell's `stderr` but never read it, so once the ~4 KB pipe buffer filled the child blocked writing to stderr and never exited, leaving `WaitForExit(30s)` to time out — observed as "shortcut creation sometimes fails". It now drains the stream via `ReadToEndAsync`, and kills the process tree on timeout so a stray `powershell` cannot keep holding the `.lnk`
+- **Fixed a cross-thread crash from the chart's cached brushes**: `TimeLineChart`'s light/dark palettes are **static** instances, and mutable brushes (`SolidColorBrush` / `LinearGradientBrush`) are `AvaloniaObject`s that bind to whichever thread touches them first — reading from another thread throws "The calling thread cannot access this object". They now use `Immutable*` variants typed as `IPen`, making read-only access safe from any thread
+- **Fixed a leaked video-transcode timeout timer**: `VideoTranscoder`'s `Task.Delay(Timeout)` kept spinning for up to 5 minutes after a successful transcode; it is now a cancellable `CancellationTokenSource` that is cancelled immediately on the success path
+- **Fixed non-atomic writes in settings, the notification ledger and the icon cache**: with `AtomicFile` in place, an interrupted write can no longer leave a "half JSON / half PNG" that gets permanently served as a bad cache entry
+- **Fixed `HomeViewModel`'s full enumeration on account switch**: `Options.FirstOrDefault()` became direct index access, avoiding a LINQ enumerator on a hot path
+- **Fixed per-call allocations in `IconDiskCacheService`'s category-name guard**: `IndexOfAny(new[]{...})` was replaced with a `SearchValues<char>` + `Span` overload, making the hot path allocation-free
+- **Fixed the macOS self-update channel breaking with the new packaging**: once CI published `.dmg` only, `PickAsset` still recognized `.zip` alone, so both check channels found no asset and silently reported "already up to date" — the macOS update path was effectively dead. Added a `.dmg` fallback (a zip still wins when both exist so the proven replacement flow stays in use) and, after download, the installer image is mounted with an explicit "drag McKuro into Applications" prompt instead of pretending to install in place
+
+<!--/en-->
+
 ## [1.3.8.7] - 2026-11-29
 
 ### Added

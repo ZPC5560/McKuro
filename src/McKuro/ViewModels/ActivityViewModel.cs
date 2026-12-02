@@ -74,18 +74,20 @@ public sealed class GanttTick
     public required string Text { get; init; }
 }
 
-/// <summary>换取活动(卡池)条目,带倒计时。</summary>
-public sealed partial class ActivityPoolItem : ObservableObject
+/// <summary>
+/// 换取活动(卡池)条目,带倒计时。
+/// <para>
+/// 卡池<b>不参与</b>临期提醒,所以这里没有"临期/已忽略/忽略按钮"之类状态:
+/// 卡池到期只是例行轮换,提醒它对用户是噪音(历史上它还制造过"忽略了活动照样弹"的 bug)。
+/// </para>
+/// </summary>
+public sealed class ActivityPoolItem
 {
     public required string Name { get; init; }
     public required string Category { get; init; }     // 角色 / 武器
     public required string CountdownText { get; init; } // 剩余时间
     public required string TimeRangeText { get; init; }
     public required DateTime End { get; init; }
-    /// <summary>临期提醒的稳定 Key(与提醒调度器共用 <see cref="ActivityReminderPolicy"/>)。</summary>
-    public required string Key { get; init; }
-    /// <summary>是否临期(距结束 ≤3 天且未结束);只有临期卡池才显示忽略按钮。</summary>
-    public required bool IsExpiringSoon { get; init; }
     public string? ImageUrl { get; init; }
     /// <summary>卡池全部内容图(5★/4★ 角色武器,对齐 Haiyu 显示 4 张)。</summary>
     public List<string> Images { get; init; } = [];
@@ -93,15 +95,6 @@ public sealed partial class ActivityPoolItem : ObservableObject
     public List<string> FourStarImages => Images.Skip(1).ToList();
     /// <summary>是否有 4★ 内容(首图之后还有图)。</summary>
     public bool HasFourStar => Images.Count > 1;
-
-    /// <summary>用户是否已忽略该卡池的临期提醒(与版本活动共用同一份忽略名单)。</summary>
-    [ObservableProperty]
-    private bool _isIgnored;
-
-    /// <summary>忽略按钮文本(忽略 ↔ 取消忽略)。</summary>
-    public string IgnoreButtonText => LanguageService.Format(IsIgnored ? "Activity.Unignore" : "Activity.Ignore");
-
-    partial void OnIsIgnoredChanged(bool value) => OnPropertyChanged(nameof(IgnoreButtonText));
 }
 
 /// <summary>
@@ -406,6 +399,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
             }
 
             // 2. 换取活动(events-side:角色池 / 武器池,每个 events-side 一个池)
+            //    只做倒计时展示,不参与临期提醒(见 ActivityPoolItem 说明)
             var eventsList = await AppServices.Wiki.GetEventTabDataListAsync(WikiType.Waves).WaitAsync(TimeSpan.FromSeconds(15));
             if (eventsList is not null)
             {
@@ -432,16 +426,9 @@ public sealed partial class ActivityViewModel : ViewModelBase
                         {
                             continue;
                         }
-                        // 名称与 Key 只算一次:空名回退文案必须与调度器一致,否则忽略名单对不上
-                        var poolName = tab.Name ?? LanguageService.Format("Activity.PoolFallback");
-                        var poolKey = ActivityReminderPolicy.PoolKey(poolName, start, end);
                         PoolActivities.Add(new ActivityPoolItem
                         {
-                            Name = poolName,
-                            Key = poolKey,
-                            IsIgnored = ActivityReminderPolicy.IsIgnored(ignoredIds, poolKey),
-                            IsExpiringSoon = ActivityReminderPolicy.IsExpiring(
-                                end, now, ActivityReminderPolicy.ExpiringWindow),
+                            Name = tab.Name ?? LanguageService.Format("Activity.PoolFallback"),
                             Category = category,
                             CountdownText = FormatCountdown(end - now),
                             TimeRangeText = $"{start:MM-dd} {start:HH:mm} ~ {end:MM-dd} {end:HH:mm}",
@@ -555,59 +542,29 @@ public sealed partial class ActivityViewModel : ViewModelBase
             return;
         }
         item.IsIgnored = !item.IsIgnored;
-        PersistIgnoredKeys(includeVersion: true, includePools: false);
-    }
-
-    /// <summary>切换换取活动(卡池)的临期提醒忽略状态(与版本活动共用同一份忽略名单)。</summary>
-    [RelayCommand]
-    private void TogglePoolIgnore(ActivityPoolItem? item)
-    {
-        if (item is null)
-        {
-            return;
-        }
-        item.IsIgnored = !item.IsIgnored;
-        PersistIgnoredKeys(includeVersion: false, includePools: true);
+        PersistIgnoredKeys();
     }
 
     /// <summary>
-    /// 把当前页活动的忽略状态写回设置。<b>只覆盖本次涉及的那一类</b>:
-    /// 版本活动与卡池共用一份名单,若切换时整体重写,一旦另一类的数据这次没拉到
-    /// (接口失败/该版本没有卡池),它已有的忽略记录会被整段抹掉 —— 用户明明点过忽略,下次却又被弹。
+    /// 把当前页版本活动的忽略状态写回设置。
+    /// <para>
+    /// 写入时<b>顺带清掉老设置里残留的 <c>pool:</c> 记录</b>:卡池提醒已下线,
+    /// 这些记录不会再被任何代码读到,留着只是死数据。
+    /// </para>
     /// </summary>
-    private void PersistIgnoredKeys(bool includeVersion, bool includePools)
+    private void PersistIgnoredKeys()
     {
         var settings = AppServices.Settings.Current;
         var existing = settings.IgnoredEndingActivityIds ?? [];
-        var kept = new List<string>(existing.Count + 8);
-        foreach (var key in existing)
-        {
-            // 保留不属于本次写入类别的记录
-            if (includePools && IsPoolKey(key))
-            {
-                continue;
-            }
-            if (includeVersion && !IsPoolKey(key))
-            {
-                continue;
-            }
-            kept.Add(key);
-        }
-        if (includeVersion)
-        {
-            kept.AddRange(VersionActivities.Where(static a => a.IsIgnored).Select(static a => a.Key));
-        }
-        if (includePools)
-        {
-            kept.AddRange(PoolActivities.Where(static p => p.IsIgnored).Select(static p => p.Key));
-        }
+        var kept = existing.Where(static key => !IsLegacyPoolKey(key)).ToList();
+        kept.AddRange(VersionActivities.Where(static a => a.IsIgnored).Select(static a => a.Key));
         settings.IgnoredEndingActivityIds = kept.Distinct(StringComparer.Ordinal).ToList();
         AppServices.Settings.Save();
     }
 
-    /// <summary>卡池 Key(带 <c>pool:</c> 前缀,与版本活动区分)。</summary>
-    private static bool IsPoolKey(string key)
-        => key.StartsWith(ActivityReminderPolicy.PoolKeyPrefix, StringComparison.Ordinal);
+    /// <summary>是否为已下线的卡池提醒 Key(带 <c>pool:</c> 前缀)。</summary>
+    private static bool IsLegacyPoolKey(string key)
+        => key.StartsWith(ActivityReminderPolicy.LegacyPoolKeyPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// 顺手清掉早已结束的活动留下的忽略记录(判据是 Key 里自带的结束时刻,与当前页看到什么无关)。

@@ -1,0 +1,51 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <AvaloniaVersion>12.1.6</AvaloniaVersion>
+    <ExtensionsVersion>11.0.0</ExtensionsVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Avalonia 12.1.6: 含原生内存/资源管理修复(#22757)、TextBlock 分离释放(#22281)、
+         CompositingRenderer 停止释放游离 visual(#22369)、样式 Command 泄漏修复(#22367)。 -->
+    <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Headless.XUnit" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
+    <PackageVersion Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
+    <PackageVersion Include="Semi.Avalonia" Version="12.1.0.1" />
+    <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.337" />
+
+    <!-- MVVM / 原生封装 -->
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageVersion Include="HanumanInstitute.LibMpv" Version="0.10.1" />
+    <PackageVersion Include="Endpne.LibMPV.Windows" Version="0.41.0" />
+    <PackageVersion Include="Live2DCSharpSDK.Framework" Version="1.0.0" />
+    <PackageVersion Include="Live2DCSharpSDK.App" Version="1.0.0" />
+    <PackageVersion Include="Live2DCSharpSDK.OpenGL" Version="1.0.0" />
+
+    <!-- 锁定 10.0.10 (最后一个基于 SQLitePCLRaw 2.1.11 的版本):
+         10.0.11+ (SQLitePCLRaw 2.1.12+) 拉入的 libe_sqlite3.so 依赖 GLIBC_2.34,
+         会导致 glibc 2.28~2.33 的 Linux 发行版(Debian 10/11、RHEL/AlmaLinux 8、UOS V20、Kylin V10)启动即崩。 -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.10" />
+
+    <!-- DI 与日志 (NativeAOT 兼容) -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="$(ExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="$(ExtensionsVersion)" />
+
+    <!-- 测试框架 (McKuro.Tests 用 xUnit v2; McKuro.UiTests 按 Avalonia.Headless.XUnit 12.1.6 要求用 xunit.v3 3.2.2) -->
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+</Project>

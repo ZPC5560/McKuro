@@ -180,35 +180,35 @@ public sealed class Live2DModelHost : Panel
         }
     }
 
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
-        base.OnPropertyChanged(e);
-        if (e.Property == ShowProperty
-            || e.Property == ModelDirectoryProperty
-            || e.Property == ModelNameProperty
-            || e.Property == FramesPerSecondProperty)
+        base.OnPropertyChanged(change);
+        if (change.Property == ShowProperty
+            || change.Property == ModelDirectoryProperty
+            || change.Property == ModelNameProperty
+            || change.Property == FramesPerSecondProperty)
         {
             Update();
         }
         else if (_view is not null)
         {
-            if (e.Property == ZoomProperty)
+            if (change.Property == ZoomProperty)
             {
                 _view.Zoom = Zoom;
             }
-            else if (e.Property == PointerFollowProperty)
+            else if (change.Property == PointerFollowProperty)
             {
                 _view.IsPointerFollowEnabled = PointerFollow;
             }
-            else if (e.Property == PositionXProperty)
+            else if (change.Property == PositionXProperty)
             {
                 _view.PositionX = PositionX;
             }
-            else if (e.Property == PositionYProperty)
+            else if (change.Property == PositionYProperty)
             {
                 _view.PositionY = PositionY;
             }
-            else if (e.Property == ModelOpacityProperty)
+            else if (change.Property == ModelOpacityProperty)
             {
                 _view.ModelOpacity = ModelOpacity;
             }

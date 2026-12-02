@@ -2,11 +2,11 @@
 
 [![Release](https://img.shields.io/github/v/release/ZPC5560/McKuro?label=Release&color=blue)](https://github.com/ZPC5560/McKuro/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/ZPC5560/McKuro/build-and-test.yml?branch=main&label=CI)](https://github.com/ZPC5560/McKuro/actions/workflows/build-and-test.yml)
-![.NET](https://img.shields.io/badge/.NET-10-5C2D91) ![Avalonia](https://img.shields.io/badge/Avalonia-12.1-8B44AC) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![.NET](https://img.shields.io/badge/.NET-11-5C2D91) ![Avalonia](https://img.shields.io/badge/Avalonia-12.1-8B44AC) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [简体中文](README.md) · **[English](README.en.md)**
 
-基于 **.NET 10 + Avalonia 12 + Semi Design** 的《鸣潮》(Wuthering Waves) 桌面启动器,Native AOT 编译,**所有数据只保存在本机**。
+基于 **.NET 11 + Avalonia 12 + Semi Design** 的《鸣潮》(Wuthering Waves) 桌面启动器,Native AOT 编译,**所有数据只保存在本机**。
 
 **[官网](https://zpc5560.github.io/McKuro/)** · **[下载](https://github.com/ZPC5560/McKuro/releases/latest)** · **[更新日志](CHANGELOG.md)**
 
@@ -78,7 +78,7 @@
 
 ## 环境要求
 
-- .NET SDK 10.0 (`dotnet --version` 应显示 10.x)
+- .NET SDK 11.0 (`dotnet --version` 应显示 11.x)
 - Windows 10/11 运行游戏与完整更新功能;macOS/Linux 提供 UI、主题材质、数据和视频首帧回退(游戏本体仅 Windows;Linux 视频优先使用系统 libmpv)
 
 ## 快速开始
@@ -119,9 +119,10 @@ McKuro/
 │   ├── Services/Tower/             # 逆境深塔 / 终焉矩阵 / 再生海域 / 全息战略 / 地图探索
 │   ├── Services/Wiki/              # 库街区资讯首页 / 热点 / 公告
 │   ├── Services/                   # Update(自更新) / Launcher / Notification / Redeem / Settings 等其余服务
-│   └── Infrastructure/             # SQLite (Microsoft.Data.Sqlite)
+│   └── Infrastructure/             # SQLite / AtomicFile 原子落盘 / SecretProtector 落盘加密
 ├── src/ThirdParty/Sparkle.Live2DView/  # vendored Live2D 渲染控件 (MIT)
-└── tests/McKuro.Tests/             # xUnit 单元测试 (2125 个用例)
+├── tests/McKuro.Tests/             # xUnit 单元测试 (2153 个用例)
+└── tests/McKuro.UiTests/           # Avalonia 无头 UI 测试 (加载真实 App.axaml)
 ```
 
 ## 使用说明
@@ -172,8 +173,8 @@ Cubism Core 运行时已内置,角色模型不随包分发。请将模型文件�
 | 资产 | 平台 | 说明 |
 | --- | --- | --- |
 | `McKuro-setup-<ver>.exe` / `McKuro-win-x64-<ver>.zip` | Windows | 安装包由 `installer/setup.iss`(Inno Setup)编译:中文/英文向导、桌面快捷方式、卸载 |
-| `McKuro-osx-arm64-<ver>.zip` / `McKuro-osx-x64-<ver>.zip` | macOS | arm64 包内置 libmpv,视频开箱可用;未签名,首次右键 → 打开 |
-| `McKuro-linux-x64-<ver>.tar.gz` | Linux | 视频需系统 libmpv,缺失回退静态封面 |
+| `McKuro-osx-arm64-<ver>.dmg` / `McKuro-osx-x64-<ver>.dmg` | macOS | arm64 包内置 libmpv,视频开箱可用;未签名,首次右键 → 打开 |
+| `mckuro_<ver>_amd64.deb` / `mckuro-<ver>-1.x86_64.rpm` | Linux | 视频需系统 libmpv,缺失回退静态封面 |
 
 解压类资产 `chmod +x McKuro` 后运行。本地编译安装包(需安装 Inno Setup 6):
 
@@ -193,8 +194,9 @@ ISCC.exe installer\setup.iss /DMyAppVersion=1.3.5
 
 ## 测试与 CI
 
-- `tests/McKuro.Tests`:xUnit 单元测试 **2125 个用例**(覆盖日志解密、抽卡分析、卡池统计、更新链路、通知、多语言等)。
-- `build-and-test.yml`:push/PR 在 Linux 构建 + 测试;发布 tag 或手动触发时进行全平台 AOT 构建并附加 Release 资产。
+- `tests/McKuro.Tests`:xUnit 单元测试 **2153 个用例**(覆盖日志解密、抽卡分析、卡池统计、更新链路、通知、多语言等)。
+- `tests/McKuro.UiTests`:Avalonia 无头 UI 测试,加载真实的 `App.axaml` 资源与样式,端到端冒烟验证启动装配。
+- `build-and-test.yml`:push/PR 在 Linux + Windows 双平台矩阵构建并跑全量测试;发布 tag 或手动触发时进行全平台 AOT 构建并附加 Release 资产。
 - `website.yml`:`website/` 或 `website-src/` 变更时重新构建并部署官网。
 
 ## 日志

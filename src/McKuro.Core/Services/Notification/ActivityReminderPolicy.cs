@@ -5,11 +5,9 @@ namespace McKuro.Core.Services.Notification;
 /// <summary>
 /// 活动临期提醒的判定口径与稳定 Key(纯函数,提醒调度器与活动页共用)。
 /// <para>
-/// 版本活动与换取活动(卡池)共用<b>同一份</b>忽略名单
-/// (<c>AppSettings.IgnoredEndingActivityIds</c>),所以 Key 的拼法必须只有一处实现 ——
-/// 此前两边各写一份 <c>$"{标题}|{开始:yyyyMMddHHmm}|{结束:yyyyMMddHHmm}"</c>,
-/// 卡池那条链路干脆没接忽略判定,表现为"在活动页把活动忽略了,重新打开软件照样弹
-/// 《活动即将结束》"。
+/// Key 的拼法必须只有一处实现:此前调度器与活动页各写一份
+/// <c>$"{标题}|{开始:yyyyMMddHHmm}|{结束:yyyyMMddHHmm}"</c>,
+/// 任一处的格式漂移都会让"在活动页忽略了活动、重新打开软件照样弹《活动即将结束》"。
 /// </para>
 /// <para>
 /// <b>Key 里带的是"已本地化的显示名"</b>(调用方负责把空标题替换成 fallback 文案),
@@ -17,14 +15,21 @@ namespace McKuro.Core.Services.Notification;
 /// 全部失效、把早就忽略过的活动重新弹一遍。代价是切换界面语言后 Key 会变,这与
 /// Key 引入时(1.3.x)的行为一致,本次不动。
 /// </para>
+/// <para>
+/// 换取活动(卡池)不再参与临期提醒:卡池到期是玩家预期内的轮换,与版本活动结束的
+/// "错过就没"性质不同,当年为它补的忽略链路(卡池卡片忽略按钮 / <c>pool:</c> 前缀 Key)
+/// 已移除;老设置里残留的 <c>pool:</c> 记录由 <see cref="PruneExpired"/> 顺手清掉。
+/// </para>
 /// </summary>
 public static class ActivityReminderPolicy
 {
     /// <summary>临期阈值:距结束 ≤3 天(活动页标红、提醒调度器、深塔赛季临期三处同口径)。</summary>
     public static readonly TimeSpan ExpiringWindow = TimeSpan.FromDays(3);
 
-    /// <summary>卡池 Key 前缀(与版本活动共用一份忽略名单,靠前缀区分两类)。</summary>
-    public const string PoolKeyPrefix = "pool:";
+    /// <summary>
+    /// 已下线的卡池提醒 Key 前缀:<b>只用于清理</b>老设置里残留的记录,不再生成此类 Key。
+    /// </summary>
+    public const string LegacyPoolKeyPrefix = "pool:";
 
     /// <summary>
     /// 是否临期:尚未结束(end ≥ now)且剩余时长不超过 <paramref name="window"/>。
@@ -36,10 +41,6 @@ public static class ActivityReminderPolicy
     /// <summary>版本活动 Key(标题 + 起止时间;活动页甘特条与提醒调度器必须一致)。</summary>
     public static string VersionKey(string? displayTitle, DateTime start, DateTime end)
         => Compose(displayTitle, start, end);
-
-    /// <summary>换取活动(卡池)Key(名称 + 起止时间,带 <c>pool:</c> 前缀)。</summary>
-    public static string PoolKey(string? displayName, DateTime start, DateTime end)
-        => PoolKeyPrefix + Compose(displayName, start, end);
 
     /// <summary>该 Key 是否已在忽略名单内(<paramref name="ignored"/> 为 null 视为空名单)。</summary>
     public static bool IsIgnored(IEnumerable<string>? ignored, string key)
@@ -53,6 +54,8 @@ public static class ActivityReminderPolicy
     /// 用户的忽略记录就被永久抹掉,下次又弹。这类失败对用户是无声的,所以宁可让记录多留几天。
     /// </para>
     /// <para>无法解析的 Key 一律保留:宁可留垃圾,也不要误删用户刚点下的忽略。</para>
+    /// <para>唯一会无条件丢弃的是 <see cref="LegacyPoolKeyPrefix"/> 下线的卡池记录 ——
+    /// 那条提醒链路已不存在,留着只是死数据(不解析、也不参与任何判定)。</para>
     /// </summary>
     public static List<string> PruneExpired(IEnumerable<string>? ignored, DateTime now, TimeSpan? retention = null)
     {
@@ -66,6 +69,11 @@ public static class ActivityReminderPolicy
         foreach (var key in ignored)
         {
             if (string.IsNullOrWhiteSpace(key) || !seen.Add(key))
+            {
+                continue;
+            }
+            // 卡池提醒已下线:前缀记录直接清理(见 summary)
+            if (key.StartsWith(LegacyPoolKeyPrefix, StringComparison.Ordinal))
             {
                 continue;
             }

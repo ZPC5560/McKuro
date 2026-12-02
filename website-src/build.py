@@ -135,7 +135,7 @@ def download_section():
     """Render the per-platform download cards with direct asset links.
 
     The release asset names follow the CI workflow's fixed naming (setup / zip /
-    dmg / app.zip / tar.gz / deb / rpm), so they can be derived from the CHANGELOG
+    dmg / deb / rpm), so they can be derived from the CHANGELOG
     version at build time — no second place to keep in sync. Every link is a direct
     GitHub release download; site.js only picks which platform is *recommended*
     (badge + top CTA), it never builds URLs.
@@ -189,20 +189,15 @@ def download_section():
     win_ins = btn(_release_url(ver, "McKuro-setup-{ver}.exe"), "安装包", ".exe")
     win_zip = alt(_release_url(ver, "McKuro-win-x64-{ver}.zip"), "绿色包 · 免安装（zip）")
     mac_dmg_a = btn(_release_url(ver, "McKuro-osx-arm64-{ver}.dmg"), "安装包（拖拽）", ".dmg")
-    mac_alt_a = [alt(_release_url(ver, "McKuro-osx-arm64-{ver}.app.zip"), "绿色包 · .app.zip"),
-                 alt(_release_url(ver, "McKuro-osx-arm64-{ver}.zip"), "绿色包 · zip")]
     mac_dmg_x = btn(_release_url(ver, "McKuro-osx-x64-{ver}.dmg"), "安装包（拖拽）", ".dmg")
-    mac_alt_x = [alt(_release_url(ver, "McKuro-osx-x64-{ver}.app.zip"), "绿色包 · .app.zip"),
-                 alt(_release_url(ver, "McKuro-osx-x64-{ver}.zip"), "绿色包 · zip")]
-    lin_tar = btn(_release_url(ver, "McKuro-linux-x64-{ver}.tar.gz"), "通用压缩包", ".tar.gz")
-    lin_alts = [alt(_release_url(ver, "mckuro_{ver}_amd64.deb"), "Debian / Ubuntu · .deb"),
-                alt(_release_url(ver, "mckuro-{ver}-1.x86_64.rpm"), "Fedora / openSUSE · .rpm")]
+    lin_deb = btn(_release_url(ver, "mckuro_{ver}_amd64.deb"), "Debian / Ubuntu", ".deb")
+    lin_alts = [alt(_release_url(ver, "mckuro-{ver}-1.x86_64.rpm"), "Fedora / openSUSE · .rpm")]
 
     cards = [
         card("windows", "x64", "Windows", "x64 · 安装包与绿色包都内置自动更新", win_ins, [win_zip], win_logo),
-        card("macos", "arm64", "macOS · Apple 芯片", "arm64 · 内置视频播放与 Live2D", mac_dmg_a, mac_alt_a, mac_logo),
-        card("macos", "x64", "macOS · Intel", "x64 · 视频回退封面，Live2D 未实机验证", mac_dmg_x, mac_alt_x, mac_logo),
-        card("linux", "x64", "Linux", "x64 · 视频需系统 libmpv，Live2D 未实机验证", lin_tar, lin_alts, lin_logo),
+        card("macos", "arm64", "macOS · Apple 芯片", "arm64 · 内置视频播放与 Live2D", mac_dmg_a, [], mac_logo),
+        card("macos", "x64", "macOS · Intel", "x64 · 视频回退封面，Live2D 未实机验证", mac_dmg_x, [], mac_logo),
+        card("linux", "x64", "Linux", "x64 · 视频需系统 libmpv，Live2D 未实机验证", lin_deb, lin_alts, lin_logo),
     ]
     return ('<div class="dlplat__grid" id="dl-grid">'
             + "".join(cards) + "</div>")

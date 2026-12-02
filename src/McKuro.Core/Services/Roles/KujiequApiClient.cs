@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using McKuro.Core.Infrastructure;
 using McKuro.Core.Models.Roles;
 using McKuro.Core.Models.Tower;
 using McKuro.Core.Models.User;
@@ -547,7 +548,7 @@ public sealed class KujiequApiClient
             var dir = Path.Combine(AppContext.BaseDirectory, "logs", "payload");
             Directory.CreateDirectory(dir);
             var file = Path.Combine(dir, $"{name}-{DateTime.Now:HHmmss}.json");
-            File.WriteAllText(file, json);
+            AtomicFile.WriteAllText(file, json, privateMode: false);
             _logger.LogInformation("payload 已落盘: {File}", file);
         }
         catch (Exception ex)

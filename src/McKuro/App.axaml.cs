@@ -14,6 +14,8 @@ public partial class App : Application
     private DailyTaskScheduler? _scheduler;
     private ReminderScheduler? _reminderScheduler;
 
+    /// <summary>无头 UI 单元测试模式:保留完整的 App.axaml 资源与样式加载,跳过后台调度与网络初始化。</summary>
+    internal static bool HeadlessTestMode { get; set; }
 
     public override void Initialize()
     {
@@ -48,7 +50,12 @@ public partial class App : Application
 
             if (networkInit is not null)
             {
-                await Task.WhenAny(networkInit, Task.Delay(PrewarmNetworkInitTimeout)).ConfigureAwait(false);
+                using var timeoutCts = new CancellationTokenSource();
+                var completed = await Task.WhenAny(networkInit, Task.Delay(PrewarmNetworkInitTimeout, timeoutCts.Token)).ConfigureAwait(false);
+                if (completed == networkInit)
+                {
+                    await timeoutCts.CancelAsync().ConfigureAwait(false);
+                }
             }
 
             var gamer = await AppServices.Kuro
@@ -75,6 +82,12 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (HeadlessTestMode)
+        {
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         // UI 线程未处理异常记录(进程级处理器已在 Program.Main 挂好);容器未初始化前回退直写文件日志
         GlobalExceptionLogger.RegisterDispatcherHandler();
 

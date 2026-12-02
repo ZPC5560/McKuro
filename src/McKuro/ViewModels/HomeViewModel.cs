@@ -166,7 +166,7 @@ public sealed partial class AccountSwitchSelection : ObservableObject
         {
             option.IsSelected = option.Key == selectedKey;
         }
-        _selected = Options.FirstOrDefault(o => o.IsSelected) ?? Options.FirstOrDefault();
+        _selected = Options.FirstOrDefault(o => o.IsSelected) ?? (Options.Count > 0 ? Options[0] : null);
         if (_selected is not null)
         {
             _selected.IsSelected = true;

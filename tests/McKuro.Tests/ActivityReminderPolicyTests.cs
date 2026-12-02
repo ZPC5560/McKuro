@@ -5,9 +5,9 @@ namespace McKuro.Tests;
 /// <summary>
 /// 活动临期提醒的判定与 Key 测试。
 /// <para>
-/// 回归背景:活动页的「忽略」按钮与提醒调度器的忽略名单判定是两套代码,Key 各写一份。
-/// 卡池那条链路没接忽略判定,活动页也没有忽略按钮 —— 用户把活动全忽略了,每次重开软件
-/// 照样收到《活动即将结束》(台账里全是 <c>act:pool:...</c>)。本测试把 Key 拼法与临期口径钉住。
+/// 回归背景:活动页的「忽略」按钮与提醒调度器的忽略名单判定曾是两套代码,Key 各写一份,
+/// 任一处的格式漂移都会让用户"忽略了活动、重开软件照样弹《活动即将结束》"。
+/// 本测试把 Key 拼法、临期口径、以及"卡池不再提醒"这件事钉住。
 /// </para>
 /// </summary>
 public class ActivityReminderPolicyTests
@@ -23,18 +23,20 @@ public class ActivityReminderPolicyTests
         Assert.Equal("朝月赠礼|202609301100|202611110359", key);
     }
 
+    /// <summary>
+    /// 换取活动(卡池)的临期提醒已下线(见 <see cref="ActivityReminderPolicy"/> 说明):
+    /// 不得再声明生成卡池 Key 的公开入口,只保留清理用的前缀常量。
+    /// </summary>
     [Fact]
-    public void PoolKey_Is_Prefixed_And_Distinguishable()
+    public void Pool_Reminder_Key_Factory_Was_Removed()
     {
-        var start = new DateTime(2026, 10, 22, 10, 0, 0);
-        var end = new DateTime(2026, 11, 11, 11, 59, 0);
-        var pool = ActivityReminderPolicy.PoolKey("沉冥", start, end);
-        var version = ActivityReminderPolicy.VersionKey("沉冥", start, end);
+        var poolKeyFactory = typeof(ActivityReminderPolicy)
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .FirstOrDefault(m => m.Name is "PoolKey" or "PoolReminderKey");
 
-        Assert.Equal("pool:沉冥|202610221000|202611111159", pool);
-        // 同名同期的版本活动与卡池必须落在两个不同 Key 上,否则忽略一个会连带忽略另一个
-        Assert.NotEqual(pool, version);
-        Assert.StartsWith(ActivityReminderPolicy.PoolKeyPrefix, pool);
+        Assert.Null(poolKeyFactory);
+        // 前缀常量必须还在:老设置里的 pool: 残留靠它识别并清理
+        Assert.Equal("pool:", ActivityReminderPolicy.LegacyPoolKeyPrefix);
     }
 
     [Fact]
@@ -68,15 +70,17 @@ public class ActivityReminderPolicyTests
     [Fact]
     public void IsIgnored_Handles_Null_List_And_Exact_Match()
     {
-        var key = ActivityReminderPolicy.PoolKey("存帧",
+        var key = ActivityReminderPolicy.VersionKey("存帧",
             new DateTime(2026, 10, 22, 10, 0, 0), new DateTime(2026, 11, 11, 11, 59, 0));
 
         Assert.False(ActivityReminderPolicy.IsIgnored(null, key));
         Assert.False(ActivityReminderPolicy.IsIgnored([], key));
         Assert.True(ActivityReminderPolicy.IsIgnored([key], key));
 
-        // 前缀不同的 Key 不能互相命中(版本活动 vs 卡池)
-        Assert.False(ActivityReminderPolicy.IsIgnored([key[ActivityReminderPolicy.PoolKeyPrefix.Length..]], key));
+        // 只是"同名不同期"也不能互相命中(活动换期后旧忽略记录不该压住新一期)
+        var nextSeason = ActivityReminderPolicy.VersionKey("存帧",
+            new DateTime(2026, 11, 20, 10, 0, 0), new DateTime(2026, 12, 10, 11, 59, 0));
+        Assert.False(ActivityReminderPolicy.IsIgnored([nextSeason], key));
     }
 
     [Fact]
@@ -86,12 +90,28 @@ public class ActivityReminderPolicyTests
             Now.AddDays(-5), Now.AddDays(2));
         var justEnded = ActivityReminderPolicy.VersionKey("刚结束",
             Now.AddDays(-10), Now.AddDays(-1));   // 结束 1 天,仍在保留期内
-        var longEnded = ActivityReminderPolicy.PoolKey("早就结束",
+        var longEnded = ActivityReminderPolicy.VersionKey("早就结束",
             Now.AddDays(-30), Now.AddDays(-10));  // 结束 10 天,超出 7 天保留期
 
         var kept = ActivityReminderPolicy.PruneExpired([stillRunning, justEnded, longEnded], Now);
 
         Assert.Equal([stillRunning, justEnded], kept);
+    }
+
+    /// <summary>
+    /// 老设置里残留的卡池记录(<c>pool:</c> 前缀)即使还在保留期内也必须清掉:
+    /// 那条提醒链路已经不存在,留着是永远不再生效的死数据。
+    /// </summary>
+    [Fact]
+    public void PruneExpired_Drops_Legacy_Pool_Records_Even_Within_Retention()
+    {
+        var version = ActivityReminderPolicy.VersionKey("进行中", Now.AddDays(-5), Now.AddDays(2));
+        // 结束时刻还在未来,若按结束时刻判断必然被保留 —— 只有前缀能把它挑出来
+        var legacyPool = ActivityReminderPolicy.LegacyPoolKeyPrefix + version;
+
+        var kept = ActivityReminderPolicy.PruneExpired([version, legacyPool], Now);
+
+        Assert.Equal([version], kept);
     }
 
     [Fact]

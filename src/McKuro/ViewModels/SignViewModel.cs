@@ -264,7 +264,7 @@ public sealed partial class SignViewModel : ViewModelBase
             var currentUserId = AppServices.KuroAccounts.Current?.UserId;
             var summaryUserId = accounts.Any(a => a.UserId == currentUserId)
                 ? currentUserId
-                : accounts.FirstOrDefault()?.UserId;
+                : (accounts.Count > 0 ? accounts[0].UserId : null);
             // 当前账号自己的角色(角色 ID 同步只看它,不能拿别的账号的角色充数)
             var currentRoleIds = new List<string>();
             foreach (var account in accounts)

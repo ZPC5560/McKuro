@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================================
 # make-mac-app.sh — 把 AOT publish 产物打包为 McKuro.app(带应用图标 + Info.plist + ad-hoc 签名)
-# 用法: make-mac-app.sh <publish目录> <版本号> <输出zip路径>
+# 用法: make-mac-app.sh <publish目录> <版本号> <输出dmg路径>
 # 需在 macOS 上运行(依赖 sips/iconutil/codesign)。
 # 图标源:src/McKuro/Assets/shorekeeper_icon.png(256x256,向上补 512/1024)。
 # 未做开发者证书签名/公证:目标机首次右键→打开(或 xattr -d com.apple.quarantine)。
@@ -68,13 +68,13 @@ echo "make-app: icns 完成"
 # ---- ad-hoc 签名(arm64 必须带签名;deep 覆盖内嵌 dylib) ----
 codesign --force --deep --sign - "$APP" 2>/dev/null || echo "make-app: 警告 codesign 失败,继续(未签名包仍可右键打开)"
 
-# ---- zip 打包(-y 保留符号链接,unix 权限位随 zip 保留) ----
-(cd "$WORK" && zip -qry "$OUT" McKuro.app)
-echo "make-app: $OUT ($(du -sh "$OUT" | awk '{print $1}'))"
-
-# ---- .dmg 拖拽安装盘(同前缀输出:xxx.app.zip → xxx.dmg;含 /Applications 快捷方式) ----
-DMG="${OUT%.app.zip}.dmg"
-if [ "$DMG" = "$OUT" ]; then DMG="${OUT%.zip}.dmg"; fi
+# ---- .dmg 拖拽安装盘(含 /Applications 快捷方式) ----
+case "$OUT" in
+  *.dmg) DMG="$OUT" ;;
+  *.app.zip) DMG="${OUT%.app.zip}.dmg" ;;
+  *.zip) DMG="${OUT%.zip}.dmg" ;;
+  *) DMG="${OUT}.dmg" ;;
+esac
 DMG_ROOT="$WORK/dmg"
 mkdir -p "$DMG_ROOT"
 cp -R "$APP" "$DMG_ROOT/McKuro.app"

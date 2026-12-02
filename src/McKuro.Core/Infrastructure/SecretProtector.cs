@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,26 +12,33 @@ namespace McKuro.Core.Infrastructure;
 /// <summary>
 /// 设置文件中敏感字段(token / 手机号 / 设备号 / 登录数据)的落盘加密。
 /// <para>
-/// Windows:DPAPI(CurrentUser 作用域),密文形如 <c>dpapi:v1:&lt;base64&gt;</c>,只有同一 Windows 用户能解开。
-/// macOS / Linux:暂时仍明文保存。TODO: macOS 接入 Keychain、Linux 接入 libsecret。
+/// Windows: DPAPI (CurrentUser 作用域)，密文形如 <c>dpapi:v1:&lt;base64&gt;</c>；
+/// macOS / Linux: AES-256-GCM，密文形如 <c>aesgcm:v1:&lt;base64&gt;</c>（主密钥优先存 OS Keychain / libsecret，
+/// 无桌面钥匙串时回退到 0600 私有密钥文件）。
 /// </para>
 /// <para>
-/// 兼容旧数据:读取时不带前缀的值按明文原样返回,下次保存时自动写成密文(透明迁移)。
-/// 解密失败(设置文件从别的电脑/别的用户拷来、或在非 Windows 上读到 Windows 密文)返回空串,
-/// <b>绝不抛异常</b> —— 抛出会让整个 settings.json 反序列化失败、回退成默认值,丢掉全部设置。
+/// 兼容旧数据：读取时不带已知前缀的值按明文原样返回，下次保存自动转为密文；
+/// 解密失败返回空串并递增失败计数，绝不抛异常以免破坏整个 settings.json 反序列化。
 /// </para>
 /// </summary>
 internal static class SecretProtector
 {
-    /// <summary>DPAPI 密文前缀(带版本号,便于以后换算法)。</summary>
     internal const string DpapiPrefix = "dpapi:v1:";
+    internal const string AesGcmPrefix = "aesgcm:v1:";
 
-    // 反序列化/序列化在调用线程上同步执行,SettingsService 读写前后取差值即可得知本次失败数
-    // (转换器由源生成器实例化,无法注入 logger)。
+    private const int AesNonceSize = 12;
+    private const int AesTagSize = 16;
+    private const int MasterKeySize = 32;
+
     [ThreadStatic] private static int _unprotectFailures;
     [ThreadStatic] private static int _protectFailures;
 
-    /// <summary>取出并清零当前线程的解密失败计数。</summary>
+    private static readonly object KeyGate = new();
+    private static byte[]? _cachedMasterKey;
+
+    /// <summary>仅供单测注入自定义 32 字节主密钥，使 Windows 测试机也能离线验证 aesgcm:v1 完整路径。</summary>
+    internal static Func<byte[]>? MasterKeyProviderOverride { get; set; }
+
     internal static int TakeUnprotectFailures()
     {
         var n = _unprotectFailures;
@@ -37,7 +46,6 @@ internal static class SecretProtector
         return n;
     }
 
-    /// <summary>取出并清零当前线程的加密失败计数(失败时该字段以明文落盘)。</summary>
     internal static int TakeProtectFailures()
     {
         var n = _protectFailures;
@@ -45,52 +53,278 @@ internal static class SecretProtector
         return n;
     }
 
-    /// <summary>明文 → 落盘值。空串原样返回;非 Windows 返回明文;加密失败返回明文并计数(不能因此丢数据)。</summary>
     internal static string Protect(string plain)
     {
-        if (string.IsNullOrEmpty(plain) || plain.StartsWith(DpapiPrefix, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(plain)
+            || plain.StartsWith(DpapiPrefix, StringComparison.Ordinal)
+            || plain.StartsWith(AesGcmPrefix, StringComparison.Ordinal))
         {
             return plain;
         }
-        if (!OperatingSystem.IsWindows())
+
+        if (OperatingSystem.IsWindows())
         {
-            // TODO: macOS Keychain / Linux libsecret。目前与旧版一致明文保存。
+            try
+            {
+                var cipher = Dpapi.Protect(Encoding.UTF8.GetBytes(plain));
+                return DpapiPrefix + Convert.ToBase64String(cipher);
+            }
+            catch
+            {
+                _protectFailures++;
+                return plain;
+            }
+        }
+
+        return ProtectWithAesGcm(plain);
+    }
+
+    internal static string ProtectWithAesGcm(string plain)
+    {
+        if (string.IsNullOrEmpty(plain)
+            || plain.StartsWith(DpapiPrefix, StringComparison.Ordinal)
+            || plain.StartsWith(AesGcmPrefix, StringComparison.Ordinal))
+        {
             return plain;
         }
+
         try
         {
-            var cipher = Dpapi.Protect(Encoding.UTF8.GetBytes(plain));
-            return DpapiPrefix + Convert.ToBase64String(cipher);
+            var key = GetMasterKey();
+            var plainBytes = Encoding.UTF8.GetBytes(plain);
+            var combined = new byte[AesNonceSize + AesTagSize + plainBytes.Length];
+            var nonce = combined.AsSpan(0, AesNonceSize);
+            var tag = combined.AsSpan(AesNonceSize, AesTagSize);
+            var cipher = combined.AsSpan(AesNonceSize + AesTagSize);
+
+            RandomNumberGenerator.Fill(nonce);
+            using var aes = new AesGcm(key, AesTagSize);
+            aes.Encrypt(nonce, plainBytes, cipher, tag);
+            return AesGcmPrefix + Convert.ToBase64String(combined);
         }
-        catch (Exception)
+        catch
         {
             _protectFailures++;
             return plain;
         }
     }
 
-    /// <summary>落盘值 → 明文。无前缀按旧版明文原样返回;解密失败返回空串并计数。</summary>
     internal static string Unprotect(string stored)
     {
-        if (string.IsNullOrEmpty(stored) || !stored.StartsWith(DpapiPrefix, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(stored))
         {
             return stored;
         }
-        if (!OperatingSystem.IsWindows())
+
+        if (stored.StartsWith(DpapiPrefix, StringComparison.Ordinal))
         {
-            _unprotectFailures++;
-            return "";
+            if (!OperatingSystem.IsWindows())
+            {
+                _unprotectFailures++;
+                return "";
+            }
+            try
+            {
+                var cipher = Convert.FromBase64String(stored[DpapiPrefix.Length..]);
+                return Encoding.UTF8.GetString(Dpapi.Unprotect(cipher));
+            }
+            catch
+            {
+                _unprotectFailures++;
+                return "";
+            }
         }
+
+        if (stored.StartsWith(AesGcmPrefix, StringComparison.Ordinal))
+        {
+            try
+            {
+                var combined = Convert.FromBase64String(stored[AesGcmPrefix.Length..]);
+                if (combined.Length < AesNonceSize + AesTagSize)
+                {
+                    _unprotectFailures++;
+                    return "";
+                }
+
+                var key = GetMasterKey();
+                var nonce = combined.AsSpan(0, AesNonceSize);
+                var tag = combined.AsSpan(AesNonceSize, AesTagSize);
+                var cipher = combined.AsSpan(AesNonceSize + AesTagSize);
+                var plain = new byte[cipher.Length];
+
+                using var aes = new AesGcm(key, AesTagSize);
+                aes.Decrypt(nonce, cipher, tag, plain);
+                return Encoding.UTF8.GetString(plain);
+            }
+            catch
+            {
+                _unprotectFailures++;
+                return "";
+            }
+        }
+
+        return stored;
+    }
+
+    private static byte[] GetMasterKey()
+    {
+        if (MasterKeyProviderOverride is { } provider)
+        {
+            return provider();
+        }
+
+        if (_cachedMasterKey is { Length: MasterKeySize } cached)
+        {
+            return cached;
+        }
+
+        lock (KeyGate)
+        {
+            if (_cachedMasterKey is { Length: MasterKeySize } again)
+            {
+                return again;
+            }
+
+            var resolved = TryLoadOrCreateOsKeychainKey() ?? LoadOrCreateFallbackKey();
+            _cachedMasterKey = resolved;
+            return resolved;
+        }
+    }
+
+    private static byte[]? TryLoadOrCreateOsKeychainKey()
+    {
         try
         {
-            var cipher = Convert.FromBase64String(stored[DpapiPrefix.Length..]);
-            return Encoding.UTF8.GetString(Dpapi.Unprotect(cipher));
+            if (OperatingSystem.IsMacOS())
+            {
+                var existing = RunCommand("/usr/bin/security", "find-generic-password -s com.mckuro.launcher.masterkey -a masterkey -w");
+                if (TryDecodeHexKey(existing, out var decoded))
+                {
+                    return decoded;
+                }
+
+                var generated = RandomNumberGenerator.GetBytes(MasterKeySize);
+                var hex = Convert.ToHexStringLower(generated);
+                if (RunCommandOk("/usr/bin/security", $"add-generic-password -U -s com.mckuro.launcher.masterkey -a masterkey -w {hex}"))
+                {
+                    return generated;
+                }
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                var existing = RunCommand("secret-tool", "lookup service mckuro user masterkey");
+                if (TryDecodeHexKey(existing, out var decoded))
+                {
+                    return decoded;
+                }
+
+                var generated = RandomNumberGenerator.GetBytes(MasterKeySize);
+                var hex = Convert.ToHexStringLower(generated);
+                if (RunCommandOk("secret-tool", "store --label=\"McKuro Master Key\" service mckuro user masterkey", stdin: hex))
+                {
+                    return generated;
+                }
+            }
         }
-        catch (Exception)
+        catch
         {
-            _unprotectFailures++;
-            return "";
+            // 无钥匙串服务或无头环境，回退 0600 本地密钥文件
         }
+
+        return null;
+    }
+
+    private static bool TryDecodeHexKey(string? text, out byte[] key)
+    {
+        key = [];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var trimmed = text.Trim();
+        if (trimmed.Length != MasterKeySize * 2)
+        {
+            return false;
+        }
+
+        try
+        {
+            var bytes = Convert.FromHexString(trimmed);
+            if (bytes.Length == MasterKeySize)
+            {
+                key = bytes;
+                return true;
+            }
+        }
+        catch
+        {
+        }
+        return false;
+    }
+
+    private static string? RunCommand(string fileName, string arguments)
+    {
+        using var p = Process.Start(new ProcessStartInfo(fileName, arguments)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        if (p is null)
+        {
+            return null;
+        }
+
+        _ = p.StandardError.ReadToEndAsync();
+        var stdout = p.StandardOutput.ReadToEnd();
+        return p.WaitForExit(5000) && p.ExitCode == 0 ? stdout : null;
+    }
+
+    private static bool RunCommandOk(string fileName, string arguments, string? stdin = null)
+    {
+        using var p = Process.Start(new ProcessStartInfo(fileName, arguments)
+        {
+            RedirectStandardInput = stdin is not null,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        if (p is null)
+        {
+            return false;
+        }
+
+        _ = p.StandardOutput.ReadToEndAsync();
+        _ = p.StandardError.ReadToEndAsync();
+        if (stdin is not null)
+        {
+            p.StandardInput.Write(stdin);
+            p.StandardInput.Close();
+        }
+        return p.WaitForExit(5000) && p.ExitCode == 0;
+    }
+
+    private static byte[] LoadOrCreateFallbackKey()
+    {
+        var path = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "McKuro",
+            "master.key");
+        if (File.Exists(path))
+        {
+            var existing = File.ReadAllBytes(path);
+            if (existing.Length == MasterKeySize)
+            {
+                return existing;
+            }
+        }
+
+        var key = RandomNumberGenerator.GetBytes(MasterKeySize);
+        AtomicFile.WriteAllBytes(path, key, privateMode: true);
+        return key;
     }
 
     /// <summary>

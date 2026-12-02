@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using McKuro.Core.Models.Gacha;
@@ -79,6 +80,14 @@ public sealed class TimeLineChart : Control
     /// <summary>
     /// 主题配色快照(浅色/深色各预缓存一份静态实例,渲染期按 <see cref="StyledElement.ActualThemeVariant"/>
     /// 直接复用,避免每帧新建画刷与画笔)。
+    /// <para>
+    /// 成员一律用 <b>immutable</b> 变体(<see cref="Immutable.ImmutableSolidColorBrush"/> /
+    /// <see cref="Immutable.ImmutableLinearGradientBrush"/> / <see cref="Immutable.ImmutablePen"/>):
+    /// 可变画刷是 <see cref="AvaloniaObject"/>,读取 <c>Color</c> 等属性要过 Dispatcher 线程校验,
+    /// 而这两份 palette 是 <b>静态</b>实例 —— 谁先碰到就绑定谁的线程,之后别的线程再读就抛
+    /// "The calling thread cannot access this object"。immutable 变体不带 affine/线程状态,
+    /// 任何线程读都安全(渲染期本来也只读不写,行为完全等价)。
+    /// </para>
     /// </summary>
     public sealed class ChartPalette
     {
@@ -90,11 +99,13 @@ public sealed class TimeLineChart : Control
         public required IBrush FillBrush { get; init; }
         public required IBrush HoverDotFillBrush { get; init; }
         public required IBrush TipBgBrush { get; init; }
-        public required Pen GridPen { get; init; }
-        public required Pen AxisPen { get; init; }
-        public required Pen CurvePen { get; init; }
-        public required Pen HoverDotPen { get; init; }
+        public required IPen GridPen { get; init; }
+        public required IPen AxisPen { get; init; }
+        public required IPen CurvePen { get; init; }
+        public required IPen HoverDotPen { get; init; }
 
+        // 纯值快照:单测在并行线程里断言配色时只能读这些,不能读 IBrush/IPen 的属性
+        // (可变画刷是 AvaloniaObject,跨线程读 Color/GradientStops 会抛线程亲和性异常)。
         public required Color CurveColor { get; init; }
         public required Color GridColor { get; init; }
         public required Color AxisTextColor { get; init; }
@@ -120,22 +131,14 @@ public sealed class TimeLineChart : Control
         var axisDateColor = Color.Parse("#C9CDD4");
         var emptyColor = Color.Parse("#C9CDD4");
 
-        var curve = new SolidColorBrush(curveColor);
-        var grid = new SolidColorBrush(gridColor);
-        var axisText = new SolidColorBrush(axisTextColor);
-        var axisDate = new SolidColorBrush(axisDateColor);
-        var empty = new SolidColorBrush(emptyColor);
-        var fill = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops =
-            {
-                new GradientStop(Color.Parse("#661677FF"), 0),
-                new GradientStop(Color.Parse("#051677FF"), 1),
-            },
-        };
-        var tipBg = new SolidColorBrush(Color.FromArgb(235, 24, 30, 42));
+        var curve = new ImmutableSolidColorBrush(curveColor);
+        var grid = new ImmutableSolidColorBrush(gridColor);
+        var axisText = new ImmutableSolidColorBrush(axisTextColor);
+        var axisDate = new ImmutableSolidColorBrush(axisDateColor);
+        var empty = new ImmutableSolidColorBrush(emptyColor);
+        var fill = Gradient(
+            Color.Parse("#661677FF"), Color.Parse("#051677FF"));
+        var tipBg = new ImmutableSolidColorBrush(Color.FromArgb(235, 24, 30, 42));
         return new ChartPalette
         {
             CurveBrush = curve,
@@ -144,12 +147,13 @@ public sealed class TimeLineChart : Control
             AxisDateBrush = axisDate,
             EmptyBrush = empty,
             FillBrush = fill,
-            HoverDotFillBrush = Brushes.White,
+            // 悬停点填充必须是纯白(浅色主题),深色主题用近黑底以免糊在图线上
+            HoverDotFillBrush = new ImmutableSolidColorBrush(Colors.White),
             TipBgBrush = tipBg,
-            GridPen = new Pen(grid, 1),
-            AxisPen = new Pen(axisText, 1),
-            CurvePen = new Pen(curve, 2),
-            HoverDotPen = new Pen(curve, 2),
+            GridPen = new ImmutablePen(grid, 1),
+            AxisPen = new ImmutablePen(axisText, 1),
+            CurvePen = new ImmutablePen(curve, 2),
+            HoverDotPen = new ImmutablePen(curve, 2),
             CurveColor = curveColor,
             GridColor = gridColor,
             AxisTextColor = axisTextColor,
@@ -165,6 +169,9 @@ public sealed class TimeLineChart : Control
 
     private static ChartPalette CreateDarkPalette()
     {
+        // 对齐 App.axaml Dark 语义色板:
+        // McKuroAccent/SemiColorPrimary=#5A8DEE, McKuroNavDivider=#26FFFFFF,
+        // McKuroInputStroke=#4DFFFFFF, SemiColorText2=#99FFFFFF, SemiColorBg2=#94141D32
         var curveColor = Color.Parse("#5A8DEE");
         var gridColor = Color.Parse("#26FFFFFF");
         var axisLineColor = Color.Parse("#4DFFFFFF");
@@ -172,24 +179,16 @@ public sealed class TimeLineChart : Control
         var axisDateColor = Color.Parse("#80FFFFFF");
         var emptyColor = Color.Parse("#73FFFFFF");
 
-        var curve = new SolidColorBrush(curveColor);
-        var grid = new SolidColorBrush(gridColor);
-        var axisLine = new SolidColorBrush(axisLineColor);
-        var axisText = new SolidColorBrush(axisTextColor);
-        var axisDate = new SolidColorBrush(axisDateColor);
-        var empty = new SolidColorBrush(emptyColor);
-        var fill = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops =
-            {
-                new GradientStop(Color.Parse("#665A8DEE"), 0),
-                new GradientStop(Color.Parse("#055A8DEE"), 1),
-            },
-        };
-        var hoverDotFill = new SolidColorBrush(Color.Parse("#FF141D32"));
-        var tipBg = new SolidColorBrush(Color.FromArgb(242, 35, 48, 74));
+        var curve = new ImmutableSolidColorBrush(curveColor);
+        var grid = new ImmutableSolidColorBrush(gridColor);
+        var axisLine = new ImmutableSolidColorBrush(axisLineColor);
+        var axisText = new ImmutableSolidColorBrush(axisTextColor);
+        var axisDate = new ImmutableSolidColorBrush(axisDateColor);
+        var empty = new ImmutableSolidColorBrush(emptyColor);
+        var fill = Gradient(
+            Color.Parse("#665A8DEE"), Color.Parse("#055A8DEE"));
+        var hoverDotFill = new ImmutableSolidColorBrush(Color.Parse("#FF141D32"));
+        var tipBg = new ImmutableSolidColorBrush(Color.FromArgb(242, 35, 48, 74));
         return new ChartPalette
         {
             CurveBrush = curve,
@@ -200,10 +199,10 @@ public sealed class TimeLineChart : Control
             FillBrush = fill,
             HoverDotFillBrush = hoverDotFill,
             TipBgBrush = tipBg,
-            GridPen = new Pen(grid, 1),
-            AxisPen = new Pen(axisLine, 1),
-            CurvePen = new Pen(curve, 2),
-            HoverDotPen = new Pen(curve, 2),
+            GridPen = new ImmutablePen(grid, 1),
+            AxisPen = new ImmutablePen(axisLine, 1),
+            CurvePen = new ImmutablePen(curve, 2),
+            HoverDotPen = new ImmutablePen(curve, 2),
             CurveColor = curveColor,
             GridColor = gridColor,
             AxisTextColor = axisTextColor,
@@ -216,6 +215,13 @@ public sealed class TimeLineChart : Control
             HoverDotPenBrush = curve,
         };
     }
+
+    /// <summary>上→下的两段渐变填充(与先前 <see cref="LinearGradientBrush"/> 的相对坐标一致)。</summary>
+    private static ImmutableLinearGradientBrush Gradient(Color top, Color bottom)
+        => new(
+            [new ImmutableGradientStop(0, top), new ImmutableGradientStop(1, bottom)],
+            startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+            endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
 
     /// <summary>按主题变体返回静态预缓存配色(Dark 返回深色系,其余回退浅色系)。</summary>
     public static ChartPalette ResolvePalette(ThemeVariant? variant)

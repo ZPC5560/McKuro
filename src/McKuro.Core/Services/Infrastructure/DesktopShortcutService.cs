@@ -78,8 +78,23 @@ public static class DesktopShortcutService
                 CreateNoWindow = true,
                 RedirectStandardError = true,
             });
+            if (proc is null)
+            {
+                return null;
+            }
 
-            proc?.WaitForExit(30_000);
+            // 重定向了 stderr 就必须把它读干净:管道缓冲区(约 4KB)写满后子进程会阻塞在
+            // 写 stderr 上永不退出,而 WaitForExit 只能干等到超时 —— 表现为"创建快捷方式
+            // 偶发失败"(进程卡满 30 秒后按产物判断失败)。PowerShell 首次运行会往 stderr
+            // 写 CLIXML 进度块,内容多少随环境变化,所以这个死锁是间歇性的。
+            // 用异步读取保证在等待期间持续消费,读到的内容本身不需要(失败与否只看产物)。
+            _ = proc.StandardError.ReadToEndAsync();
+            proc.WaitForExit(30_000);
+            if (!proc.HasExited)
+            {
+                // 超时:杀掉,避免残留 powershell 进程继续占着 .lnk
+                try { proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            }
 
             // 以产物存在且非空作为成功判据(COM 调用失败时不会写出文件)
             return File.Exists(shortcutPath) && new FileInfo(shortcutPath).Length > 0

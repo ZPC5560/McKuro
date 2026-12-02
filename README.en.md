@@ -2,11 +2,11 @@
 
 [![Release](https://img.shields.io/github/v/release/ZPC5560/McKuro?label=Release&color=blue)](https://github.com/ZPC5560/McKuro/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/ZPC5560/McKuro/build-and-test.yml?branch=main&label=CI)](https://github.com/ZPC5560/McKuro/actions/workflows/build-and-test.yml)
-![.NET](https://img.shields.io/badge/.NET-10-5C2D91) ![Avalonia](https://img.shields.io/badge/Avalonia-12.1-8B44AC) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![.NET](https://img.shields.io/badge/.NET-11-5C2D91) ![Avalonia](https://img.shields.io/badge/Avalonia-12.1-8B44AC) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **[简体中文](README.md)** · English
 
-A desktop launcher for *Wuthering Waves*, built with **.NET 10 + Avalonia 12 + Semi Design**, published as a **Native AOT** binary — **all data stays on your machine**.
+A desktop launcher for *Wuthering Waves*, built with **.NET 11 + Avalonia 12 + Semi Design**, published as a **Native AOT** binary — **all data stays on your machine**.
 
 **[Website](https://zpc5560.github.io/McKuro/)** · **[Download](https://github.com/ZPC5560/McKuro/releases/latest)** · **[Changelog](CHANGELOG.md)**
 
@@ -78,7 +78,7 @@ App icon: official Shorekeeper icon (shared under CC BY-NC-SA), multi-size ICO e
 
 ## Requirements
 
-- .NET SDK 10.0 (`dotnet --version` should report 10.x)
+- .NET SDK 11.0 (`dotnet --version` should report 11.x)
 - Windows 10/11 for running the game and full update features; macOS/Linux provide the UI, theme materials, data pages and static-video fallback (the game itself runs on Windows only; on Linux, video prefers the system libmpv)
 
 ## Quick Start
@@ -119,9 +119,10 @@ McKuro/
 │   ├── Services/Tower/             # Tower of Adversity / Mortal Matrix / Whimpering Wastes / Tactical Hologram / Exploration
 │   ├── Services/Wiki/              # KuroBBS news front / hot topics / announcements
 │   ├── Services/                   # Update (self-update) / Launcher / Notification / Redeem / Settings and the rest
-│   └── Infrastructure/             # SQLite (Microsoft.Data.Sqlite)
+│   └── Infrastructure/             # SQLite / AtomicFile atomic writes / SecretProtector encryption
 ├── src/ThirdParty/Sparkle.Live2DView/  # vendored Live2D rendering control (MIT)
-└── tests/McKuro.Tests/             # xUnit unit tests (2125 cases)
+├── tests/McKuro.Tests/             # xUnit unit tests (2153 cases)
+└── tests/McKuro.UiTests/           # Avalonia headless UI tests (real App.axaml)
 ```
 
 ## Usage Guide
@@ -172,8 +173,8 @@ Release tags (`v*`) trigger GitHub Actions to build Native AOT binaries for all 
 | Asset | Platform | Notes |
 | --- | --- | --- |
 | `McKuro-setup-<ver>.exe` / `McKuro-win-x64-<ver>.zip` | Windows | Installer compiled from `installer/setup.iss` (Inno Setup): Chinese/English wizard, desktop shortcut, uninstaller |
-| `McKuro-osx-arm64-<ver>.zip` / `McKuro-osx-x64-<ver>.zip` | macOS | arm64 pack bundles libmpv — video works out of the box; unsigned, first launch: right-click → Open |
-| `McKuro-linux-x64-<ver>.tar.gz` | Linux | Video requires the system libmpv, falling back to the static cover when missing |
+| `McKuro-osx-arm64-<ver>.dmg` / `McKuro-osx-x64-<ver>.dmg` | macOS | arm64 pack bundles libmpv — video works out of the box; unsigned, first launch: right-click → Open |
+| `mckuro_<ver>_amd64.deb` / `mckuro-<ver>-1.x86_64.rpm` | Linux | Video requires the system libmpv, falling back to the static cover when missing |
 
 For unpacked assets run `chmod +x McKuro` first. To compile the installer locally (requires Inno Setup 6):
 
@@ -193,8 +194,9 @@ Settings checks GitHub Releases (default repository `ZPC5560/McKuro`); the updat
 
 ## Testing & CI
 
-- `tests/McKuro.Tests`: **2125 xUnit unit tests** (log decryption, gacha analysis, banner statistics, update pipeline, notifications, i18n, and more).
-- `build-and-test.yml`: build + test on Linux for every push/PR; release tags or manual dispatch run the full-platform AOT publishes and attach Release assets.
+- `tests/McKuro.Tests`: **2153 xUnit unit tests** (log decryption, gacha analysis, banner statistics, update pipeline, notifications, i18n, and more).
+- `tests/McKuro.UiTests`: Avalonia headless UI tests that load the real `App.axaml` resources and styles, smoke-testing the startup wiring end to end.
+- `build-and-test.yml`: build + test on a Linux + Windows matrix for every push/PR; release tags or manual dispatch run the full-platform AOT publishes and attach Release assets.
 - `website.yml`: rebuilds and deploys the website whenever `website/` or `website-src/` changes, failing on any drift between built output and committed artifacts.
 
 ## Logs

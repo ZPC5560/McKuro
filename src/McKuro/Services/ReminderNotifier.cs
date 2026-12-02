@@ -7,7 +7,7 @@ namespace McKuro.Services;
 /// <summary>提醒类别(同时用于推导悬浮通知卡片的图标与强调色)。</summary>
 public enum NotificationKind
 {
-    /// <summary>版本/卡池活动临期。</summary>
+    /// <summary>版本活动临期。</summary>
     ActivityEnding,
     /// <summary>接口登录会话状态(库街区/云鸣潮/攻略站)。</summary>
     AccountSession,

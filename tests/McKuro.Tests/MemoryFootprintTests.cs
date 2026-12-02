@@ -89,13 +89,19 @@ public sealed class MemoryFootprintTests
         // 12.1.6 含 #22757(原生内存/资源管理)、#22281(TextBlock 分离释放文本布局)、
         // #22369(停止的渲染器释放游离 visual)、#22367(样式设 Command 导致控件泄漏)。
         // 本应用 12 个页面 VM 全常驻,这四条都对口,不能退回 12.1.2。
+        // 版本号已收敛到 Directory.Packages.props(CPM),所有工程统一从此处继承。
+        var packages = Source("Directory.Packages.props");
+        Assert.Contains("<AvaloniaVersion>12.1.6</AvaloniaVersion>", packages);
+        Assert.DoesNotContain("<AvaloniaVersion>12.1.2</AvaloniaVersion>", packages);
+
         var csproj = Source("src/McKuro/McKuro.csproj");
-        Assert.Contains("\"Avalonia\" Version=\"12.1.6\"", csproj);
-        Assert.DoesNotContain("\"Avalonia\" Version=\"12.1.2\"", csproj);
+        Assert.Contains("Include=\"Avalonia\"", csproj);
+        Assert.DoesNotContain("\"Avalonia\" Version=", csproj);
 
         // 第三方 Live2D 工程必须与主工程同版本,混合版本会在运行期炸绑定
         var live2d = Source("src/ThirdParty/Sparkle.Live2DView/Sparkle.Live2DView.csproj");
-        Assert.Contains("\"Avalonia\" Version=\"12.1.6\"", live2d);
+        Assert.Contains("Include=\"Avalonia\"", live2d);
+        Assert.DoesNotContain("\"Avalonia\" Version=", live2d);
     }
 
     [Fact]

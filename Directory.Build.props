@@ -10,6 +10,21 @@
   -->
   <PropertyGroup>
     <Configuration>Release</Configuration>
+    <LangVersion>latest</LangVersion>
+    <!-- XML 文档不打包进发布目录 -->
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
+  <!--
+    对本仓库自有项目开启构建期质量门禁(警告即错误 + latest-recommended 分析器),
+    排除第三方 vendored 工程 Sparkle.Live2DView;
+    依赖漏洞公告(NU1901-NU1904)保留为警告而不突然中断构建。
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'Sparkle.Live2DView'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
   </PropertyGroup>
 
 </Project>

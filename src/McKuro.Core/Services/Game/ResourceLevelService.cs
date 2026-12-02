@@ -1,5 +1,6 @@
 using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Settings;
+using McKuro.Core.Infrastructure;
 using Microsoft.Extensions.Logging;
 
 namespace McKuro.Core.Services.Game;
@@ -614,8 +615,7 @@ public sealed class ResourceLevelService
                 _logger.LogWarning("资源包名不合法,跳过写标记: {Pack}", packName);
                 return;
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, MarkerJson(packName, version));
+            AtomicFile.WriteAllText(path, MarkerJson(packName, version), privateMode: false);
         }
         catch (Exception ex)
         {
