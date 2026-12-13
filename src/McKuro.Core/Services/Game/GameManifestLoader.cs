@@ -510,18 +510,22 @@ public sealed class GameManifestLoader
     /// </para>
     /// </summary>
     /// <returns>补全计划(含要下载的分组与字节数);无法定向补时为 null。</returns>
-    public async Task<ResourceTopUpPlan?> LoadResourceTopUpPlanAsync(
+    public Task<ResourceTopUpPlan?> LoadResourceTopUpPlanAsync(
         string packIndexUrl,
         string bundleName,
         string? installedVersion,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => LoadResourceTopUpPlanAsync(packIndexUrl, bundleName, installedVersion, null, ct);
+
+    internal async Task<ResourceTopUpPlan?> LoadResourceTopUpPlanAsync(
+        string packIndexUrl, string bundleName, string? installedVersion, LauncherRefresh? refresh, CancellationToken ct)
     {
         if (!IsHttpsUrl(packIndexUrl) || string.IsNullOrWhiteSpace(installedVersion))
         {
             return null;
         }
 
-        var index = await LoadResourcePackIndexAsync(packIndexUrl, ct).ConfigureAwait(false);
+        var index = await (refresh?.IndexAsync(this, packIndexUrl, ct) ?? LoadResourcePackIndexAsync(packIndexUrl, ct))
+            .ConfigureAwait(false);
         if (index?.ResourcePacks is not { Count: > 0 } || index.Bundles is null)
         {
             return null;
@@ -682,10 +686,13 @@ public sealed class GameManifestLoader
     /// <param name="bundleName">资源等级组合名(HD/SD/UHD)。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>没有 resourcePacks 时返回 null,调用方回退旧协议端点。</returns>
-    public async Task<ManifestLoadResult?> LoadResourcePackManifestAsync(
+    public Task<ManifestLoadResult?> LoadResourcePackManifestAsync(
         string packIndexUrl,
         string bundleName,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => LoadResourcePackManifestCoreAsync(packIndexUrl, bundleName, null, ct);
+
+    internal async Task<ManifestLoadResult?> LoadResourcePackManifestCoreAsync(
+        string packIndexUrl, string bundleName, LauncherRefresh? refresh, CancellationToken ct)
     {
         if (!IsHttpsUrl(packIndexUrl))
         {
@@ -695,7 +702,8 @@ public sealed class GameManifestLoader
         KuroResourcePackIndex? index;
         try
         {
-            index = await LoadResourcePackIndexAsync(packIndexUrl, ct).ConfigureAwait(false);
+            index = await (refresh?.IndexAsync(this, packIndexUrl, ct) ?? LoadResourcePackIndexAsync(packIndexUrl, ct))
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -730,7 +738,8 @@ public sealed class GameManifestLoader
                 continue;
             }
 
-            var load = await LoadResourcePackAsync(pack, cdn, ct: ct).ConfigureAwait(false);
+            // 组合清单只使用文件列表,不要向画质面板共享的索引回写大小和文件数。
+            var load = await LoadResourcePackCoreAsync(pack, cdn, null, updateStats: false, ct).ConfigureAwait(false);
             if (!load.Success || load.Manifest is null || load.Manifest.Files.Count == 0)
             {
                 _logger.LogWarning("加载资源包 {Pack} 清单失败: {Message}", packName, load.Message);
@@ -792,18 +801,22 @@ public sealed class GameManifestLoader
     /// <param name="installedVersion">本地已装版本,用于在 patchConfig 里精确匹配差分包。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>没有预载节点时返回 null(调用方据此判定"当前无可预载")。</returns>
-    public async Task<PredownloadInfo?> LoadPredownloadInfoAsync(
+    public Task<PredownloadInfo?> LoadPredownloadInfoAsync(
         string packIndexUrl,
         string bundleName,
         string? installedVersion,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => LoadPredownloadInfoAsync(packIndexUrl, bundleName, installedVersion, null, ct);
+
+    internal async Task<PredownloadInfo?> LoadPredownloadInfoAsync(
+        string packIndexUrl, string bundleName, string? installedVersion, LauncherRefresh? refresh, CancellationToken ct)
     {
         if (!IsHttpsUrl(packIndexUrl))
         {
             return null;
         }
 
-        var index = await LoadResourcePackIndexAsync(packIndexUrl, ct).ConfigureAwait(false);
+        var index = await (refresh?.IndexAsync(this, packIndexUrl, ct) ?? LoadResourcePackIndexAsync(packIndexUrl, ct))
+            .ConfigureAwait(false);
         var node = index?.Predownload;
         if (node?.ResourcePacks is not { Count: > 0 })
         {
@@ -966,11 +979,14 @@ public sealed class GameManifestLoader
     /// 下载地址 = <c>{cdn}{baseUrl}{dest}</c>(baseUrl 以 zip/ 结尾,清单内无分片信息)。
     /// 同时回填 <see cref="KuroResourcePack.FileCount"/>/<see cref="KuroResourcePack.TotalBytes"/>。
     /// </summary>
-    public async Task<ManifestLoadResult> LoadResourcePackAsync(
+    public Task<ManifestLoadResult> LoadResourcePackAsync(
         KuroResourcePack pack,
         string cdnUrl,
         string? expectedVersion = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => LoadResourcePackCoreAsync(pack, cdnUrl, expectedVersion, updateStats: true, ct);
+
+    private async Task<ManifestLoadResult> LoadResourcePackCoreAsync(
+        KuroResourcePack pack, string cdnUrl, string? expectedVersion, bool updateStats, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(pack.IndexFile))
         {
@@ -1018,8 +1034,11 @@ public sealed class GameManifestLoader
                 manifest.Files.Add(entry);
             }
 
-            pack.FileCount = manifest.Files.Count;
-            pack.TotalBytes = manifest.Files.Sum(f => f.Size);
+            if (updateStats)
+            {
+                pack.FileCount = manifest.Files.Count;
+                pack.TotalBytes = manifest.Files.Sum(f => f.Size);
+            }
             return new ManifestLoadResult
             {
                 Success = true,

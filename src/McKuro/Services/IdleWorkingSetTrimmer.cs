@@ -32,9 +32,16 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
     private readonly TimeSpan _idleDelay;
     private readonly TimeSpan _cooldown;
     private readonly Func<bool> _canTrim;
-    private readonly Action _trim;
+    private readonly Action? _trim;
+    private CancellationTokenSource? _trimCancellation;
+    private IDisposable? _mediaTimer;
+    private bool _gameActive;
+    private bool _gameTrimmed;
 
-    private DispatcherTimer? _timer;
+    internal Func<Action, TimeSpan, IDisposable> ScheduleOnce { get; init; } =
+        static (action, delay) => DispatcherTimer.RunOnce(action, delay);
+    internal Func<DateTime> UtcNow { get; init; } = static () => DateTime.UtcNow;
+    private IDisposable? _timer;
     private DateTime _lastTrimUtc = DateTime.MinValue;
     private bool _idle;
     private bool _disposed;
@@ -44,8 +51,8 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
     /// </summary>
     /// <param name="idleDelay">失焦多久后触发;默认 <see cref="DefaultIdleDelay"/>。</param>
     /// <param name="cooldown">两次触发的最小间隔;默认 <see cref="DefaultCooldown"/>。</param>
-    /// <param name="canTrim">额外前置条件(如「游戏会话进行中就不要裁」);返回 false 则本轮跳过。</param>
-    /// <param name="trim">实际裁剪动作;默认 <see cref="WorkingSetTrimmer.Trim"/>。</param>
+    /// <param name="canTrim">在 UI 线程检查是否允许裁剪，例如窗口不在前台。</param>
+    /// <param name="trim">可注入的裁剪动作；默认交给后台执行。</param>
     public IdleWorkingSetTrimmer(
         TimeSpan? idleDelay = null,
         TimeSpan? cooldown = null,
@@ -55,7 +62,7 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
         _idleDelay = idleDelay ?? ResolveIdleDelay();
         _cooldown = cooldown ?? DefaultCooldown;
         _canTrim = canTrim ?? (static () => true);
-        _trim = trim ?? (() => WorkingSetTrimmer.Trim());
+        _trim = trim;
     }
 
     /// <summary>环境变量:设成 1 时禁用空闲回收(用于对照实测与排查)。</summary>
@@ -110,7 +117,10 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
             return;
         }
         _idle = false;
-        _timer?.Stop();
+        CancelIdleTrim();
+        _overWatermarkSinceUtc = DateTime.MinValue;
+        CancelMediaTrim();
+        CancelQueuedTrim();
     }
 
     /// <summary>
@@ -122,43 +132,85 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
         {
             return;
         }
+        if (_gameActive)
+        {
+            OnMediaReleased();
+        }
         if (Environment.GetEnvironmentVariable(DisableEnvVar) == "1")
         {
             return;
         }
 
         _idle = true;
-        if (_timer is null)
+        CancelIdleTrim();
+        _timer = ScheduleOnce(() =>
         {
-            _timer = new DispatcherTimer();
-            _timer.Tick += OnTimerTick;
-        }
-        // 一次性:每次 Tick 后自行停止,避免持续轮询
-        _timer.Stop();
-        _timer.Interval = _idleDelay;
-        _timer.Start();
+            _timer = null;
+            TryTrim(UtcNow(), media: false);
+        }, _idleDelay);
+    }
+
+    private void CancelIdleTrim()
+    {
+        _timer?.Dispose();
+        _timer = null;
     }
 
     /// <summary>用户有任何输入(移入窗口/按键):视为已回来,不再裁剪。</summary>
     public void OnUserInput()
     {
-        if (_disposed || !_idle)
+        if (_idle || _mediaTimer is not null || _trimCancellation is not null)
+        {
+            OnActivated();
+        }
+    }
+
+    // 游戏启动和转入游戏中是同一次会话。没有视频时也要给 Live2D/内嵌播放器让位。
+    internal void SetGameActive(bool active)
+    {
+        if (_disposed || _gameActive == active)
         {
             return;
         }
-        _idle = false;
-        _timer?.Stop();
+        _gameActive = active;
+        _gameTrimmed = false;
+        _overWatermarkSinceUtc = DateTime.MinValue;
+        CancelMediaTrim();
+        CancelQueuedTrim();
+        if (active)
+        {
+            OnMediaReleased();
+        }
     }
 
-    // ── 高水位回收(与焦点无关)──────────────────────────────────────────────
-    //
-    // 为什么还需要这一路:失焦回收只解决「用户切走了」;但实测最常见的内存高峰是
-    // **用户就盯着启动页看视频**——此时窗口一直有焦点,失焦路径永远不触发,
-    // 而进程里有约 380 MB 是可回收页(583 MB 裁完 203 MB,25 秒后回到 272 MB)。
-    // 这部分页对画面没有任何作用,只是 Skia/ANGLE/mpv 分配后没还给系统的驻留。
-    //
-    // 判据用「高水位 + 持续」而不是「定时」:只有真的涨过 BaseBytes 才裁,
-    // 且裁完要把水位抬到当前值,避免在同一个水平上反复裁(那才是反复换页)。
+    internal void OnMediaReleased()
+    {
+        if (_disposed || _gameTrimmed || _mediaTimer is not null)
+        {
+            return;
+        }
+        // 视频在 100ms 后释放，稍后合并同一窗口的多个请求；执行前再检查窗口状态。
+        _mediaTimer = ScheduleOnce(() =>
+        {
+            _mediaTimer = null;
+            TryTrim(UtcNow(), media: true);
+        }, TimeSpan.FromMilliseconds(350));
+    }
+
+    private void CancelMediaTrim()
+    {
+        _mediaTimer?.Dispose();
+        _mediaTimer = null;
+    }
+
+    private void CancelQueuedTrim()
+    {
+        _trimCancellation?.Cancel();
+        _trimCancellation?.Dispose();
+        _trimCancellation = null;
+    }
+
+    // 高水位仅缩短失焦后的等待时间；不在用户操作或游戏期间周期性裁剪。
 
     /// <summary>触发高水位回收的水位(字节);<c>0</c> 表示关闭这一路。</summary>
     public long HighWatermarkBytes { get; set; }
@@ -199,7 +251,7 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
 
     private void OnWatermarkTick(object? sender, EventArgs e)
     {
-        if (_disposed || HighWatermarkBytes <= 0)
+        if (_disposed || !_idle || _gameActive || HighWatermarkBytes <= 0)
         {
             return;
         }
@@ -214,13 +266,17 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
             return;
         }
 
-        if (current < HighWatermarkBytes)
+        ObserveWatermark(current, UtcNow());
+    }
+
+    internal void ObserveWatermark(long current, DateTime now)
+    {
+        if (_disposed || !_idle || _gameActive || HighWatermarkBytes <= 0 || current < HighWatermarkBytes || !SafeCanTrim())
         {
             _overWatermarkSinceUtc = DateTime.MinValue;
             return;
         }
 
-        var now = DateTime.UtcNow;
         if (_overWatermarkSinceUtc == DateTime.MinValue)
         {
             _overWatermarkSinceUtc = now;
@@ -229,56 +285,33 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
         {
             return;
         }
-        // 与失焦路径共用冷却,避免两条路径叠着裁
-        if (now - _lastTrimUtc < _cooldown)
-        {
-            return;
-        }
-        if (!SafeCanTrim())
-        {
-            return;
-        }
-
-        _lastTrimUtc = now;
-        _overWatermarkSinceUtc = DateTime.MinValue;
-        try
-        {
-            _trim();
-            System.Console.Error.WriteLine(
-                $"MCKURO-TRIM watermark-trim done t={DateTime.Now:HH:mm:ss} was={current / 1048576}MB");
-        }
-        catch (Exception ex)
-        {
-            System.Console.Error.WriteLine($"MCKURO-TRIM watermark-trim failed: {ex.Message}");
-        }
+        TryTrim(now, media: false);
     }
 
-    private void OnTimerTick(object? sender, EventArgs e)
+    private void TryTrim(DateTime now, bool media)
     {
-        _timer?.Stop();
-        if (_disposed || !_idle)
-        {
-            return;
-        }
-
-        var now = DateTime.UtcNow;
-        if (now - _lastTrimUtc < _cooldown)
-        {
-            // 冷却期未过:安静跳过,不重排计时(下次失焦会重新计时)
-            return;
-        }
-
-        if (!SafeCanTrim())
+        if (_disposed || _gameTrimmed || (!media && (!_idle || _gameActive))
+            || now - _lastTrimUtc < _cooldown || !SafeCanTrim())
         {
             return;
         }
 
         _lastTrimUtc = now;
+        _gameTrimmed = _gameActive;
+        _overWatermarkSinceUtc = DateTime.MinValue;
+        _idle = false;
+        CancelIdleTrim();
+        CancelMediaTrim();
         try
         {
-            _trim();
-            System.Console.Error.WriteLine(
-                $"MCKURO-TRIM idle-trim done t={DateTime.Now:HH:mm:ss}");
+            if (_trim is not null)
+            {
+                _trim();
+                return;
+            }
+            CancelQueuedTrim();
+            _trimCancellation = new CancellationTokenSource();
+            WorkingSetTrimmer.QueueTrim(_trimCancellation.Token);
         }
         catch (Exception ex)
         {
@@ -306,17 +339,14 @@ public sealed class IdleWorkingSetTrimmer : IDisposable
             return;
         }
         _disposed = true;
+        CancelMediaTrim();
+        CancelQueuedTrim();
         if (_watermarkTimer is not null)
         {
             _watermarkTimer.Tick -= OnWatermarkTick;
             _watermarkTimer.Stop();
             _watermarkTimer = null;
         }
-        if (_timer is not null)
-        {
-            _timer.Tick -= OnTimerTick;
-            _timer.Stop();
-            _timer = null;
-        }
+        CancelIdleTrim();
     }
 }

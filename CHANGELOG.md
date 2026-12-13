@@ -41,6 +41,46 @@
 
 单语命令仍可单独取：`extract <版本>` 出中文（历史行为不变），`extract <版本> --lang en` 出英文（缺失时回退中文并向 stderr 告警），`has-lang <版本> en` 用退出码回答该版有没有英文（CI 用它决定是否拼双语）。
 
+## [1.3.8.9] - 2026-12-13
+
+### Added
+
+- **检查更新时自动带出新版本的更新日志**：发现新版本后,设置页「关于 · 应用更新」与启动更新弹窗会直接列出这一版改了什么(分组标题 + 逐条说明),不必先装完或手动跑一趟 Release 页才知道。更新日志来自 Release 正文,与 `CHANGELOG.md` 同源(`.github/actions/sync-release-notes` 写入),因此仓库、官网与客户端三处永远一致
+- **更新日志按软件语言自动切换**：双语发布版本在正文里同时带中英文,客户端按当前界面语言取对应那份;英文界面遇到只有中文的历史版本时显示中文原文并明确标注「该版本未提供英文更新说明」,不假装翻译过。右上角还可手动在中英之间互切
+- **新增不计 API 配额的更新日志通道**：匿名 API 被限流或不可达时,检查更新会走 HTML 回退通道 —— 该通道本身没有 Release 正文,现改从公开的 `releases.atom` 摘要流按 tag 取回正文,渲染结果与 API 通道逐条一致;取不到正文时更新本身照常可用
+- **新增 42 项自动化守卫**:覆盖 Markdown 子集解析(加粗/行内代码/链接/缩进子条目/中英两种分隔形态)、语言选择与缺失回退、API 与 HTML 两条通道的接入,以及无头 UI 里更新说明控件的真实渲染(单元测试总数增至 **2193**)
+- **新增性能与交互回归守卫**:覆盖关闭 Live2D 时跳过模型扫描、相同周报复用图表数据、设置页滚动位置恢复、统计日期归属与游戏资源窗口关闭入口;单元测试总数增至 **2217**
+
+### Fixed
+
+- **限制更新日志里的链接协议**:更新说明来自远程正文,渲染出的链接一律先过滤协议,只允许 http/https 交给系统浏览器,避免 `file:` / `ms-msdt:` 之类的协议处理器被间接执行
+- **首页关闭 Live2D 后不再扫描模型**:实例化首页与同步设置变化时,关闭状态现在直接跳过目录递归与原生库探测,避免无意义的磁盘访问
+- **游玩统计相同数据不再重复重建**:读库和日志分析返回同一周数据时复用日期条与热力格,仅在时段、数值或峰值变化时更新对应条目,并修复当天日期格式不匹配导致的空柱显示
+- **设置页切分组保留滚动位置**:分类与子标签各自记录滚动偏移,切走再返回或重新挂载设置页都能回到原位置
+- **游戏资源窗口关闭入口归一**:移除标题区重复的 X,只保留底部明确的「关闭」按钮与系统标题栏关闭控件
+- **优化启动与页面切换开销**:首页模型查找延后到真正启用时,清单读取按导航请求合并,无残留清理跳过体积统计,下载缓冲改用池化内存,视频/封面按代次恢复并避免旧请求覆盖新图,全透明 Live2D 停止连续渲染循环,后台 GC 与官网演示切换也做了收敛
+
+<!--en-->
+
+### Added
+
+- **New-version release notes now come with the update check**: once a newer version is found, Settings → About → App updates and the startup update prompt list what actually changed in that release (grouped headings + itemised notes), so you no longer have to install first — or open the Release page by hand — to find out. The notes come from the GitHub Release body, which is generated from `CHANGELOG.md` (`.github/actions/sync-release-notes`), keeping the repo, the website and the client on one single source
+- **Release notes follow the app language automatically**: bilingual releases carry both Chinese and English bodies, and the client picks the one matching the current UI language. On an English UI with a Chinese-only historical release, the Chinese text is shown with an explicit "no English notes for this release" notice instead of pretending it was translated. A manual zh/en switch is also available in the corner
+- **New release-notes channel that uses no API quota**: when the anonymous API is rate-limited or unreachable, the update check falls back to the HTML channel — which has no release body — so the notes are now fetched from the public `releases.atom` feed by tag and render item-for-item identically to the API path. If the body cannot be fetched, the update itself still works
+- **42 new automated guards**: covering the Markdown-subset parser (bold / inline code / links / indented sub-items / both zh-en separators), language selection and the missing-language fallback, both update channels, and the notes control rendering for real in the headless UI suite (bringing the unit suite to **2,193 passing tests**)
+- **New performance and interaction guards**: covering model-scan suppression while Live2D is off, chart reuse for identical play-time weeks, settings scroll restoration, calendar-day attribution, and the Game Resources close affordance; the unit suite now has **2,217 passing tests**
+
+### Fixed
+
+- **Restricted the link schemes shown in release notes**: notes come from remote content, so every rendered link is protocol-filtered first and only http/https is handed to the system browser, preventing `file:` / `ms-msdt:` style protocol handlers from being reached indirectly
+- **No more model scans while Live2D is disabled**: home-page construction and settings updates now short-circuit before directory recursion or native-library probing
+- **Identical play-time weeks no longer rebuild their charts**: database and log analysis reuse daily and hourly items when the data is unchanged, updating only entries that actually changed; day attribution now matches the service date format
+- **Settings preserve scroll position across tabs**: each category and sub-tab keeps its own offset, restored when navigating back or remounting the settings view
+- **One in-app close action in Game Resources**: the redundant header X was removed, leaving the explicit bottom Close button and the native title-bar control
+- **Reduced startup and navigation overhead**: model lookup is deferred until Live2D is enabled, manifest reads are shared across navigation requests, empty residue scans skip size walks, download buffers are pooled, video/cover restoration is generation-aware, fully transparent Live2D models stop their render loop, and background GC plus the website demo switching were tightened
+
+<!--/en-->
+
 ## [1.3.8.8] - 2026-12-02
 
 ### Added

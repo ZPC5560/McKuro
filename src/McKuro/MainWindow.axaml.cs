@@ -94,14 +94,11 @@ public partial class MainWindow : Window
     /// </summary>
     private void HookIdleWorkingSetTrim()
     {
-        // 游戏运行中不裁:此时刚把解码器/纹理交还过(见 HookGameSessionMemoryRelease),
-        // 再来一次 EmptyWorkingSet 只会让切回游戏时多一轮换页。
+        // 三种触发共用前台门控；游戏期间只接受本次会话的媒体释放请求。
         _idleTrimmer = new IdleWorkingSetTrimmer(
-            canTrim: () => AppServices.GameMonitor.State == GameSessionState.Idle);
+            canTrim: () => !IsActive || !IsVisible || WindowState == WindowState.Minimized);
 
-        // 高水位一路:与焦点无关。实测最典型的内存高峰是「用户盯着启动页看视频」——
-        // 窗口一直有焦点,失焦回收永不触发,而进程里约 380 MB 是可回收页
-        // (583 MB 裁完 203 MB)。超过水位并持续 1 分钟就裁一次。
+        _idleTrimmer.SetGameActive(AppServices.GameMonitor.State != GameSessionState.Idle);
         _idleTrimmer.HighWatermarkBytes = IdleWorkingSetTrimmer.ResolveHighWatermark();
         _idleTrimmer.StartHighWatermarkWatch();
 
@@ -129,7 +126,7 @@ public partial class MainWindow : Window
     /// 否则用户会看到一片空白窗口(反馈:启动页视频因释放线程变空白、切到其他页面也是空白),
     /// 正确表现是各控件自行降级到静态内容(静态封面 / 无模型 / 无播放器)。
     /// </para>
-    /// <para>游戏结束回 Idle 时恢复:媒体控件各自重建,并再交还一次工作集。</para>
+    /// <para>游戏结束回 Idle 时取消待裁剪请求，媒体控件按可见性各自重建。</para>
     /// </summary>
     private void HookGameSessionMemoryRelease()
     {
@@ -155,12 +152,10 @@ public partial class MainWindow : Window
     private void OnGameSessionStateChangedForMemory(GameSessionState state)
     {
         UpdateContentVisibilityForGameSession();
-        if (state != GameSessionState.Idle)
-        {
-            // 媒体让位后把已空闲的原生页还给系统(纹理/图层/字体缓存的驻留部分)
-            Dispatcher.UIThread.Post(() => WorkingSetTrimmer.Trim(), DispatcherPriority.Background);
-        }
+        _idleTrimmer?.SetGameActive(state != GameSessionState.Idle);
     }
+
+    internal void OnVideoSessionReleased() => _idleTrimmer?.OnMediaReleased();
 
     /// <summary>
     /// 游戏会话期间的界面让位:仅当窗口实际最小化/隐藏时才整块隐藏内容区;

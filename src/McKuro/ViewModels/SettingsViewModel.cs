@@ -746,52 +746,62 @@ public sealed partial class SettingsViewModel : ViewModelBase
         Live2DModelDir = dir;
         AppServices.Settings.Current.Live2DModelDir = dir;
         AppServices.Settings.Save();
-        ScanLive2DModels();
+        await ScanLive2DModelsAsync();
     }
 
-    /// <summary>扫描模型目录并按已保存设置恢复选中;状态写入 Live2DScanStatus。</summary>
-    private void ScanLive2DModels()
+    private int _live2DScanGeneration;
+
+    /// <summary>进入 Live2D 设置后在后台枚举模型，在界面线程应用最新结果。</summary>
+    internal async Task ScanLive2DModelsAsync()
     {
-        Live2DModelOptions.Clear();
-        // 用户导入过目录:只扫那个目录(尊重用户意图)。
-        // 未导入:扫【全部发现根】—— 随包模型在程序目录 live2d\ 下,而装到 Program Files 时
-        // 那里不可写(EnsurePreferredDir 会回退用户数据目录),只扫首选目录会漏掉随包模型。
+        var generation = ++_live2DScanGeneration;
         var importedRoot = string.IsNullOrWhiteSpace(Live2DModelDir) ? null : Live2DModelDir;
-        // 递归根之外再加程序根(只查顶层):DiscoveryRoots 已不含程序根,避免递归扫整个安装目录,
-        // 但直接放在 exe 旁的模型仍应出现在列表里(与 FindDefaultModelAnywhere 一致)。
-        var searches = importedRoot is null
-            ? Live2DLocator.DiscoveryRoots()
-                .Select(r => (Root: r, Option: SearchOption.AllDirectories))
-                .Append((Root: Live2DLocator.FlatRoot, Option: SearchOption.TopDirectoryOnly))
-                .ToList()
-            : [(Root: importedRoot, Option: SearchOption.AllDirectories)];
-        try
+        var findDefault = string.IsNullOrWhiteSpace(AppServices.Settings.Current.Live2DModelName);
+        var (models, defaultName) = await Task.Run(() =>
         {
-            var models = searches
+            // 未指定目录时同时查随包模型及用户目录，程序根只查顶层。
+            try
+            {
+                var searches = importedRoot is null
+                    ? Live2DLocator.DiscoveryRoots()
+                        .Select(r => (Root: r, Option: SearchOption.AllDirectories))
+                        .Append((Root: Live2DLocator.FlatRoot, Option: SearchOption.TopDirectoryOnly))
+                    : [(Root: importedRoot, Option: SearchOption.AllDirectories)];
+                var names = searches
                 .Where(s => Directory.Exists(s.Root))
                 .SelectMany(s => Directory.EnumerateFiles(s.Root, "*.model3.json", s.Option))
                 .Select(f => Live2DLocator.NormalizeModelName(Path.GetFileName(f)))
                 .Where(n => !string.IsNullOrEmpty(n))
                 .Distinct(StringComparer.Ordinal)
-                // 外部模型按名称正常参与排序
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            foreach (var name in models)
+                .ToArray();
+                var preferred = !findDefault ? null : importedRoot is null
+                    ? Live2DLocator.FindDefaultModelAnywhere()?.Name
+                    : Live2DLocator.FindDefaultModel(importedRoot)?.Name;
+                return (names, preferred);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                Live2DModelOptions.Add(name);
+                return (Array.Empty<string>(), null);
+            }
+        });
+        if (generation != _live2DScanGeneration)
+        {
+            return;
+        }
+        var selectedName = AppServices.Settings.Current.Live2DModelName;
+        if (!Live2DModelOptions.SequenceEqual(models, StringComparer.Ordinal))
+        {
+            Live2DModelOptions.Clear();
+            foreach (var model in models)
+            {
+                Live2DModelOptions.Add(model);
             }
         }
-        catch (Exception)
-        {
-        }
-        var saved = Live2DLocator.NormalizeModelName(AppServices.Settings.Current.Live2DModelName);
+        var saved = Live2DLocator.NormalizeModelName(selectedName);
         var idx = Live2DModelOptions.IndexOf(saved);
-        if (idx < 0 && string.IsNullOrWhiteSpace(AppServices.Settings.Current.Live2DModelName))
+        if (idx < 0 && string.IsNullOrWhiteSpace(selectedName))
         {
-            // 从未选择过模型:选中与首页一致的默认模型(Hiyori 优先 → 外部模型 → 字典序)
-            var defaultName = importedRoot is null
-                ? Live2DLocator.FindDefaultModelAnywhere()?.Name
-                : Live2DLocator.FindDefaultModel(importedRoot)?.Name;
             idx = Live2DModelOptions.IndexOf(defaultName ?? "");
         }
         SelectedLive2DModelIndex = idx >= 0 ? idx : (Live2DModelOptions.Count > 0 ? 0 : -1);
@@ -852,6 +862,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         AppServices.Settings.Current.Language = value == 1 ? "en-US" : "zh-Hans";
         AppServices.Settings.Save();
+        // 更新说明是唯一一处「不重启也能跟着语言走」的正文(它本来就带两种语言):
+        // 重新按当前设置挑一份,免得用户在这里把语言切成英文、更新日志却还是中文。
+        ApplyUpdateNotesLanguage();
     }
 
     // 启动时打开的页面(主页 / 鸣潮启动页)
@@ -1013,6 +1026,156 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <b>自动安装路径必须先判它</b>,为 false 时不得零点击安装(M8)。
     /// </summary>
     public bool PendingUpdateHasChecksum => _pendingUpdate?.HasChecksum == true;
+
+    // ---------- 更新说明(新版本自带的更新日志,按界面语言自动切换) ----------
+
+    /// <summary>
+    /// 待装版本的发布说明原样(中英两份都在里面,<b>Primary</b> 是界面语言那一份)。
+    /// 检查到新版后由 <see cref="CheckAppUpdateCoreAsync"/> 填入,更新弹窗与设置页共用。
+    /// </summary>
+    private ReleaseNotes? _notesAll;
+
+    /// <summary>
+    /// 界面当前显示的发布说明。选中状态读取同一份正文的实际语言。
+    /// </summary>
+    public ReleaseNotes? AppUpdateNotes { get; private set; }
+    private string? _updateNotesLanguageOverride;
+    private string? _updateNotesLanguagePreference;
+
+    /// <summary>应用一次检查的结果:正文与版本号一起换,并复位语言选择。</summary>
+    /// <param name="notes">发布说明(空实例表示发布方没写正文)。</param>
+    /// <param name="version">版本号(用于标题)。</param>
+    public void ApplyReleaseNotes(ReleaseNotes? notes, string version)
+    {
+        _notesAll = notes is { IsEmpty: false } ? notes : null;
+        _updateNotesLanguageOverride = null;
+        AppUpdateNotes = _updateNotesLanguagePreference is { } preference
+            ? _notesAll?.ForLanguage(preference)
+            : _notesAll;
+        // 没有正文时连标题也不留 —— 否则界面上会出现一条空的「更新说明 · vX」(区块本身已隐藏,
+        // 但弹窗里以标题为可见性判据的布局仍会露出半行)
+        AppUpdateNotesTitle = _notesAll is null || string.IsNullOrEmpty(version)
+            ? ""
+            : LanguageService.Format("Update.Notes.Title", version);
+        NotifyNotesChanged();
+    }
+
+    /// <summary>清空更新说明(检查开始 / 跳过版本时调用)。</summary>
+    private void ClearReleaseNotes()
+    {
+        _notesAll = null;
+        _updateNotesLanguageOverride = null;
+        AppUpdateNotes = null;
+        AppUpdateNotesTitle = "";
+        NotifyNotesChanged();
+    }
+
+    /// <summary>广播所有由正文派生的只读属性(可见性/语言切换/回退提示/渲染内容)。</summary>
+    private void NotifyNotesChanged()
+    {
+        OnPropertyChanged(nameof(AppUpdateNotes));
+        OnPropertyChanged(nameof(AppUpdateNotesVisible));
+        OnPropertyChanged(nameof(AppUpdateNotesCanSwitchLanguage));
+        OnPropertyChanged(nameof(AppUpdateNotesFallbackVisible));
+        OnPropertyChanged(nameof(AppUpdateNotesFallbackText));
+        OnPropertyChanged(nameof(AppUpdateNotesChineseSelected));
+        OnPropertyChanged(nameof(AppUpdateNotesEnglishSelected));
+    }
+
+    /// <summary>「更新说明」区块是否可见:有发布说明且确有可用更新。</summary>
+    public bool AppUpdateNotesVisible => AppUpdateAvailable && AppUpdateNotes is { IsEmpty: false };
+
+    /// <summary>更新说明标题(带版本号):「更新说明 · v1.3.8.9」。</summary>
+    [ObservableProperty]
+    private string _appUpdateNotesTitle = "";
+
+    /// <summary>是否有中英两份正文(没有时隐藏语言切换按钮)。</summary>
+    public bool AppUpdateNotesCanSwitchLanguage => AppUpdateNotes?.HasBothLanguages == true;
+
+    /// <summary>中文切换按钮的选中态。</summary>
+    public bool AppUpdateNotesChineseSelected => AppUpdateNotes?.Primary?.Language == "zh";
+
+    /// <summary>English 切换按钮的选中态。</summary>
+    public bool AppUpdateNotesEnglishSelected => ReleaseNotesParser.IsEnglish(AppUpdateNotes?.Primary?.Language);
+
+    // 两个位置固定为中文、English，正文可能以任意一种语言为主。
+    public string UpdateNotesPrimaryLabel => LanguageService.Format("Update.Notes.LangZh");
+    public string UpdateNotesSecondaryLabel => LanguageService.Format("Update.Notes.LangEn");
+
+    /// <summary>
+    /// 当前语言没有该版正文时显示一行说明(不假装翻译过)。
+    /// </summary>
+    public string AppUpdateNotesFallbackText =>
+        AppUpdateNotesFallbackVisible
+            ? LanguageService.Format("Update.Notes.Fallback", InterfaceLanguageTag)
+            : "";
+
+    public bool AppUpdateNotesFallbackVisible =>
+        AppUpdateNotes is { IsFallbackToPrimary: true, IsEmpty: false };
+
+    /// <summary>「查看发布页」按钮的文案(点开 GitHub Release 走浏览器)。</summary>
+    public string UpdateNotesOpenPageText => LanguageService.Format("Update.Notes.OpenPage");
+
+    /// <summary>是否有可打开的发布页(HTML 回退通道同样会给出 Release 页地址)。</summary>
+    public bool AppUpdateNotesHasReleaseUrl =>
+        _pendingUpdate is { ReleaseUrl.Length: > 0 } && AppUpdateAvailable;
+
+    partial void OnAppUpdateAvailableChanged(bool value)
+    {
+        OnPropertyChanged(nameof(AppUpdateNotesVisible));
+        OnPropertyChanged(nameof(AppUpdateNotesHasReleaseUrl));
+    }
+
+    /// <summary>
+    /// 更新说明的语言切换(手动)。只影响显示,不影响检查/下载链路。
+    /// <para>
+    /// 做成两个无参命令而不是一个带枚举参数的命令:XAML 的 <c>CommandParameter</c> 传的是字符串,
+    /// 而 MVVM Toolkit 的 <c>RelayCommand&lt;T&gt;</c> 会校验参数类型 —— 传 "Primary" 给
+    /// <c>RelayCommand&lt;ReleaseNotesLanguage?&gt;</c> 会在控件挂进可视树时直接抛
+    /// <see cref="ArgumentException"/>(整页构造失败)。无参命令没有这层类型契约,也就没有这个坑。
+    /// </para>
+    /// </summary>
+    [RelayCommand]
+    private void ShowUpdateNotesInFirstLanguage() => SwitchUpdateNotesLanguage("zh");
+
+    /// <inheritdoc cref="ShowUpdateNotesInFirstLanguage"/>
+    [RelayCommand]
+    private void ShowUpdateNotesInSecondLanguage() => SwitchUpdateNotesLanguage("en");
+
+    /// <summary>切换到指定的那份正文;只有一份正文时是空操作(不能切出一个空区块)。</summary>
+    private void SwitchUpdateNotesLanguage(string language)
+    {
+        if (_notesAll is not { HasBothLanguages: true } notes)
+        {
+            return;
+        }
+        _updateNotesLanguageOverride = language;
+        AppUpdateNotes = AppUpdateNotes?.Primary?.Language == language ? AppUpdateNotes : notes.ForLanguage(language);
+        NotifyNotesChanged();
+    }
+
+    /// <summary>软件语言设置变更时，从已取得的正文重新选择语言。</summary>
+    public void ApplyUpdateNotesLanguage()
+    {
+        _updateNotesLanguagePreference = LanguageIndex == 1 ? "en" : "zh";
+        AppUpdateNotes = _notesAll?.ForLanguage(_updateNotesLanguageOverride ?? _updateNotesLanguagePreference);
+        NotifyNotesChanged();
+    }
+
+    /// <summary>当前界面语言的中文名标签(回退提示用):中文 / English。</summary>
+    private string InterfaceLanguageTag =>
+        ReleaseNotesParser.IsEnglish(_updateNotesLanguagePreference ?? LanguageService.Current) ? "English" : "中文";
+
+    /// <summary>「打开网页版更新说明」:Release 页地址交给系统浏览器(协议已过滤)。</summary>
+    [RelayCommand]
+    private void OpenUpdateReleasePage()
+    {
+        var url = _pendingUpdate?.ReleaseUrl;
+        if (!SafeUrl.TryOpen(url))
+        {
+            AppUpdateStatusText = LanguageService.Format("Update.Notes.OpenFailed");
+        }
+    }
 
     /// <summary>
     /// 设置页「下载更新」遇到无摘要的包时,第一次点击只提示风险并置位,第二次点击才真正下载。
@@ -1347,8 +1510,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _live2DPositionX = Math.Clamp(s.Live2DPositionX, -2f, 2f);
         _live2DPositionY = Math.Clamp(s.Live2DPositionY, -2f, 2f);
         _live2DOpacity = Math.Clamp(s.Live2DOpacity, 0f, 1f);
-        IsLive2DCoreAvailable = Live2DLocator.IsCoreAvailable;
-        ScanLive2DModels();
         _autoSkipVerifyDelete = s.AutoSkipVerifyDelete;
         _notifEnabled = s.NotifEnabled;
         _notifActivityEnabled = s.NotifActivityEnabled;
@@ -1654,6 +1815,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         AppUpdateAvailable = false;
         _pendingUpdate = null;
         _noChecksumConfirmed = false;
+        // 上一版的更新说明不能留在界面上:检查开始时先清空,拿到新结果再填
+        ClearReleaseNotes();
         OnPropertyChanged(nameof(PendingUpdateHasChecksum));
         try
         {
@@ -1694,6 +1857,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 ? LanguageService.Format("Update.NoChecksum")
                 : LanguageService.Format("Update.ChecksumOk");
             AppUpdateIntegrityVisible = true;
+            // 新版本自带的更新日志:按界面语言取对应语言的那份(见 ReleaseNotesParser)
+            ApplyReleaseNotes(info.Notes, info.Version);
+            OnPropertyChanged(nameof(AppUpdateNotesHasReleaseUrl));
         }
         catch (Exception ex)
         {
@@ -2043,6 +2209,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _noChecksumConfirmed = false;
         AppUpdateAvailable = false;
         AppUpdateVersionText = "";
+        // 跳过这版后,它的更新说明也就不该再留在界面上
+        ClearReleaseNotes();
         AppUpdateStatusText = LanguageService.Format("Update.SkippedNow", _pendingUpdate.Version);
     }
 

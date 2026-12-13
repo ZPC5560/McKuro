@@ -142,6 +142,7 @@ public sealed partial class GachaViewModel : ViewModelBase
     public AvaloniaList<string> TimeLineTips { get; } = [];
 
     private GachaAnalysisResult? _analysis;
+    private GachaPullEntry[]? _mergedTableEntries;
 
     /// <summary>UP/歪判定用(异步预取缓存)。</summary>
     private System.Collections.Generic.IReadOnlyDictionary<CardPoolType, System.Collections.Generic.HashSet<int>>? _upIds;
@@ -528,11 +529,12 @@ public sealed partial class GachaViewModel : ViewModelBase
                    System.Globalization.DateTimeStyles.None, out value);
     }
 
-    private void ApplyAnalysis(GachaAnalysisResult analysis)
+    internal void ApplyAnalysis(GachaAnalysisResult analysis)
     {
         // 直接应用的结果(同步 / 缓存兜底 / 后台分析)也推进代次:更早发起的后台分析完成时不得覆盖它
         _analysisGeneration++;
         _analysis = analysis;
+        _mergedTableEntries = null;
         TotalPulls = analysis.TotalPulls;
         TotalFiveStars = analysis.TotalFiveStars;
         Score = Math.Round(analysis.Score, 1);
@@ -681,31 +683,29 @@ public sealed partial class GachaViewModel : ViewModelBase
             return;
         }
         var poolType = TablePoolTypeOf(SelectedTablePool);
-        IEnumerable<GachaPullEntry> all;
-        if (poolType is null)
-        {
-            all = _analysis.Pools
+        // 单池原始条目从旧到新，可直接从末尾取当前页。跨池仍按时间及池内序号排序，每份分析结果只合并一次。
+        IReadOnlyList<GachaPullEntry> entries = poolType is { } type
+            ? _analysis[type]?.PullEntries ?? []
+            : (_mergedTableEntries ??= _analysis.Pools
                 .SelectMany(p => p.PullEntries)
                 .OrderByDescending(e => e.Record.Time)
-                .ThenByDescending(e => e.Index);
-        }
-        else
-        {
-            var pool = _analysis.Pools.FirstOrDefault(p => p.PoolType == poolType.Value);
-            all = pool?.PullEntries.AsEnumerable().Reverse() ?? [];
-        }
-        var allList = all.ToList();
-        TableTotalCount = allList.Count;
+                .ThenByDescending(e => e.Index)
+                .ToArray());
+        TableTotalCount = entries.Count;
         TableTotalPages = Math.Max(1, (int)Math.Ceiling(TableTotalCount / (double)TablePageSize));
         if (TableCurrentPage > TableTotalPages)
         {
             TableCurrentPage = TableTotalPages;
         }
         TableRecords.Clear();
-        var page = allList
-            .Skip((TableCurrentPage - 1) * TablePageSize)
-            .Take(TablePageSize)
-            .ToList();
+        var offset = (int)Math.Clamp((TableCurrentPage - 1L) * TablePageSize, 0, entries.Count);
+        var pageCount = Math.Min(TablePageSize, entries.Count - offset);
+        var page = new List<GachaPullEntry>(pageCount);
+        for (var i = 0; i < pageCount; i++)
+        {
+            var index = offset + i;
+            page.Add(entries[poolType.HasValue ? entries.Count - index - 1 : index]);
+        }
         TableRecords.AddRange(page);
         OnPropertyChanged(nameof(CanTablePrev));
         OnPropertyChanged(nameof(CanTableNext));

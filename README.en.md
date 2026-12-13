@@ -121,7 +121,7 @@ McKuro/
 │   ├── Services/                   # Update (self-update) / Launcher / Notification / Redeem / Settings and the rest
 │   └── Infrastructure/             # SQLite / AtomicFile atomic writes / SecretProtector encryption
 ├── src/ThirdParty/Sparkle.Live2DView/  # vendored Live2D rendering control (MIT)
-├── tests/McKuro.Tests/             # xUnit unit tests (2153 cases)
+├── tests/McKuro.Tests/             # xUnit unit tests (2217 cases)
 └── tests/McKuro.UiTests/           # Avalonia headless UI tests (real App.axaml)
 ```
 
@@ -194,7 +194,7 @@ Settings checks GitHub Releases (default repository `ZPC5560/McKuro`); the updat
 
 ## Testing & CI
 
-- `tests/McKuro.Tests`: **2153 xUnit unit tests** (log decryption, gacha analysis, banner statistics, update pipeline, notifications, i18n, and more).
+- `tests/McKuro.Tests`: **2217 xUnit unit tests** (log decryption, gacha analysis, banner statistics, update pipeline, notifications, i18n, and more).
 - `tests/McKuro.UiTests`: Avalonia headless UI tests that load the real `App.axaml` resources and styles, smoke-testing the startup wiring end to end.
 - `build-and-test.yml`: build + test on a Linux + Windows matrix for every push/PR; release tags or manual dispatch run the full-platform AOT publishes and attach Release assets.
 - `website.yml`: rebuilds and deploys the website whenever `website/` or `website-src/` changes, failing on any drift between built output and committed artifacts.

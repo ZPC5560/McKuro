@@ -57,8 +57,8 @@ public sealed class MemoryFootprintTests
         Assert.Contains("_idle = false;", source);
 
         // 必须是「一次性」计时,不能变成周期性裁剪(会反复换页)
-        Assert.Contains("_timer.Stop();", source);
-        Assert.Contains("DispatcherTimer", source);
+        Assert.Contains("_timer?.Dispose();", source);
+        Assert.Contains("DispatcherTimer.RunOnce", source);
 
         // 冷却期:短时间内反复失焦/激活不得连续裁剪
         Assert.Contains("_cooldown", source);
@@ -115,15 +115,14 @@ public sealed class MemoryFootprintTests
     }
 
     [Fact]
-    public void 高水位回收必须与焦点无关()
+    public void 高水位仅在后台累计并与普通空闲共用冷却()
     {
-        // 实测高峰是「用户盯着启动页看视频」:窗口一直有焦点,失焦路径永不触发,
-        // 但进程里约 380 MB 是可回收页(605 MB 裁完 258 MB)。
-        // 因此必须有第二路:不依赖 Activated/Deactivated 的高水位触发。
+        // 仍监测高水位，但用户正在操作时不能主动换出可见页面。
         var source = Source("src/McKuro/Services/IdleWorkingSetTrimmer.cs");
         Assert.Contains("StartHighWatermarkWatch", source);
         Assert.Contains("HighWatermarkBytes", source);
         Assert.Contains("Environment.WorkingSet", source);
+        Assert.Contains("!_idle || _gameActive", source);
 
         // 水位触发还必须「持续一段时间」,否则刚切到启动页的峰值会被立刻裁掉又读回
         Assert.Contains("HighWatermarkSustain", source);
@@ -133,6 +132,7 @@ public sealed class MemoryFootprintTests
         Assert.Contains("_lastTrimUtc", source);
 
         var window = Source("src/McKuro/MainWindow.axaml.cs");
+        Assert.Contains("!IsActive || !IsVisible || WindowState == WindowState.Minimized", window);
         Assert.Contains("StartHighWatermarkWatch()", window);
         Assert.Contains("ResolveHighWatermark()", window);
     }

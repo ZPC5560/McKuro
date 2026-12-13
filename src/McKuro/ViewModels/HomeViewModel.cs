@@ -306,6 +306,14 @@ public sealed partial class HomeViewModel : ViewModelBase
     public void RefreshLive2D()
     {
         var s = AppServices.Settings.Current;
+        // 构造首页和更新显示参数都会经过这里。关闭时不查目录，也不探测原生库。
+        if (!s.Live2DEnabled || !IsLive2DSupported)
+        {
+            Live2DShow = false;
+            Live2DModelDir = "";
+            Live2DModelName = "";
+            return;
+        }
         // 用户显式导入过目录:只认那个目录(尊重用户意图,不去别处找同名模型)。
         // 未导入:在【全部发现根】里找 —— 随包模型在程序目录 live2d\ 下,而装到 Program Files 时
         // 该目录不可写,EnsurePreferredDir() 会回退到用户数据目录;只认"首选可写目录"会让随包模型永远不可见。
@@ -339,7 +347,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         Live2DPointerFollow = s.Live2DPointerFollow;
         // Core 缺失时显示层置 false(设置页有指引);DLL 搜索路径仍要就位,模型加载才能解析 Core
         Live2DLocator.EnsureDllSearchPath();
-        Live2DShow = IsLive2DSupported && s.Live2DEnabled && valid && Live2DLocator.IsCoreAvailable;
+        Live2DShow = valid && Live2DLocator.IsCoreAvailable;
     }
 
     /// <summary>每日数据项(体力/结晶单质/活跃度/战歌同奏/终焉矩阵/冥歌海墟/千道门扉/周度游历/战令)。</summary>

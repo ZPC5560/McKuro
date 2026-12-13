@@ -10,6 +10,16 @@ namespace McKuro.ViewModels;
 public sealed class NavigationItem : ObservableObject
 {
     public required string Title { get; init; }
+    public string ShortTitle => Key switch
+    {
+        NavigationKeys.Launcher => LanguageService.Format("Nav.Launcher.Short"),
+        NavigationKeys.Gacha => LanguageService.Format("Nav.Gacha.Short"),
+        NavigationKeys.Roles => LanguageService.Format("Nav.Roles.Short"),
+        NavigationKeys.Sign => LanguageService.Format("Nav.Sign.Short"),
+        NavigationKeys.RedeemCodes => LanguageService.Format("Nav.RedeemCodes.Short"),
+        NavigationKeys.Tower => LanguageService.Format("Nav.Tower.Short"),
+        _ => Title,
+    };
     public required Icon Icon { get; init; }
     public required string Key { get; init; }
     public required ViewModelBase ViewModel { get; init; }

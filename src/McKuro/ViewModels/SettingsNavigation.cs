@@ -41,6 +41,9 @@ public sealed partial class SettingsSubTabItem : ObservableObject
     public required string Key { get; init; }
     public required string Title { get; init; }
 
+    // 仅随当前设置模型保留，主导航重建视图后仍可恢复，不写入用户配置。
+    internal double ScrollOffsetY { get; set; }
+
     private bool _isSelected;
 
     /// <summary>是否选中(驱动 Classes.selected)。</summary>

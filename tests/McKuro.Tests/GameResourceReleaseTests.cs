@@ -28,6 +28,15 @@ public sealed class GameResourceReleaseTests
         => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('/', Path.DirectorySeparatorChar)));
 
     [Fact]
+    public void 游戏资源窗口只保留一个应用内关闭入口()
+    {
+        var source = Source("src/McKuro/Views/GameResourceWindow.axaml");
+        Assert.DoesNotContain("AutomationProperties.Name=\"{loc:Localize Key=Win.Close}\"", source);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, "Click=\"OnCloseClick\""));
+        Assert.Contains("Content=\"{loc:Localize Key=Win.Close}\"", source);
+    }
+
+    [Fact]
     public void 游戏启动必须缩短既有最小化释放计时器()
     {
         var source = Source("src/McKuro/Controls/VideoBackgroundControl.cs");
@@ -111,17 +120,62 @@ public sealed class GameResourceReleaseTests
     }
 
     [Fact]
+    public void 游戏期间首次挂载也必须记录待恢复视频()
+    {
+        var source = Source("src/McKuro/Controls/VideoBackgroundControl.cs");
+        var body = MethodBody(source, "private void TryStartVideo()");
+        var suspended = MethodBody(body, "if (AppServices.GameMonitor.State != GameSessionState.Idle)");
+        Assert.Contains("_releasedForSuspend = CanResumeAfterSuspend;", suspended);
+        Assert.Contains("_attached && IsVideoEnabled && !string.IsNullOrWhiteSpace(VideoUrl)", source);
+        Assert.Contains("&& !_userPaused && !_reachedEnd", source);
+        Assert.Contains("if (_releasedForSuspend && CanResumeAfterSuspend)", MethodBody(source, "private void UpdateSuspendState()"));
+    }
+
+    [Fact]
+    public void 封面切换尺寸和同步缓存命中也应作废旧请求()
+    {
+        var source = Source("src/McKuro/Controls/AsyncImage.cs");
+        var change = MethodBody(source, "private void OnUrlChanged(string url)");
+        var increment = change.IndexOf("++_requestId", StringComparison.Ordinal);
+        Assert.True(increment >= 0 && increment < change.IndexOf("return;", StringComparison.Ordinal));
+        Assert.Contains("SetSourceOnUiIfCurrent(requestId, gateCached)", source);
+        Assert.Contains("SetSourceOnUiIfCurrent(requestId, bitmap)", source);
+        var apply = MethodBody(source, "private async Task SetSourceOnUiIfCurrent(long requestId, Bitmap bitmap)");
+        var dispatch = apply.IndexOf("Dispatcher.UIThread.InvokeAsync", StringComparison.Ordinal);
+        var guard = apply.IndexOf("if (requestId == _requestId)", StringComparison.Ordinal);
+        Assert.True(dispatch >= 0 && guard > dispatch && guard < apply.IndexOf("Source = bitmap;", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void 透明模型停止循环并请求最后一帧()
+    {
+        var source = Source("src/ThirdParty/Sparkle.Live2DView/Live2DSurface.cs");
+        var opacity = MethodBody(source, "public void SetOpacity(float opacity)");
+        Assert.Contains("UpdateRenderLoopState();", opacity);
+        Assert.Contains("RequestNextFrameRendering();", opacity);
+        var state = MethodBody(source, "private void UpdateRenderLoopState()");
+        Assert.Contains("_manuallyPaused || _modelOpacity == 0 || (_autoPauseWhenHidden && !_hostVisible)", state);
+        Assert.Contains("_renderLoop?.SetPaused(shouldPause)", state);
+    }
+
+    [Fact]
     public void 释放后必须交还工作集()
     {
         var video = Source("src/McKuro/Controls/VideoBackgroundControl.cs");
         var schedule = MethodBody(video, "private void ScheduleSuspendRelease(TimeSpan delay, bool forGame = false)");
 
-        // 只 Dispose 解码器不够：页仍驻留，16GB 机器上依旧占内存。
-        Assert.Contains("WorkingSetTrimmer.Trim();", schedule);
+        // 播放器拆完才通知主窗口，禁止每个播放器各自强制 GC。
+        var release = schedule.IndexOf("DisposePlayer();", StringComparison.Ordinal);
+        var notify = schedule.IndexOf("OnVideoSessionReleased();", StringComparison.Ordinal);
+        Assert.True(release >= 0 && notify > release);
+        Assert.DoesNotContain("WorkingSetTrimmer.Trim(", video);
 
         var window = Source("src/McKuro/MainWindow.axaml.cs");
         var hook = MethodBody(window, "private void OnGameSessionStateChangedForMemory(GameSessionState state)");
         Assert.Contains("UpdateContentVisibilityForGameSession();", hook);
+        Assert.Contains("_idleTrimmer?.SetGameActive(state != GameSessionState.Idle)", hook);
+        Assert.Contains("_idleTrimmer?.OnMediaReleased();", window);
+        Assert.Contains("WorkingSetTrimmer.QueueTrim(", Source("src/McKuro/Services/IdleWorkingSetTrimmer.cs"));
         var closed = window.IndexOf("StateChanged -= OnGameSessionStateChangedForMemory", StringComparison.Ordinal);
         Assert.True(closed >= 0, "窗口关闭时必须解绑游戏状态订阅，否则 MainWindow 被静态事件钉住。");
         Assert.Contains("PropertyChanged -= OnWindowStateChangedForMemory", window);
@@ -155,6 +209,9 @@ public sealed class GameResourceReleaseTests
 
         Assert.Contains("EmptyWorkingSet", source);
         Assert.Contains("LargeObjectHeapCompactionMode", source);
+        Assert.Equal(1, source.Split("GC.Collect(", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("GC.WaitForPendingFinalizers(", source);
+        Assert.Contains("Interlocked.Exchange(ref s_queued, 1)", source);
         // 必须有兜底：平台不支持/调用失败时不能抛出去影响游戏启动
         Assert.Contains("catch (Exception)", source);
         // 不能周期性调用（会造成反复换页），只允许显式时机触发

@@ -52,8 +52,15 @@
                 </Border>
             </Grid>
 
+            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+                    IsVisible="{Binding !WeeklyReport.HasData}">
+                <TextBlock Text="{loc:Localize Key=PT.NoRecords7}" FontSize="14" TextWrapping="Wrap"
+                           Foreground="{DynamicResource SemiColorText2}" />
+            </Border>
+
             <!-- 最近 7 天每日时长柱状 -->
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+                    IsVisible="{Binding WeeklyReport.HasData}">
                 <StackPanel Spacing="12">
                     <TextBlock Text="{loc:Localize Key=PT.Last7Days}" FontSize="15" FontWeight="Bold" />
                     <ItemsControl ItemsSource="{Binding Last7Days}">
@@ -106,7 +113,8 @@
             </Border>
 
             <!-- 最近 7 天游玩分析报告(关键指标 + 行为洞察 + 自动总结) -->
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+                    IsVisible="{Binding WeeklyReport.HasData}">
                 <StackPanel Spacing="14">
                     <Grid ColumnDefinitions="*,Auto">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -213,7 +221,8 @@
             </Border>
 
             <!-- 最近 7 天时段热力图(7 行 × 24 小时,放页面最底部) -->
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+                    IsVisible="{Binding WeeklyReport.HasData}">
                 <StackPanel Spacing="8">
                     <TextBlock Text="{loc:Localize Key=PT.Heatmap}" FontSize="15" FontWeight="Bold" />
                     <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*">

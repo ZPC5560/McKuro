@@ -23,6 +23,8 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="McKuroAccent" Color="#5A8DEE" />
+                    <SolidColorBrush x:Key="McKuroBadgeFill" Color="#315DB3" />
+                    <SolidColorBrush x:Key="McKuroMetricText" Color="#8AB2FF" />
                     <SolidColorBrush x:Key="McKuroAccentHover" Color="#78A2F1" />
                     <SolidColorBrush x:Key="McKuroBackdropBase" Color="#070C18" />
                     <SolidColorBrush x:Key="McKuroBackdropTint" Color="#9E050A18" />
@@ -128,6 +130,8 @@
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="McKuroAccent" Color="#5A8DEE" />
+                    <SolidColorBrush x:Key="McKuroBadgeFill" Color="#305BB0" />
+                    <SolidColorBrush x:Key="McKuroMetricText" Color="#2453AA" />
                     <SolidColorBrush x:Key="McKuroAccentHover" Color="#4F7CD1" />
                     <SolidColorBrush x:Key="McKuroBackdropBase" Color="#EEF3FA" />
                     <SolidColorBrush x:Key="McKuroBackdropTint" Color="#94F6F9FD" />

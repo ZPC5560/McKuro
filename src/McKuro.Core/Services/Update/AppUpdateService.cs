@@ -32,6 +32,16 @@ public sealed class AppUpdateInfo
 
     /// <summary>Release 页面地址(供 UI「查看发布说明」跳转);可能为 null。</summary>
     public string? ReleaseUrl { get; init; }
+
+    /// <summary>
+    /// 该版本的发布说明(已按当前界面语言拆好中英文并结构化);发布方没写正文时为
+    /// <see cref="ReleaseNotes.Empty"/>。
+    /// <para>
+    /// 在服务层解析而不是界面层:检查更新的两个通道(API / HTML 回退)拿到的正文形态不同,
+    /// 结构化解析放在一处才能保证「换通道不换渲染结果」,也让界面只负责摆片段。
+    /// </para>
+    /// </summary>
+    public ReleaseNotes Notes { get; init; } = ReleaseNotes.Empty;
 }
 
 /// <summary>
@@ -183,6 +193,7 @@ public sealed class AppUpdateService
                 DownloadUrl = accelerated,
                 Sha256 = info.Sha256,
                 ReleaseUrl = info.ReleaseUrl,
+                Notes = info.Notes,
             };
     }
 
@@ -306,6 +317,9 @@ public sealed class AppUpdateService
                          ?? await FetchAssetSha256Async(release, asset.Name!, http, ct).ConfigureAwait(false),
                 IsSignatureVerified = verifiedEntry is not null,
                 ReleaseUrl = string.IsNullOrWhiteSpace(release.HtmlUrl) ? null : release.HtmlUrl,
+                // Release 正文就是本版更新日志(见 .github/actions/sync-release-notes):
+                // 按当前界面语言拆成中英文并结构化,界面直接渲染,不再把 Markdown 原文丢给用户。
+                Notes = ReleaseNotesParser.Parse(release.Body, CoreStrings.CurrentLanguage),
             };
         }
         catch (UpdateSignatureVerificationException)
@@ -422,11 +436,47 @@ public sealed class AppUpdateService
                 // ("sha256:<hex>",与 Release 页上可复制的值同源),据此校验下载包。
                 Sha256 = ParseHtmlAssetDigest(fragment, trimmed, asset),
                 ReleaseUrl = $"https://github.com/{trimmed}/releases/tag/{tag}",
+                // 本通道的响应里没有 Release 正文 —— 更新日志另走不计配额的 releases.atom
+                // (取不到时返回空发布说明,更新本身照常可用)。
+                Notes = await FetchNotesViaAtomAsync(trimmed, tag, http, ct).ConfigureAwait(false),
             };
         }
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// HTML 回退通道的更新日志来源:请求 <c>/releases.atom</c>(公开摘要,不计 API 配额),
+    /// 取出该版本的正文 HTML,反转成 Markdown 子集后交给统一解析器。
+    /// <para>任何一步失败都返回 <see cref="ReleaseNotes.Empty"/> —— 更新日志拿不到不该让「检查更新」失败。</para>
+    /// </summary>
+    private static async Task<ReleaseNotes> FetchNotesViaAtomAsync(
+        string repo, string tag, HttpClient http, CancellationToken ct)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{repo}/releases.atom");
+            request.Headers.TryAddWithoutValidation("User-Agent", "McKuro");
+            using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ReleaseNotes.Empty;
+            }
+            var atom = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var html = ReleaseNotesFeed.ExtractEntryHtml(atom, tag);
+            if (html is null)
+            {
+                return ReleaseNotes.Empty;
+            }
+            return ReleaseNotesParser.Parse(
+                ReleaseNotesFeed.ToMarkdown(html),
+                McKuro.Core.Services.CoreStrings.CurrentLanguage);
+        }
+        catch (Exception)
+        {
+            return ReleaseNotes.Empty;
         }
     }
 

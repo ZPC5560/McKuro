@@ -354,7 +354,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 不要给一个点了可能什么都不做的按钮。
     /// </para>
     /// </summary>
-    public async Task RefreshTopUpStateAsync()
+    public Task RefreshTopUpStateAsync() => RefreshTopUpStateCoreAsync(new LauncherRefresh(ServerType));
+
+    private async Task RefreshTopUpStateCoreAsync(LauncherRefresh refresh)
     {
         if (!NativeGameManagementSupported || !IsInstalled)
         {
@@ -365,7 +367,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
         try
         {
-            var plan = await AppServices.GameUpdater.DetectOptionalResourcesMissingAsync(ServerType);
+            var plan = await AppServices.GameUpdater.DetectOptionalResourcesMissingAsync(refresh);
+            if (refresh.ServerType != ServerType) return;
             CanTopUpResources = plan is not null;
             TopUpSizeText = plan is not null && plan.DownloadBytes > 0
                 ? FormatSize(plan.DownloadBytes)
@@ -373,6 +376,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         catch (Exception)
         {
+            if (refresh.ServerType != ServerType) return;
             CanTopUpResources = false;
             TopUpSizeText = "";
         }
@@ -792,17 +796,19 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
         // 下载/修复/画质切换期间不做自动检查:检查结果会改写 HasUpdate/PredownloadCompleted,
         // 可能让预下载按钮在下载途中重新出现(M36)。
+        // 三条异步分支只共用本次导航的数据。每次返回启动页都创建新作用域。
+        var refresh = new LauncherRefresh(resolved);
         if (IsInstalled && !IsOperationRunning)
         {
-            _ = CheckUpdateSilentlyAsync();
+            _ = CheckUpdateSilentlyAsync(refresh);
         }
 
         // 资源等级面板随渠道/安装状态刷新(渠道决定端点是否可用)
-        _ = RefreshResourceLevelsAsync();
+        _ = RefreshResourceLevelsCoreAsync(refresh);
 
         // 「补全资源」入口:若当前是精简安装(可选分组缺失),进页就把入口点亮。
         // 与检查更新并行发起,不阻塞进页。
-        _ = RefreshTopUpStateAsync();
+        _ = RefreshTopUpStateCoreAsync(refresh);
     }
 
     /// <summary>
@@ -1180,11 +1186,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 「检查更新失败」吓人 —— 用户想看结果可以点菜单里的「检查更新」。
     /// </para>
     /// </summary>
-    private Task CheckUpdateSilentlyAsync() => CheckUpdateCoreAsync(interactive: false);
+    private Task CheckUpdateSilentlyAsync(LauncherRefresh? refresh = null) => CheckUpdateCoreAsync(interactive: false, refresh: refresh);
 
     /// <param name="interactive">是否写状态栏(用户主动检查)。</param>
     /// <param name="insideOperation">由正在进行的长操作在收尾时调用(只防重入 IsBusy,不判下载门)。</param>
-    private async Task CheckUpdateCoreAsync(bool interactive, bool insideOperation = false)
+    private async Task CheckUpdateCoreAsync(bool interactive, bool insideOperation = false, LauncherRefresh? refresh = null)
     {
         if (!NativeGameManagementSupported)
         {
@@ -1207,7 +1213,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         try
         {
-            var result = await AppServices.GameUpdater.CheckUpdateAsync(ServerType);
+            refresh ??= new LauncherRefresh(ServerType);
+            var result = await AppServices.GameUpdater.CheckUpdateAsync(refresh);
+            if (refresh.ServerType != ServerType) return;
             _lastCheck = result;
             if (!result.Success)
             {
@@ -1707,7 +1715,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                     ? LanguageService.Format("Launcher.Residue.ScanningCount", p.ScannedFiles)
                     : LanguageService.Format("Launcher.Residue.Scanning");
             });
-            var result = await AppServices.GameUpdater.ScanResidueAsync(progress: scanProgress);
+            var result = await AppServices.GameUpdater.ScanResidueForCleanupAsync(progress: scanProgress);
             if (!result.Report.HasResidue)
             {
                 // 「未发现可清理的重复文件」和「游戏已是最新」同类:一次性结论、没有后续动作。

@@ -180,8 +180,11 @@ public sealed class VideoBackgroundControl : Grid
     /// <summary>挂起释放计时器(仅 UI 线程读写)。</summary>
     private IDisposable? _suspendReleaseTimer;
 
-    /// <summary>当前会话是否因长时间挂起被释放(恢复时据此重建;仅 UI 线程读写)。</summary>
+    /// <summary>会话因挂起而已释放或推迟创建，解除挂起后按需重建。仅 UI 线程读写。</summary>
     private bool _releasedForSuspend;
+
+    private bool CanResumeAfterSuspend => _attached && IsVideoEnabled && !string.IsNullOrWhiteSpace(VideoUrl)
+                                          && !_userPaused && !_reachedEnd;
 
     /// <summary>当前计时器是否已经是游戏会话的立即释放档。最小化的 10 秒档须能被游戏启动缩短。</summary>
     private bool _suspendReleaseForGame;
@@ -310,6 +313,7 @@ public sealed class VideoBackgroundControl : Grid
                         // 挂起态下只复位暂停/结束标志,不新建会话(交由解除挂起后按正常流程恢复)
                         _reachedEnd = false;
                         _userPaused = false;
+                        _releasedForSuspend = CanResumeAfterSuspend;
                         return;
                     }
                     shouldRebuild = _attached
@@ -397,6 +401,7 @@ public sealed class VideoBackgroundControl : Grid
                     {
                         _reachedEnd = false;
                         _userPaused = false;
+                        _releasedForSuspend = CanResumeAfterSuspend;
                         return;
                     }
                     shouldRebuild = _attached
@@ -446,6 +451,7 @@ public sealed class VideoBackgroundControl : Grid
                 {
                     _reachedEnd = false;
                     _userPaused = false;
+                    _releasedForSuspend = CanResumeAfterSuspend;
                     return;
                 }
                 shouldRebuild = _attached
@@ -643,7 +649,13 @@ public sealed class VideoBackgroundControl : Grid
     /// </summary>
     static VideoBackgroundControl()
     {
-        VideoUrlProperty.Changed.AddClassHandler<VideoBackgroundControl>((o, e) => o.OnUrlChanged());
+        VideoUrlProperty.Changed.AddClassHandler<VideoBackgroundControl>((o, e) =>
+        {
+            // 切到另一条视频不继承上一条的暂停/播完状态，包括游戏中切换来源。
+            o._userPaused = false;
+            o._reachedEnd = false;
+            o.OnUrlChanged();
+        });
         FallbackImageUrlProperty.Changed.AddClassHandler<VideoBackgroundControl>((o, e) => o.OnUrlChanged());
         IsVideoEnabledProperty.Changed.AddClassHandler<VideoBackgroundControl>((o, e) => o.OnUrlChanged());
         // 清晰度档位变化 = 重建播放会话(vf/缓冲尺寸都要重来),与换 URL 同一条路径。
@@ -717,7 +729,7 @@ public sealed class VideoBackgroundControl : Grid
             // "会话已建起(_mpv 非空)但首帧未到"多半是网络视频还在整段下载(首帧前需先完成下载):
             // 此时重试会 Dispose 掉健康的下载会话重头再来(双倍带宽、首帧更晚 —— 评审反馈),必须跳过;
             // 真正需要重试的是"刚挂载 GL 未就绪、TryStartVideo 静默失败(_mpv 为 null)"的场景。
-            if (Stale(gen) || _firstFrameShown || _mpv is not null || !_attached || !IsVideoEnabled || string.IsNullOrWhiteSpace(VideoUrl))
+            if (Stale(gen) || _firstFrameShown || _mpv is not null || _suspended || !CanResumeAfterSuspend)
             {
                 return;
             }
@@ -808,7 +820,7 @@ public sealed class VideoBackgroundControl : Grid
             return;
         }
         CancelSuspendRelease();
-        if (_releasedForSuspend && _attached)
+        if (_releasedForSuspend && CanResumeAfterSuspend)
         {
             // 游戏会话期间不恢复:即使用户把窗口还原到前台,也只显示静态封面。
             // 16 GB 机器上「游戏本体 + 启动器视频会话」同时常驻会撞内存上限,
@@ -862,11 +874,9 @@ public sealed class VideoBackgroundControl : Grid
                 : "MCKURO-VIDEO 挂起超时,释放播放会话");
             DisposePlayer();
             IsPlaying = false;
-            _releasedForSuspend = true;
-            // 让位给游戏本体:解码器已拆,再把已空闲的原生页交还系统。
-            // 不调这一下,mpv/ANGLE 释放掉的页仍以「工作集」形式占着 —— 实测最小化后
-            // 视频配置比无视频配置仍多约 170 MB,正是这部分。
-            WorkingSetTrimmer.Trim();
+            _releasedForSuspend = CanResumeAfterSuspend;
+            // 解码器和纹理均已拆除；同一窗口内各个播放器共用一次工作集回收。
+            (_watchedWindow as MainWindow)?.OnVideoSessionReleased();
         }, delay);
     }
 
@@ -893,6 +903,7 @@ public sealed class VideoBackgroundControl : Grid
             Interlocked.Increment(ref _imageGeneration);
             DisposePlayer();
             _disposed = false;
+            _releasedForSuspend = CanResumeAfterSuspend;
             RefreshRenderWidthCap();
             System.Console.Error.WriteLine("MCKURO-VIDEO 游戏会话进行中,跳过新建播放会话");
             _fallback!.ImageUrl = FallbackImageUrl;

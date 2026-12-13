@@ -165,8 +165,16 @@ public sealed partial class Live2DSurface : OpenGlControlBase
 
     public void SetOpacity(float opacity)
     {
+        bool wasTransparent = _modelOpacity == 0;
         _modelOpacity = Math.Clamp(opacity, 0, 1);
         _model?.Renderer?.SetModelColor(1, 1, 1, _modelOpacity);
+        if (wasTransparent != (_modelOpacity == 0))
+        {
+            UpdateRenderLoopState();
+            // 停止连续绘制后仍要提交一帧透明画面，不能把上次的模型留在画布上。
+            if (_hostVisible && _gl is not null && _modelOpacity == 0)
+                RequestNextFrameRendering();
+        }
     }
 
     internal void SetHostState(
@@ -194,7 +202,7 @@ public sealed partial class Live2DSurface : OpenGlControlBase
 
     private void UpdateRenderLoopState()
     {
-        bool shouldPause = _manuallyPaused || (_autoPauseWhenHidden && !_hostVisible);
+        bool shouldPause = _manuallyPaused || _modelOpacity == 0 || (_autoPauseWhenHidden && !_hostVisible);
         _renderLoop?.SetPaused(shouldPause);
     }
 }

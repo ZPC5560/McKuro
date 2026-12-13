@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Security.Cryptography;
 using McKuro.Core.Models.Game;
@@ -377,7 +378,9 @@ public sealed class FileDownloader
         long written = 0;
         long writeBase = start;
         int retry = 0;
-        var buffer = new byte[BufferSize];
+        // 同一范围的重试共用缓冲,退出时归还。池可能给出更长的内存,仍按原来的上限读。
+        using var owner = MemoryPool<byte>.Shared.Rent(BufferSize);
+        var buffer = owner.Memory[..BufferSize];
 
         while (true)
         {
@@ -485,13 +488,13 @@ public sealed class FileDownloader
                     // 之后同一请求的每次读取都立刻抛取消(连接其实是好的),下载被误判失败。
                     using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     idleCts.CancelAfter(_idleReadTimeout);
-                    var read = await source.ReadAsync(buffer.AsMemory(0, want), idleCts.Token).ConfigureAwait(false);
+                    var read = await source.ReadAsync(buffer[..want], idleCts.Token).ConfigureAwait(false);
                     if (read == 0)
                     {
                         break; // 流提前结束:按长度判定是否已读满
                     }
 
-                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    await target.WriteAsync(buffer[..read], ct).ConfigureAwait(false);
                     if (rateLimiter is not null)
                     {
                         await rateLimiter.ConsumeAsync(read, ct).ConfigureAwait(false);

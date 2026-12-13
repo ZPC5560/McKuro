@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using McKuro.Services;
 using McKuro.ViewModels;
@@ -114,6 +115,233 @@ public sealed class HeadlessAppSmokeTests
             window.Close();
             Dispatcher.UIThread.RunJobs();
         }
+    }
+
+    /// <summary>
+    /// 更新说明渲染控件:条目必须真的变成 TextBlock 的行内文本(而不是 Markdown 原文)。
+    /// <para>
+    /// 纯逻辑单测只能验证 Core 解析结果,拦不住「控件没把片段摆进 Inlines」这类问题 ——
+    /// 那会表现为界面上只剩分组标题、条目一个字都看不到。这里在真实的 Avalonia 可视树里
+    /// 布局一次,读出所有 TextBlock 的拼接文本做断言。
+    /// </para>
+    /// </summary>
+    [AvaloniaFact]
+    public void 更新说明控件_把条目渲染成可读文本并支持语言切换()
+    {
+        EnsureServicesInitialized();
+
+        const string body = """
+            ### Added
+
+            - **中文条目**：含 `AtomicFile` 说明
+
+            ---
+
+            ## English
+
+            ### Added
+
+            - **English item**: with `AtomicFile` detail
+            """;
+
+        var notes = McKuro.Core.Services.Update.ReleaseNotesParser.Parse(body, "zh-Hans");
+        var view = new Controls.ReleaseNotesView { Notes = notes };
+
+        var host = new Window { Width = 460, Height = 420, Content = view };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(view.IsVisible);
+            Assert.True(view.Bounds.Height > 0, "更新说明控件应占据实际高度");
+
+            var text = CollectText(view);
+            Assert.Contains("新增", text, StringComparison.Ordinal);
+            Assert.Contains("中文条目", text, StringComparison.Ordinal);
+            Assert.Contains("AtomicFile", text, StringComparison.Ordinal);
+            // Markdown 标记与另一种语言都不得漏到界面上
+            Assert.DoesNotContain("**", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("`", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("###", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("English item", text, StringComparison.Ordinal);
+
+            // 切到另一份正文后重新布局:英文条目出现,中文条目消失
+            view.Notes = notes.WithPrimaryLanguage(McKuro.Core.Services.Update.ReleaseNotesLanguage.Secondary);
+            Dispatcher.UIThread.RunJobs();
+
+            var switched = CollectText(view);
+            Assert.Contains("English item", switched, StringComparison.Ordinal);
+            Assert.DoesNotContain("中文条目", switched, StringComparison.Ordinal);
+
+            // 空发布说明:整块隐藏,不留空白占位
+            view.Notes = McKuro.Core.Services.Update.ReleaseNotes.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(view.IsVisible);
+            Assert.Null(view.Content);
+        }
+        finally
+        {
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Home_DisabledLive2DSkipsNestedModelUntilEnabled()
+    {
+        EnsureServicesInitialized();
+        var s = AppServices.Settings.Current;
+        var original = (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName);
+        var root = Path.Combine(Path.GetTempPath(), "McKuro-Model-" + Guid.NewGuid().ToString("N"));
+        var nested = Directory.CreateDirectory(Path.Combine(root, "nested")).FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(nested, "OnlyProbe.model3.json"), "{}");
+            (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName) = (false, root, "");
+            var home = new HomeViewModel();
+            Assert.False(home.Live2DShow);
+            Assert.Empty(home.Live2DModelName);
+            Assert.Empty(home.Live2DModelDir);
+            if (home.IsLive2DSupported)
+            {
+                s.Live2DEnabled = true;
+                home.RefreshLive2D();
+                Assert.Equal("OnlyProbe", home.Live2DModelName);
+                Assert.Equal(nested, home.Live2DModelDir);
+                s.Live2DModelName = "OnlyProbe";
+                s.Live2DEnabled = false;
+                home.RefreshLive2D();
+                Assert.False(home.Live2DShow);
+                Assert.Empty(home.Live2DModelName);
+                Assert.Equal("OnlyProbe", s.Live2DModelName);
+            }
+        }
+        finally
+        {
+            (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName) = original;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Settings_RestoresScrollPerTabAcrossNavigationAndRemount()
+    {
+        EnsureServicesInitialized();
+        var vm = new SettingsViewModel();
+        var window = new Window { Width = 824, Height = 509, Content = new SettingsView { DataContext = vm } };
+        ScrollViewer Panel()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            return window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Content is ContentControl c && c.Content == vm);
+        }
+        void Select(string category) => vm.SelectCategoryCommand.Execute(vm.Categories.Single(c => c.Key == category));
+        try
+        {
+            window.Show();
+            Select("notifications");
+            Panel().Offset = new Vector(0, 130);
+            Assert.Equal(130, Panel().Offset.Y);
+            Select("download");
+            Assert.Equal(0, Panel().Offset.Y);
+            Select("notifications");
+            Assert.Equal(130, Panel().Offset.Y);
+            Select("download");
+            Select("notifications");
+            Assert.Equal(130, Panel().Offset.Y);
+            window.Content = new SettingsView { DataContext = vm };
+            Assert.Equal(130, Panel().Offset.Y);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Settings_LoadsOnlyTheSelectedPanelAcrossAllTabs()
+    {
+        EnsureServicesInitialized();
+        var vm = new SettingsViewModel();
+        var view = new SettingsView { DataContext = vm };
+        var window = new Window { Width = 824, Height = 509, Content = view };
+        var headings = new Dictionary<(string, string), string>
+        {
+            [("appearance", "interface")] = "Settings.Theme",
+            [("appearance", "video")] = "Settings.BackgroundVideo",
+            [("live2d", "main")] = "Live2D.CoreRowTitle",
+            [("game", "dir")] = "Settings.GameDir",
+            [("game", "launch")] = "Settings.LaunchArgs",
+            [("game", "repair")] = "Repair.Title",
+            [("notifications", "main")] = "Notif.Enable",
+            [("download", "main")] = "Settings.Concurrency",
+            [("about", "platform")] = "Settings.CurrentPlatform",
+            [("about", "update")] = "Settings.SelfUpdate",
+        };
+        var labels = headings.Values.Select(LanguageService.Get).ToHashSet(StringComparer.Ordinal);
+        try
+        {
+            window.Show();
+            var visited = 0;
+            foreach (var category in vm.Categories)
+            {
+                vm.SelectCategoryCommand.Execute(category);
+                foreach (var tab in category.SubTabs)
+                {
+                    vm.SelectSubTabCommand.Execute(tab.Key);
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    var actual = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(),
+                        text => text.Classes.Contains("rowTitle") && labels.Contains(text.Text ?? ""));
+                    Assert.Equal(LanguageService.Get(headings[(category.Key, tab.Key)]), actual.Text);
+                    Assert.True(actual.IsEffectivelyVisible && actual.Bounds.Width > 0);
+                    visited++;
+                }
+            }
+            Assert.Equal(headings.Count, visited);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    /// <summary>递归收集可视树里所有 TextBlock 的文本(含 Inlines 拼接后的结果)。</summary>
+    private static string CollectText(Visual root)
+    {
+        var builder = new System.Text.StringBuilder();
+        // 控件树只有几层:直接遍历全部可视后代,不自己写递归(Visual.VisualChildren 是 internal)
+        foreach (var visual in root.GetVisualDescendants())
+        {
+            if (visual is not TextBlock block)
+            {
+                continue;
+            }
+            builder.Append(block.Text ?? "");
+            foreach (var inline in block.Inlines ?? [])
+            {
+                if (inline is Avalonia.Controls.Documents.Run run)
+                {
+                    builder.Append(run.Text);
+                }
+                else if (inline is Avalonia.Controls.Documents.Span span)
+                {
+                    foreach (var child in span.Inlines ?? [])
+                    {
+                        if (child is Avalonia.Controls.Documents.Run inner)
+                        {
+                            builder.Append(inner.Text);
+                        }
+                    }
+                }
+            }
+            builder.Append('\n');
+        }
+        return builder.ToString();
     }
 
     [AvaloniaFact]

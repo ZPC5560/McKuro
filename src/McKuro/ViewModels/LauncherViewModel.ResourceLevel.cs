@@ -141,7 +141,9 @@ public sealed partial class LauncherViewModel
     /// <summary>
     /// 刷新资源等级列表(进入启动页/切换渠道/安装完成后调用)。
     /// </summary>
-    public async Task RefreshResourceLevelsAsync()
+    public Task RefreshResourceLevelsAsync() => RefreshResourceLevelsCoreAsync(new LauncherRefresh(ServerType));
+
+    private async Task RefreshResourceLevelsCoreAsync(LauncherRefresh refresh)
     {
         if (!NativeGameManagementSupported || !IsInstalled || !ResourceLevelSupported)
         {
@@ -152,7 +154,8 @@ public sealed partial class LauncherViewModel
         IsLoadingResourceLevels = true;
         try
         {
-            var result = await AppServices.ResourceLevels.GetLevelOptionsAsync(ServerType);
+            var result = await AppServices.ResourceLevels.GetLevelOptionsAsync(refresh);
+            if (refresh.ServerType != ServerType) return;
             ResourceLevelItems.Clear();
             foreach (var o in result.Items)
             {
@@ -191,12 +194,12 @@ public sealed partial class LauncherViewModel
             // 顺带刷新已安装画质包列表:入口按钮的可见性取决于 HasDeletablePacks,
             // 而该值只能由这次刷新填充 —— 若只在「点开面板时」才刷,按钮就永远不会出现
             // (入口的可见性依赖只有点它才会产生的数据 = 死锁)。
-            await RefreshResourcePacksAsync();
+            await RefreshResourcePacksCoreAsync(refresh);
         }
         catch (Exception)
         {
             // 等级列表属增强信息,失败不影响启动/更新主流程
-            SetResourceLevelPanelReady(false);
+            if (refresh.ServerType == ServerType) SetResourceLevelPanelReady(false);
         }
         finally
         {
@@ -398,7 +401,9 @@ public sealed partial class LauncherViewModel
     }
 
     /// <summary>刷新已安装画质包列表(含可删性与体积)。</summary>
-    public async Task RefreshResourcePacksAsync()
+    public Task RefreshResourcePacksAsync() => RefreshResourcePacksCoreAsync(new LauncherRefresh(ServerType));
+
+    private async Task RefreshResourcePacksCoreAsync(LauncherRefresh refresh)
     {
         if (!NativeGameManagementSupported || !IsInstalled || !ResourceLevelSupported)
         {
@@ -410,7 +415,8 @@ public sealed partial class LauncherViewModel
         IsLoadingResourcePacks = true;
         try
         {
-            var packs = await AppServices.ResourceLevels.GetInstalledPacksAsync(ServerType);
+            var packs = await AppServices.ResourceLevels.GetInstalledPacksAsync(refresh);
+            if (refresh.ServerType != ServerType) return;
             ResourcePackItems.Clear();
             foreach (var p in packs)
             {
@@ -433,7 +439,7 @@ public sealed partial class LauncherViewModel
         catch (Exception)
         {
             // 画质包管理属增强信息,失败不影响主流程
-            ResourcePackItems.Clear();
+            if (refresh.ServerType == ServerType) ResourcePackItems.Clear();
         }
         finally
         {

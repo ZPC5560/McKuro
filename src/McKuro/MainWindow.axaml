@@ -148,6 +148,23 @@
         <Style Selector="Button.winBtn.winClose:pointerover Path.winGlyph">
             <Setter Property="Stroke" Value="White" />
         </Style>
+        <!-- 更新弹窗语言切换按钮:显式区分选中态,避免 Semi 默认 primary 按钮无实底填充 -->
+        <Style Selector="Button.updateLangTab">
+            <Setter Property="Background" Value="{DynamicResource SemiColorBg2}" />
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Button.updateLangTab:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
+        </Style>
+        <Style Selector="Button.updateLangTab.selected">
+            <Setter Property="Background" Value="{DynamicResource McKuroBadgeFill}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.updateLangTab.selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource McKuroAccentHover}" />
+        </Style>
     </Window.Styles>
 
     <Grid x:Name="RootShell" ClipToBounds="True">
@@ -278,7 +295,7 @@
                                 <!-- 外层 Viewbox:窗口高度不足时单项内容等比缩小(不裁切) -->
                                 <Viewbox Stretch="Uniform" StretchDirection="DownOnly"
                                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                                    <StackPanel Width="56" Spacing="3">
+                                    <StackPanel Width="56" Spacing="3" ToolTip.Tip="{Binding Title}">
                                         <Viewbox Width="24" Height="24" Stretch="Uniform"
                                                  HorizontalAlignment="Center">
                                             <ic:FluentIcon Icon="{Binding Icon}"
@@ -286,7 +303,7 @@
                                                            IconSize="Size24"
                                                            HorizontalAlignment="Center" />
                                         </Viewbox>
-                                        <TextBlock Text="{Binding Title}"
+                                         <TextBlock Text="{Binding ShortTitle}"
                                                    FontSize="11"
                                                    HorizontalAlignment="Center"
                                                    Foreground="{DynamicResource SemiColorText2}" />
@@ -296,11 +313,18 @@
                         </ListBox.ItemTemplate>
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem">
-                                <!-- 选中高亮由 NavPill 滑动胶囊承担:项背景保持透明,胶囊在项下层滑动 -->
+                                <!-- 选中高亮由 NavPill 滑动胶囊承担:项背景保持透明,胶囊在项下层滑动;
+                                     常态即固定 CornerRadius=12,避免仅在 :pointerover 改圆角导致指针停在四角时
+                                     命中区域随圆角收缩/还原反复进出 :pointerover 而闪烁 -->
                                 <Setter Property="Padding" Value="0,2" />
                                 <Setter Property="Margin" Value="4,2" />
+                                <Setter Property="CornerRadius" Value="12" />
                                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                                 <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="AutomationProperties.Name" Value="{Binding ((vm:NavigationItem)DataContext).Title, RelativeSource={RelativeSource Self}}" />
+                            </Style>
+                            <Style Selector="ListBoxItem /template/ ContentPresenter">
+                                <Setter Property="CornerRadius" Value="12" />
                             </Style>
                             <!-- 图标统一着色:常态灰 / 选中主题蓝 -->
                             <Style Selector="ListBoxItem Viewbox ic|FluentIcon">
@@ -391,7 +415,7 @@
 
         <!-- 应用更新询问弹窗(启动自动检查触发;「自动下载安装」开启时不弹,直接静默升级) -->
         <Panel Background="#66000000" IsVisible="{Binding AppUpdatePromptVisible}" ZIndex="200">
-            <Border MaxWidth="420" Padding="28,24" CornerRadius="14" VerticalAlignment="Center" HorizontalAlignment="Center"
+            <Border MaxWidth="520" Padding="28,24" CornerRadius="14" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Background="{DynamicResource McKuroDialogFill}" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="1"
                     BoxShadow="0 16 64 0 #40000000">
                 <StackPanel Spacing="10">
@@ -400,6 +424,47 @@
                                Foreground="{DynamicResource SemiColorPrimary}" />
                     <TextBlock Text="{Binding SettingsPage.AppUpdateStatusText}" FontSize="12"
                                Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
+                    <!-- 新版本自带的更新说明:决定「现在装 / 先等等」的关键信息,
+                         不放这里用户就得先装完才发现改了什么。正文按界面语言自动切换,
+                         有中英两份时右上角可互切(见 ReleaseNotesParser)。 -->
+                    <StackPanel Spacing="6" IsVisible="{Binding SettingsPage.AppUpdateNotesVisible}">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                            <TextBlock Text="{Binding SettingsPage.AppUpdateNotesTitle}" FontSize="12"
+                                       FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SemiColorText1}"
+                                       TextTrimming="CharacterEllipsis" />
+                             <Button Grid.Column="1" Content="{Binding SettingsPage.UpdateNotesPrimaryLabel}"
+                                     Classes="updateLangTab" FontSize="11" Padding="8,2"
+                                     Classes.selected="{Binding SettingsPage.AppUpdateNotesChineseSelected}"
+                                     IsVisible="{Binding SettingsPage.AppUpdateNotesCanSwitchLanguage}"
+                                     Command="{Binding SettingsPage.ShowUpdateNotesInFirstLanguageCommand}" />
+                             <Button Grid.Column="2" Content="{Binding SettingsPage.UpdateNotesSecondaryLabel}"
+                                     Classes="updateLangTab" FontSize="11" Padding="8,2"
+                                     Classes.selected="{Binding SettingsPage.AppUpdateNotesEnglishSelected}"
+                                     IsVisible="{Binding SettingsPage.AppUpdateNotesCanSwitchLanguage}"
+                                     Command="{Binding SettingsPage.ShowUpdateNotesInSecondLanguageCommand}" />
+                            <Button Grid.Column="3" FontSize="11" Padding="8,2"
+                                    Content="{Binding SettingsPage.UpdateNotesOpenPageText}"
+                                    IsVisible="{Binding SettingsPage.AppUpdateNotesHasReleaseUrl}"
+                                    Command="{Binding SettingsPage.OpenUpdateReleasePageCommand}" />
+                        </Grid>
+                        <TextBlock Text="{Binding SettingsPage.AppUpdateNotesFallbackText}" FontSize="11"
+                                   Foreground="{DynamicResource SemiColorText3}" TextWrapping="Wrap"
+                                   IsVisible="{Binding SettingsPage.AppUpdateNotesFallbackVisible}" />
+                        <Border CornerRadius="10" Padding="14,10"
+                                Background="{DynamicResource SemiColorBg2}"
+                                BorderBrush="{DynamicResource McKuroSwitchChipStroke}"
+                                BorderThickness="1">
+                            <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <controls:ReleaseNotesView Notes="{Binding SettingsPage.AppUpdateNotes}"
+                                                           GroupForeground="{DynamicResource SemiColorText2}"
+                                                           ItemForeground="{DynamicResource SemiColorText1}"
+                                                           LinkForeground="{DynamicResource SemiColorPrimary}"
+                                                           CodeBackground="{DynamicResource SemiColorBg3}" />
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,10,0,0">
                         <Button Content="{loc:Localize Key=Update.SkipVersion}" Command="{Binding UpdateSkipCommand}" />
                         <Button Content="{loc:Localize Key=Update.Later}" Command="{Binding UpdateLaterCommand}" />

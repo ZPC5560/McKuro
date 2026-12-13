@@ -7,6 +7,9 @@ public interface IGameUpdater
 {
     Task<UpdateCheckResult> CheckUpdateAsync(GameServerType serverType, CancellationToken ct = default);
 
+    Task<UpdateCheckResult> CheckUpdateAsync(LauncherRefresh refresh, CancellationToken ct = default)
+        => CheckUpdateAsync(refresh.ServerType, ct);
+
     /// <summary>
     /// 预下载新版本到暂存目录(不触碰游戏文件,可暂停/续传)。
     /// </summary>
@@ -60,6 +63,9 @@ public interface IGameUpdater
     Task<ResourceTopUpPlan?> DetectOptionalResourcesMissingAsync(
         GameServerType serverType,
         CancellationToken ct = default);
+
+    Task<ResourceTopUpPlan?> DetectOptionalResourcesMissingAsync(LauncherRefresh refresh, CancellationToken ct = default)
+        => DetectOptionalResourcesMissingAsync(refresh.ServerType, ct);
 
     /// <summary>补齐精简版缺失的可选资源(不改变已装版本号)。</summary>
     Task<(bool Success, string? Message)> TopUpOptionalResourcesAsync(
@@ -150,6 +156,11 @@ public interface IGameUpdater
     Task<ResidueScanResult> ScanResidueAsync(
         CancellationToken ct = default,
         IProgress<ResidueScanProgress>? progress = null);
+
+    /// <summary>仅用于清理提示:无残留时不需要展示实际占用,跳过整目录体积统计。</summary>
+    Task<ResidueScanResult> ScanResidueForCleanupAsync(
+        CancellationToken ct = default,
+        IProgress<ResidueScanProgress>? progress = null) => ScanResidueAsync(ct, progress);
 
     /// <summary>删除 <see cref="ScanResidueAsync"/> 报告的残留,返回 (回收字节, 失败条数)。</summary>
     (long FreedBytes, int Failures) DeleteResidue(ResidueScanResult result);

@@ -73,8 +73,8 @@
                     <!-- ─── 左:欢迎标题区(splash-left) ─── -->
                     <StackPanel Grid.Column="0" MaxWidth="420" VerticalAlignment="Center" Spacing="0">
                         <!-- 签名行 -->
-                        <TextBlock Text="{loc:Localize Key=Home.Brand}" FontSize="12" FontWeight="Light"
-                                   LetterSpacing="3" Foreground="{DynamicResource McKuroTextMuted}" />
+                         <TextBlock Text="{loc:Localize Key=Home.Brand}" FontSize="12" FontWeight="Light"
+                                    LetterSpacing="2" TextWrapping="Wrap" Foreground="{DynamicResource McKuroTextMuted}" />
                         <!-- 发光发丝分隔线 -->
                         <Border Width="36" Height="1" Margin="0,22,0,26" HorizontalAlignment="Left"
                                 Background="{DynamicResource McKuroAccent}">
@@ -122,7 +122,7 @@
                                     </Grid>
                                     <!-- 昵称 + 账号切换按键(对齐官方启动器:昵称旁小切换钮)+ 等级/开服玩家徽章 -->
                                     <StackPanel Grid.Column="1" Spacing="7" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                             <TextBlock Text="{Binding RoleNameText}" FontSize="16" FontWeight="Bold"
                                                        Foreground="{DynamicResource McKuroTextOnWallpaper}"
                                                        TextTrimming="CharacterEllipsis" MaxWidth="200"
@@ -131,7 +131,7 @@
                                                  外观用全站共享的 Button.mcChrome(透明底 + 半透明图标),
                                                  与启动页的资源分级切换、游戏功能菜单按键完全一致。
                                                  本处压在资料卡的玻璃底上,故前景仍随主题取色 -->
-                                            <Button x:Name="SwitchAccountButton"
+                                             <Button x:Name="SwitchAccountButton" Grid.Column="1"
                                                     Classes="mcChrome"
                                                     IsVisible="{Binding HasHomeAccountChoice}"
                                                     Width="22" Height="22" Padding="0"
@@ -143,14 +143,14 @@
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                Foreground="{DynamicResource McKuroTextOnWallpaper}" />
                                             </Button>
-                                        </StackPanel>
+                                         </Grid>
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <Border CornerRadius="9" Background="{DynamicResource McKuroGlassFillStrong}"
                                                     Padding="8,2" IsVisible="{Binding LevelText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                                 <TextBlock Text="{Binding LevelText}" FontSize="12" FontWeight="Bold"
                                                            Foreground="{DynamicResource McKuroAccent}" />
                                             </Border>
-                                            <Border CornerRadius="9" Background="{DynamicResource McKuroAccent}"
+                                             <Border CornerRadius="9" Background="{DynamicResource McKuroBadgeFill}"
                                                     Padding="8,2" IsVisible="{Binding IsLaunchPlayer}"
                                                     ToolTip.Tip="{Binding RegisterText}">
                                                 <TextBlock Text="{loc:Localize Key=Home.LaunchVeteran}" FontSize="12" FontWeight="Bold" Foreground="White" />
@@ -196,17 +196,15 @@
                                                     <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold"
                                                                Foreground="{DynamicResource McKuroTextOnWallpaper}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-                                                    <TextBlock Text="{Binding ValueText}" FontSize="18" FontWeight="Bold"
-                                                               Foreground="{DynamicResource McKuroAccent}" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding PercentText}" FontSize="11"
-                                                               Foreground="{DynamicResource McKuroTextMuted}" VerticalAlignment="Center" Margin="6,0,0,0"
-                                                               IsVisible="{Binding HasTotal}" />
-                                                </Grid>
+                                                 <TextBlock Text="{Binding ValueText}" FontSize="18" FontWeight="Bold" Margin="0,2,0,0"
+                                                            Foreground="{DynamicResource McKuroMetricText}" />
                                                 <!-- 进度条:与所有卡片同高(5),保持可视化一致 -->
-                                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
-                                                             Height="5" CornerRadius="2.5"
-                                                             IsVisible="{Binding HasTotal}" />
+                                                 <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
+                                                              Height="5" CornerRadius="2.5"
+                                                              IsVisible="{Binding HasTotal}" />
+                                                 <TextBlock Text="{Binding PercentText}" FontSize="11"
+                                                            Foreground="{DynamicResource McKuroTextMuted}"
+                                                            IsVisible="{Binding HasTotal}" />
                                                 <!-- 恢复满倒计时(体力/结晶单质:体力未满时结晶单质不显示) -->
                                                 <TextBlock Text="{Binding CountdownText}" FontSize="11"
                                                            Foreground="{DynamicResource McKuroAccent}"

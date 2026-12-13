@@ -88,12 +88,14 @@ public sealed class ResourceLevelService
     /// 顺带取出官方「画质怎么选」说明页链接(同一个 index.json 里就有,不额外发请求)。
     /// 不支持该协议的渠道返回空结果。
     /// </summary>
-    public async Task<ResourceLevelOptions> GetLevelOptionsAsync(
+    public Task<ResourceLevelOptions> GetLevelOptionsAsync(
         GameServerType serverType,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => GetLevelOptionsAsync(new LauncherRefresh(serverType), ct);
+
+    public async Task<ResourceLevelOptions> GetLevelOptionsAsync(LauncherRefresh refresh, CancellationToken ct = default)
     {
         var root = _paths.GameRootDir;
-        var indexUrl = ResolveIndexUrl(serverType);
+        var indexUrl = ResolveIndexUrl(refresh.ServerType);
         if (string.IsNullOrEmpty(root) || indexUrl is null)
         {
             return new ResourceLevelOptions();
@@ -101,7 +103,7 @@ public sealed class ResourceLevelService
 
         try
         {
-            var index = await _loader.LoadResourcePackIndexAsync(indexUrl, ct).ConfigureAwait(false);
+            var index = await refresh.IndexAsync(_loader, indexUrl, ct).ConfigureAwait(false);
             if (index?.ResourcePacks is null || index.Bundles is null)
             {
                 return new ResourceLevelOptions();
@@ -647,12 +649,14 @@ public sealed class ResourceLevelService
     /// <see cref="ResourceLevelPlanner.CanDeletePack"/>。
     /// </para>
     /// </summary>
-    public async Task<IReadOnlyList<ResourcePackInfo>> GetInstalledPacksAsync(
+    public Task<IReadOnlyList<ResourcePackInfo>> GetInstalledPacksAsync(
         GameServerType serverType,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => GetInstalledPacksAsync(new LauncherRefresh(serverType), ct);
+
+    public async Task<IReadOnlyList<ResourcePackInfo>> GetInstalledPacksAsync(LauncherRefresh refresh, CancellationToken ct = default)
     {
         var root = _paths.GameRootDir;
-        var indexUrl = ResolveIndexUrl(serverType);
+        var indexUrl = ResolveIndexUrl(refresh.ServerType);
         if (string.IsNullOrEmpty(root) || indexUrl is null)
         {
             return [];
@@ -661,7 +665,7 @@ public sealed class ResourceLevelService
         KuroResourcePackIndex? index;
         try
         {
-            index = await _loader.LoadResourcePackIndexAsync(indexUrl, ct).ConfigureAwait(false);
+            index = await refresh.IndexAsync(_loader, indexUrl, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -355,6 +355,171 @@ public class AppUpdateServiceTests
             });
     }
 
+    // ---------------- 更新日志(发布说明)随检查结果一起返回 ----------------
+
+    /// <summary>Release 正文里的本版更新日志:检查更新必须把它带回界面(而不是只报"有新版本")。</summary>
+    private const string ReleaseBodyWithNotes = """
+        ### Added
+
+        - **新增更新日志展示**：检查更新时自动带出新版本的更新说明
+
+        ---
+
+        ## English
+
+        ### Added
+
+        - **Show release notes on update**: the checker now returns the new version's notes
+        """;
+
+    private static string CannedReleaseJsonWithNotes(string tag, string platformAsset)
+        => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tag_name = tag,
+            body = ReleaseBodyWithNotes,
+            html_url = $"https://github.com/o/r/releases/tag/{tag}",
+            assets = new[]
+            {
+                new
+                {
+                    name = platformAsset,
+                    size = 1024,
+                    browser_download_url = $"https://github.com/o/r/releases/download/{tag}/{platformAsset}",
+                },
+            },
+        });
+
+    /// <summary>当前平台能挑到的资产名(测试在三个平台的 CI 上都会跑)。</summary>
+    private static string PlatformAsset(string version) =>
+        OperatingSystem.IsWindows() ? $"McKuro-win-x64-{version}.zip"
+        : OperatingSystem.IsMacOS() ? $"McKuro-osx-arm64-{version}.dmg"
+        : // Linux 无自动更新资产:给一个 Windows 资产,断言在这种平台上前提不成立,直接跳过
+          $"McKuro-win-x64-{version}.zip";
+
+    /// <summary>
+    /// API 通道:Release 正文按界面语言解析成结构化的更新日志。
+    /// 中文界面拿中文条目、英文界面拿英文条目 —— 这是「更新检测自动带出对应语言更新日志」的核心回归。
+    /// </summary>
+    [Theory]
+    [InlineData("zh-Hans", "新增更新日志展示")]
+    [InlineData("en-US", "Show release notes on update")]
+    public async Task Check_Via_Api_Returns_ReleaseNotes_InInterfaceLanguage(string language, string expected)
+    {
+        var previous = McKuro.Core.Services.CoreStrings.CurrentLanguage;
+        McKuro.Core.Services.CoreStrings.CurrentLanguage = language;
+        try
+        {
+            var asset = PlatformAsset("9.9.9");
+            var service = new AppUpdateService(
+                new HttpClient(new StaticJsonHandler(CannedReleaseJsonWithNotes("v9.9.9", asset))));
+            var info = await service.CheckAsync("owner/repo", forceRefresh: true);
+
+            // Linux 没有自动更新资产 → 不产生更新信息,该平台只验证「不炸」
+            if (info is null)
+            {
+                return;
+            }
+            Assert.False(info.Notes.IsEmpty, "检查更新应带回发布说明");
+            Assert.Contains(expected, info.Notes.Primary!.Groups[0].Items[0].Text, StringComparison.Ordinal);
+            // 双语版本两种语言都能切
+            Assert.True(info.Notes.HasBothLanguages);
+            Assert.NotNull(info.ReleaseUrl);
+        }
+        finally
+        {
+            McKuro.Core.Services.CoreStrings.CurrentLanguage = previous;
+        }
+    }
+
+    /// <summary>发布方没写正文时不能伪造更新日志:Notes 必须是空实例,界面据此隐藏区块。</summary>
+    [Fact]
+    public async Task Check_Via_Api_Without_Body_Returns_Empty_Notes()
+    {
+        var asset = PlatformAsset("9.9.9");
+        var json = $$"""
+            {"tag_name":"v9.9.9","assets":[{"name":"{{asset}}","size":1024,
+              "browser_download_url":"https://github.com/o/r/releases/download/v9.9.9/{{asset}}"}]}
+            """;
+        var service = new AppUpdateService(new HttpClient(new StaticJsonHandler(json)));
+        var info = await service.CheckAsync("owner/repo", forceRefresh: true);
+
+        if (info is null)
+        {
+            return; // Linux:无自动更新资产
+        }
+        Assert.True(info.Notes.IsEmpty);
+        Assert.Null(info.Notes.Primary);
+    }
+
+    /// <summary>
+    /// HTML 回退通道(API 限流时的常用路径)自身没有 Release 正文,
+    /// 必须改从 <c>releases.atom</c> 补齐 —— 否则限流时弹出的更新提示没有任何更新日志。
+    /// </summary>
+    [Fact]
+    public async Task Check_Via_Html_Fallback_Fills_Notes_From_Atom()
+    {
+        var asset = PlatformAsset("9.9.9");
+        var fragment = $"""
+            <li class="Box-row d-flex">
+              <a href="/owner/repo/releases/download/v9.9.9/{asset}">@{asset}</a>
+              <span>sha256:{"a".PadRight(64, 'a')}</span>
+            </li>
+            """;
+        var atom = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v9.9.9"/>
+                <title>McKuro v9.9.9</title>
+                <content type="html">&lt;h3&gt;Added&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;来自 atom 的条目&lt;/strong&gt;&lt;/li&gt;&lt;/ul&gt;</content>
+              </entry>
+            </feed>
+            """;
+
+        var service = new AppUpdateService(new HttpClient(new HtmlFallbackWithAtomHandler(fragment, atom.Replace("@", ""))));
+        var info = await service.CheckAsync("owner/repo", forceRefresh: true);
+
+        if (info is null)
+        {
+            return; // Linux:无自动更新资产
+        }
+        Assert.False(info.Notes.IsEmpty, "HTML 回退通道应从 releases.atom 补齐更新日志");
+        Assert.Contains("来自 atom 的条目", info.Notes.Primary!.Groups[0].Items[0].Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>API 403(限流)+ expanded_assets 片段 + releases.atom 摘要的三段式假服务端。</summary>
+    private sealed class HtmlFallbackWithAtomHandler(string fragment, string atom) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri?.ToString() ?? "";
+            if (uri.Contains("api.github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden));
+            }
+            if (uri.Contains("releases.atom", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(atom),
+                });
+            }
+            if (uri.Contains("expanded_assets", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(fragment),
+                });
+            }
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(""),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://github.com/owner/repo/releases/tag/v9.9.9"),
+            };
+            return Task.FromResult(response);
+        }
+    }
+
     // 固定 Release 响应:断言只看"哪个客户端被命中",不依赖平台资产选择(Linux 无自动更新资产,结果为 null)
     private const string CannedReleaseJson =
         """{"tag_name":"v9.9.9","assets":[{"name":"McKuro-win-x64-9.9.9.zip","size":1024,"browser_download_url":"https://github.com/o/r/releases/download/v9.9.9/McKuro-win-x64-9.9.9.zip"}]}""";

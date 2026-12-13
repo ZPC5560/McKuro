@@ -19,6 +19,29 @@ namespace McKuro.Services;
 /// </summary>
 public static class WorkingSetTrimmer
 {
+    private static int s_queued;
+
+    /// <summary>调用方在 UI 线程判断窗口状态；后台只读取消标志，不访问控件。</summary>
+    internal static void QueueTrim(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref s_queued, 1) != 0)
+        {
+            return;
+        }
+        // 仅在 Trim 内响应取消：若取消了任务调度，finally 无法清除 s_queued。
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Trim(cancellationToken);
+            }
+            finally
+            {
+                Volatile.Write(ref s_queued, 0);
+            }
+        }, CancellationToken.None);
+    }
+
     [DllImport("psapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EmptyWorkingSet(IntPtr hProcess);
@@ -27,18 +50,21 @@ public static class WorkingSetTrimmer
     private static extern IntPtr GetCurrentProcess();
 
     /// <summary>
-    /// 依次执行:压缩型 GC(含 LOH)→ 交还工作集。
-    /// 必须在 UI 线程调用;内部只做一次 GC,避免与渲染线程抢锁。
+    /// 依次执行一次压缩型 GC(含 LOH)、交还工作集；不等待终结器。
     /// </summary>
     /// <returns>是否成功交还工作集(false = 平台不支持或调用失败,可忽略)。</returns>
-    public static bool Trim()
+    public static bool Trim() => Trim(CancellationToken.None);
+
+    private static bool Trim(CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
         try
         {
             // 先收托管:LOH 压缩能真正归还大对象页(图片缓冲/大数组常落在 LOH)
             GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }
         catch (Exception)
@@ -46,7 +72,7 @@ public static class WorkingSetTrimmer
             // GC 失败不影响后续交还工作集
         }
 
-        if (OperatingSystem.IsWindows())
+        if (!cancellationToken.IsCancellationRequested && OperatingSystem.IsWindows())
         {
             try
             {

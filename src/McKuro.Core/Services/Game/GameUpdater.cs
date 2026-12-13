@@ -234,9 +234,12 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 全量与精简的体积也不同,所以这里按规格分别给出。
     /// </para>
     /// </summary>
-    public async Task<PredownloadInfo?> GetPredownloadInfoAsync(
+    public Task<PredownloadInfo?> GetPredownloadInfoAsync(
         GameServerType serverType,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => GetPredownloadInfoAsync(serverType, null, ct);
+
+    private async Task<PredownloadInfo?> GetPredownloadInfoAsync(
+        GameServerType serverType, LauncherRefresh? refresh, CancellationToken ct)
     {
         var packIndexUrl = _packIndexUrlProvider?.Invoke(serverType);
         if (string.IsNullOrWhiteSpace(packIndexUrl))
@@ -250,7 +253,7 @@ public sealed partial class GameUpdater : IGameUpdater
             var root = _paths.GameRootDir;
             var installedVersion = string.IsNullOrEmpty(root) ? null : ReadInstalledVersion(root);
             var bundle = ResourceLevelPlanner.LevelToBundleName(_settings?.Current.ResourceLevel);
-            return await _loader.LoadPredownloadInfoAsync(packIndexUrl, bundle, installedVersion, ct)
+            return await _loader.LoadPredownloadInfoAsync(packIndexUrl, bundle, installedVersion, refresh, ct)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -326,13 +329,15 @@ public sealed partial class GameUpdater : IGameUpdater
     /// </summary>
     private async Task<ManifestLoadResult> LoadCurrentManifestAsync(
         GameServerType serverType,
-        CancellationToken ct)
+        CancellationToken ct,
+        LauncherRefresh? refresh = null)
     {
         var packIndexUrl = _packIndexUrlProvider?.Invoke(serverType);
         if (!string.IsNullOrWhiteSpace(packIndexUrl))
         {
             var bundle = ResourceLevelPlanner.LevelToBundleName(_settings?.Current.ResourceLevel);
-            var packed = await _loader.LoadResourcePackManifestAsync(packIndexUrl, bundle, ct)
+            var packed = await (refresh?.ManifestAsync(_loader, packIndexUrl, bundle, ct)
+                ?? _loader.LoadResourcePackManifestAsync(packIndexUrl, bundle, ct))
                 .ConfigureAwait(false);
             if (packed is { Success: true, Manifest: not null })
             {
@@ -350,10 +355,13 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 只比较版本号判断是否有更新,不做全量文件 MD5 校验(数万文件会耗时数分钟,
     /// 表现为"一直在检查状态");文件级差异留给预下载/安装阶段计算。
     /// </remarks>
-    public async Task<UpdateCheckResult> CheckUpdateAsync(
+    public Task<UpdateCheckResult> CheckUpdateAsync(
         GameServerType serverType,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => CheckUpdateAsync(new LauncherRefresh(serverType), ct);
+
+    public async Task<UpdateCheckResult> CheckUpdateAsync(LauncherRefresh refresh, CancellationToken ct = default)
     {
+        var serverType = refresh.ServerType;
         var root = _paths.GameRootDir;
         if (string.IsNullOrEmpty(root))
         {
@@ -367,7 +375,7 @@ public sealed partial class GameUpdater : IGameUpdater
         // 照常去拉清单,让界面能算出需要下载多少、并允许直接点「下载安装」。
         // 安装流程自己会 Directory.CreateDirectory,不需要在这里建目录。
 
-        var load = await LoadCurrentManifestAsync(serverType, ct).ConfigureAwait(false);
+        var load = await LoadCurrentManifestAsync(serverType, ct, refresh).ConfigureAwait(false);
         if (!load.Success || load.Manifest is null)
         {
             return new UpdateCheckResult { Success = false, Message = load.Message ?? CoreStrings.T("Core.Updater.ManifestFailed", "获取更新清单失败") };
@@ -422,7 +430,7 @@ public sealed partial class GameUpdater : IGameUpdater
         // 预载版本的判定改走新版协议(旧端点自 3.8 起不再给 predownload 节点)。
         // 额外读一次分级预载信息:既要拿目标版本号(新版协议的 predownload 节点里没有),
         // 也要把「全量/精简」的体积透给 UI。读不到就如实当作"当前无预载"。
-        var predownloadInfo = await GetPredownloadInfoAsync(serverType, ct).ConfigureAwait(false);
+        var predownloadInfo = await GetPredownloadInfoAsync(serverType, refresh, ct).ConfigureAwait(false);
         var predownloadVersion = predownloadInfo?.TargetVersion ?? load.PredownloadVersion;
         var hasPredownload = predownloadInfo is not null || load.HasPredownload;
         // 预载版本已完整下载到本地时,不再把 HasPredownload 置真(按钮显示「预下载完成」并禁用)。
@@ -1636,9 +1644,17 @@ public sealed partial class GameUpdater : IGameUpdater
     // ---------- 安装后的残留/重复文件自检 ----------
 
     /// <inheritdoc />
-    public async Task<ResidueScanResult> ScanResidueAsync(
+    public Task<ResidueScanResult> ScanResidueAsync(
         CancellationToken ct = default,
-        IProgress<ResidueScanProgress>? progress = null)
+        IProgress<ResidueScanProgress>? progress = null) => ScanResidueCoreAsync(false, ct, progress);
+
+    /// <inheritdoc />
+    public Task<ResidueScanResult> ScanResidueForCleanupAsync(
+        CancellationToken ct = default,
+        IProgress<ResidueScanProgress>? progress = null) => ScanResidueCoreAsync(true, ct, progress);
+
+    private async Task<ResidueScanResult> ScanResidueCoreAsync(
+        bool cleanupOnly, CancellationToken ct, IProgress<ResidueScanProgress>? progress)
     {
         var root = _paths.GameRootDir;
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
@@ -1688,7 +1704,10 @@ public sealed partial class GameUpdater : IGameUpdater
                 () =>
                 {
                     var scan = ResidueScanner.Scan(root, inUse, claimed, ct, progress);
-                    var actualBytes = ResidueScanner.MeasureDirectoryBytes(root, ct, progress);
+                    ct.ThrowIfCancellationRequested();
+                    var actualBytes = cleanupOnly && !scan.HasResidue
+                        ? 0L
+                        : ResidueScanner.MeasureDirectoryBytes(root, ct, progress);
                     return (scan, actualBytes);
                 },
                 ct).ConfigureAwait(false);
@@ -2616,10 +2635,14 @@ public sealed partial class GameUpdater : IGameUpdater
     /// </para>
     /// </summary>
     /// <returns>补全计划(含体积);已是完整状态 / 无法判断时为 null。</returns>
-    public async Task<ResourceTopUpPlan?> DetectOptionalResourcesMissingAsync(
+    public Task<ResourceTopUpPlan?> DetectOptionalResourcesMissingAsync(
         GameServerType serverType,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => DetectOptionalResourcesMissingAsync(new LauncherRefresh(serverType), ct);
+
+    public async Task<ResourceTopUpPlan?> DetectOptionalResourcesMissingAsync(
+        LauncherRefresh refresh, CancellationToken ct = default)
     {
+        var serverType = refresh.ServerType;
         var root = _paths.GameRootDir;
         if (string.IsNullOrEmpty(root))
         {
@@ -2645,7 +2668,7 @@ public sealed partial class GameUpdater : IGameUpdater
         //   ① 完整清单给的是"应存在的目标路径",差分清单给的是"要下载的 .krpdiff 包"
         //      (后者本来就不在游戏目录里,拿它判断永远得出"缺失"——这是初版的 bug);
         //   ② 完整清单不依赖"从哪个版本升上来",装好当前版本后依然可判。
-        var manifest = await _loader.LoadResourcePackManifestAsync(packIndexUrl, bundle, ct)
+        var manifest = await refresh.ManifestAsync(_loader, packIndexUrl, bundle, ct)
             .ConfigureAwait(false);
         if (manifest is not { Success: true, Manifest: not null })
         {
@@ -2670,7 +2693,7 @@ public sealed partial class GameUpdater : IGameUpdater
         }
 
         // 判据二:怎么补。走差分清单(按本地版本匹配),只挑被精简丢弃的分组。
-        var plan = await _loader.LoadResourceTopUpPlanAsync(packIndexUrl, bundle, installedVersion, ct)
+        var plan = await _loader.LoadResourceTopUpPlanAsync(packIndexUrl, bundle, installedVersion, refresh, ct)
             .ConfigureAwait(false);
         return plan;
     }

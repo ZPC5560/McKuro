@@ -101,14 +101,8 @@
                      Foreground="{DynamicResource SemiColorText3}"
                      TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
         </StackPanel>
-        <Button Grid.Column="2" Padding="7" CornerRadius="8"
-                Background="Transparent" BorderThickness="0"
-                VerticalAlignment="Top"
-                AutomationProperties.Name="{loc:Localize Key=Win.Close}"
-                Click="OnCloseClick">
-          <ic:FluentIcon Icon="Dismiss" IconVariant="Regular" IconSize="Size16"
-                         Foreground="{DynamicResource SemiColorText2}" />
-        </Button>
+
+        <!-- 关闭入口固定在底部操作区：原生标题栏已有关闭按钮，别再画一个重复的 X。 -->
       </Grid>
 
       <!-- ============ 页签 + 重新扫描 ============ -->

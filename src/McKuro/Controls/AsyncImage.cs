@@ -137,6 +137,9 @@ public sealed class AsyncImage : Avalonia.Controls.Image
     /// <summary><see cref="SetDecodeBounds"/> 批量改宽高期间为 true:中途不重载,结束后统一重载一次。</summary>
     private bool _decodeBatch;
 
+    // 在 UI 线程递增和校验。相同 URL 的不同解码尺寸也属于不同请求。
+    private long _requestId;
+
     /// <summary>
     /// 同时设置解码宽高上限,只触发一次重载。
     /// <para>
@@ -173,6 +176,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
 
     private void OnUrlChanged(string url)
     {
+        var requestId = ++_requestId; // 清空或同步命中缓存也要作废上一次在途请求
         if (string.IsNullOrWhiteSpace(url))
         {
             ImageLoaded = false;
@@ -194,7 +198,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
 
         ImageLoaded = false;
         Source = null;
-        _ = LoadAsync(url, decodeW, decodeH);
+        _ = LoadAsync(url, decodeW, decodeH, requestId);
     }
 
     /// <summary>缓存键:URL + 解码尺寸。同 URL 按不同尺寸解码的版本(大图显示 vs 全尺寸取色)互不污染。</summary>
@@ -249,7 +253,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
         return new Bitmap(ms);
     }
 
-    private async Task LoadAsync(string url, int decodeWidth, int decodeHeight)
+    private async Task LoadAsync(string url, int decodeWidth, int decodeHeight, long requestId)
     {
         try
         {
@@ -265,7 +269,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
                     // 闸门内再检一次缓存(避免重复下载)
                     if (Cache.TryGet(CacheKey(url, decodeWidth, decodeHeight), out var gateCached) && gateCached is not null)
                     {
-                        await SetSourceOnUiIfCurrent(url, gateCached);
+                        await SetSourceOnUiIfCurrent(requestId, gateCached);
                         return;
                     }
                     bytes = await DownloadCappedAsync(url).ConfigureAwait(false);
@@ -288,9 +292,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
             var bitmap = DecodeBitmap(bytes, decodeWidth, decodeHeight);
             Cache.Set(CacheKey(url, decodeWidth, decodeHeight), bitmap);
 
-            // 必须回到 UI 线程再读 ImageUrl 并设置 Source:
-            // Avalonia StyledProperty 跨线程读取不安全,后台线程判断会失败导致图片不实时显示
-            await SetSourceOnUiIfCurrent(url, bitmap);
+            await SetSourceOnUiIfCurrent(requestId, bitmap);
         }
         catch (Exception)
         {
@@ -322,12 +324,12 @@ public sealed class AsyncImage : Avalonia.Controls.Image
         return ms.ToArray();
     }
 
-    /// <summary>在 UI 线程校验 ImageUrl 仍是目标 URL 后设置 Source(线程安全 + 避免过期赋值)。</summary>
-    private async Task SetSourceOnUiIfCurrent(string url, Bitmap bitmap)
+    /// <summary>必须在 UI 回调执行时校验，排队期间仍可能换图或切换清晰度。</summary>
+    private async Task SetSourceOnUiIfCurrent(long requestId, Bitmap bitmap)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (string.Equals(ImageUrl, url, StringComparison.Ordinal))
+            if (requestId == _requestId)
             {
                 Source = bitmap;
             }

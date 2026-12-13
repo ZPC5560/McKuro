@@ -325,9 +325,7 @@
     }
   }
 
-  /* ---------- 4. SIGNATURE demo: tabs drive a scripted "sync" ----------
-     Order of a switch: status flips to syncing -> old panel leaves -> new panel lands
-     in three beats (header, body, footer) -> status settles. Same cadence as the reference. */
+  /* ---------- 4. SIGNATURE demo: only automatic turns simulate syncing ---------- */
   var app = $("[data-demo]");
   var tabs = $$(".tab");
   var status = $("[data-demo-status]");
@@ -341,7 +339,7 @@
     if (pulse) { pulse.hidden = !syncing; }
   }
 
-  function select(idx, focus) {
+  function select(idx, focus, automatic) {
     if (!tabs.length) { return; }
     idx = (idx + tabs.length) % tabs.length;
     var tab = tabs[idx];
@@ -356,9 +354,12 @@
     $$(".app__rail li[data-rail-for]").forEach(function (li) {
       li.classList.toggle("is-on", li.getAttribute("data-rail-for") === key);
     });
-    if (idx === current && !$("#p-" + key).hidden) { return; }
-    current = idx;
+    clearTimeout(pending);
+    pending = null;
+    if (!$("#p-" + key).hidden) { current = idx; setStatus(false); return; }
     var show = function () {
+      pending = null;
+      current = idx;
       $$(".panel").forEach(function (p) {
         var on = p.id === "p-" + key;
         p.hidden = !on;
@@ -368,8 +369,7 @@
       });
       setStatus(false);
     };
-    clearTimeout(pending);
-    if (reduce) { show(); return; }
+    if (reduce || !automatic) { show(); return; }
     setStatus(true);
     pending = setTimeout(show, 420);
   }
@@ -402,7 +402,7 @@
   var userTook = false;
   function startAuto() {
     if (reduce || timer || userTook || !tabs.length) { return; }
-    timer = setInterval(function () { select(current + 1); }, 5200);
+    timer = setInterval(function () { select(current + 1, false, true); }, 5200);
   }
   function stopAuto() { userTook = true; if (timer) { clearInterval(timer); timer = null; } }
   function pauseAuto() { if (timer) { clearInterval(timer); timer = null; } }

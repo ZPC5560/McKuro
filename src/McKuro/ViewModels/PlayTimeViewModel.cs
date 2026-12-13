@@ -16,6 +16,8 @@ public sealed class PlayDayItem
     public required double Minutes { get; init; }     // 用于柱状高度
     public required double BarHeight { get; init; }   // 0-100 相对高度
     public string SessionsText { get; init; } = "";   // 当天每次独立时段(20:00-21:30、22:00-23:00)
+    // 会话属性只读。保留数组快照，以便下一轮按值比较，避免依赖分析对象的引用。
+    internal PlayTimeSession[] Sessions { get; init; } = [];
     /// <summary>是否显示柱状轨道:今天且尚无游玩数据时隐藏空轨道(已过的天始终显示,0 也算记录)。</summary>
     public bool ShowBar { get; init; } = true;
 }
@@ -128,49 +130,68 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
         }
     }
 
-    private void RefreshFromDb()
-    {
-        var a = AppServices.PlayTime.GetAnalysis();
+    private void RefreshFromDb() => ApplyAnalysis(AppServices.PlayTime.GetAnalysis());
 
+    internal void ApplyAnalysis(PlayTimeAnalysis a)
+    {
         TotalHoursText = FormatHours(a.TotalSeconds);
         TodayHoursText = FormatHours(a.TodaySeconds);
         RecordDaysText = LanguageService.Format("PT.StreakDays", a.RecordDays);
 
-        // 最近 7 天每日时长(柱状)
-        Last7Days.Clear();
+        var playedDays = a.Last7DaysSeconds.Count(secs => secs > 0);
+        ReportSummaryText = playedDays > 0
+            ? LanguageService.Format("PT.DaysPlayed", playedDays)
+            : LanguageService.Format("PT.NoRecords7");
+        if (playedDays == 0)
+        {
+            WeeklyReport = PlayTimeWeeklyReport.Empty;
+            if (Last7Days.Count > 0)
+            {
+                Last7Days.Clear();
+            }
+            if (HourlyCells.Count > 0)
+            {
+                HourlyCells.Clear();
+            }
+            return;
+        }
+
+        // 首次读库和日志分析可能返回相同的一周。只替换变化的条目，峰值变化也会影响相对高度。
+        var changed = false;
         long maxDay = Math.Max(1, a.Last7DaysSeconds.Max());
-        var today = DateTime.Now.ToString("MM/dd");
+        var today = DateTime.Today.ToString("yyyy-MM-dd");
         for (int i = 0; i < 7; i++)
         {
             long secs = a.Last7DaysSeconds[i];
-            // 每天每次独立时段(参考睡眠检测:合并相邻会话)
-            var sessions = a.Last7DaysSessions?[i] ?? [];
-            var sessionsText = string.Join("、", sessions.Select(s => s.Display));
+            var sessions = a.Last7DaysSessions[i];
             var date = a.Last7DaysDates[i];
-            Last7Days.Add(new PlayDayItem
+            var height = secs * 100.0 / maxDay;
+            var showBar = date != today || secs != 0;
+            if (i < Last7Days.Count && Last7Days[i] is { } previous
+                && previous.Date == date && previous.Minutes == secs / 60.0
+                && previous.BarHeight == height && previous.ShowBar == showBar
+                && SameSessions(previous.Sessions, sessions))
+            {
+                continue;
+            }
+            changed = true;
+            var day = new PlayDayItem
             {
                 Date = date,
                 Label = FormatDayLabel(date),
                 HoursText = FormatHours(secs),
                 Minutes = secs / 60.0,
-                BarHeight = secs * 100.0 / maxDay,
-                SessionsText = sessionsText,
+                BarHeight = height,
+                Sessions = sessions?.ToArray() ?? [],
+                SessionsText = sessions is null ? "" : string.Join("、", sessions.Select(s => s.Display)),
                 // 今天且还没有游玩记录:隐藏空柱状轨道(当天还没结束,0 不代表"没玩")
-                ShowBar = !(date == today && secs == 0),
-            });
+                ShowBar = showBar,
+            };
+            if (i == Last7Days.Count) Last7Days.Add(day);
+            else Last7Days[i] = day;
         }
 
-        // 报告总览:最近 7 天有游玩的天数(逐日明细已移除,仅保留汇总徽标)
-        var playedDays = a.Last7DaysSeconds.Count(secs => secs > 0);
-        ReportSummaryText = playedDays > 0
-            ? LanguageService.Format("PT.DaysPlayed", playedDays)
-            : LanguageService.Format("PT.NoRecords7");
-
-        // 7 天分析报告:在逐日聚合之上二次计算(纯 Core 计算,便于测试)
-        WeeklyReport = PlayTimeService.BuildWeeklyReport(a);
-
         // 7×24 时段热力
-        HourlyCells.Clear();
         long maxCell = 1;
         for (int d = 0; d < 7; d++)
         {
@@ -184,15 +205,41 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
             for (int h = 0; h < 24; h++)
             {
                 long minutes = a.Last7DaysHourlyMinutes[d, h];
-                HourlyCells.Add(new PlayHourCell
+                var index = d * 24 + h;
+                var intensity = (double)minutes / maxCell;
+                if (index < HourlyCells.Count && HourlyCells[index].Minutes == minutes
+                    && HourlyCells[index].Intensity == intensity)
+                {
+                    continue;
+                }
+                changed = true;
+                var cell = new PlayHourCell
                 {
                     DayIndex = d,
                     Hour = h,
                     Minutes = minutes,
-                    Intensity = minutes * 1.0 / maxCell,
-                });
+                    Intensity = intensity,
+                };
+                if (index == HourlyCells.Count) HourlyCells.Add(cell);
+                else HourlyCells[index] = cell;
             }
         }
+        if (changed)
+        {
+            WeeklyReport = PlayTimeService.BuildWeeklyReport(a);
+        }
+    }
+
+    private static bool SameSessions(PlayTimeSession[] previous, List<PlayTimeSession>? current)
+    {
+        if (current is null) return previous.Length == 0;
+        if (previous.Length != current.Count) return false;
+        for (int i = 0; i < previous.Length; i++)
+        {
+            if (previous[i].Start != current[i].Start || previous[i].End != current[i].End
+                || previous[i].Minutes != current[i].Minutes) return false;
+        }
+        return true;
     }
 
     private static string FormatDayLabel(string date)

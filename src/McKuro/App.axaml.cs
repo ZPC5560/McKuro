@@ -134,6 +134,10 @@ public partial class App : Application
         // Core 层展示文案网关:Core 项目不引用应用层,统一委托给 LanguageService 解析
         McKuro.Core.Services.CoreStrings.Resolver = key => LanguageService.Get(key);
         McKuro.Core.Services.CoreStrings.CurrentLanguage = LanguageService.Current;
+        // 启动早期清掉进程级更新缓存:否则界面语言在本次运行内被改过(下次启动才生效)后,
+        // 还在 5 分钟 TTL 里的 AppUpdateInfo 会继续带着「按旧语言挑好的发布说明」——
+        // 更新日志的语言就和界面语言对不上了(见 SettingsViewModel.ApplyUpdateNotesLanguage)。
+        AppServices.AppUpdate.InvalidateCache();
 
         // 应用已保存的下载并发数与限速(对齐 Haiyu 的下载设置持久化)
         AppServices.Downloader.SetConcurrency(AppServices.Settings.Current.DownloadConcurrency);
