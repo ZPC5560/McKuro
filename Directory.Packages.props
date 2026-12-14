@@ -28,10 +28,15 @@
     <PackageVersion Include="Live2DCSharpSDK.App" Version="1.0.0" />
     <PackageVersion Include="Live2DCSharpSDK.OpenGL" Version="1.0.0" />
 
-    <!-- 锁定 10.0.10 (最后一个基于 SQLitePCLRaw 2.1.11 的版本):
-         10.0.11+ (SQLitePCLRaw 2.1.12+) 拉入的 libe_sqlite3.so 依赖 GLIBC_2.34,
-         会导致 glibc 2.28~2.33 的 Linux 发行版(Debian 10/11、RHEL/AlmaLinux 8、UOS V20、Kylin V10)启动即崩。 -->
+    <!-- Microsoft.Data.Sqlite 保持 10.0.10: 10.0.11+ 拉入 SQLitePCLRaw 2.1.12+, 其
+         libe_sqlite3.so 依赖 GLIBC_2.34, 会在 glibc 2.28~2.33 的 Linux 发行版启动即崩。
+         SQLitePCLRaw 四个包显式钉到 2.1.14: 内置 SQLite 3.54.0, 修复 CVE-2025-6965;
+         2.1.14 的 linux 原生库最高仅要求 GLIBC_2.28, 不牺牲旧发行版兼容。 -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.10" />
+    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
 
     <!-- DI 与日志 (NativeAOT 兼容) -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(ExtensionsVersion)" />

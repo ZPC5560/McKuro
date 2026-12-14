@@ -14,6 +14,12 @@
     <!-- 10.0.x → 11.0.0:与 net11.0 运行时同版本,避免 NuGet 包里的运行时程序集
          盖住共享框架自带的同名程序集 -->
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <!-- CPM 下仅在 props 写 PackageVersion 不会覆盖传递依赖版本; 显式引用这四个
+         SQLitePCLRaw 包, 版本由 Directory.Packages.props 统一钉到 2.1.14。 -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
+    <PackageReference Include="SQLitePCLRaw.core" />
+    <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <!-- Abstractions 系列已内置于 net11.0 共享框架(NU1510):显式引用会被标记为多余,
          依赖方从框架解析即可,故移除 -->
