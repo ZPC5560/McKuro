@@ -29,7 +29,8 @@ public sealed class LauncherPredownloadFlowTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     private static LauncherViewModel NewVm(FakeUpdater updater, DownloadEngine? engine = null, GameProcessMonitor? monitor = null)
-        => new(updater, engine ?? new DownloadEngine(new HttpClient(new StubHandler())), monitor ?? NewMonitor());
+        => new(updater, engine ?? new DownloadEngine(new HttpClient(new StubHandler())), monitor ?? NewMonitor(),
+            nativeGameManagementSupported: true);
 
     private static GameProcessMonitor NewMonitor()
     {
@@ -439,27 +440,27 @@ public sealed class LauncherPredownloadFlowTests : IDisposable
         await vm.CheckGameUpdateCommand.ExecuteAsync(null);
         vm.TogglePreDownloadCommand.Execute(null); var run = vm.PreDownloadCommand.ExecutionTask ?? Task.CompletedTask;
         await WaitUntilAsync(() => vm.IsDownloading);
-        // 限速器 64 KiB/s：超过第一批后必然要等窗口滚动，而这段等待正是旧实现漏拦暂停的地方。
-        await Task.Delay(1200);
-        Assert.False(run.IsCompleted, $"限速下载不应在 1.2 秒内完成: sent={handler.BytesSent} status={vm.StatusText}");
+        // 确认进入了真实字节传输，再从游戏状态事件触发暂停。
+        await WaitUntilAsync(() => observed.LastBytes > 0);
+        Assert.False(run.IsCompleted);
         Assert.False(engine.IsPaused);
         monitor.RaiseStateForTesting(GameSessionState.Launching);
         await WaitUntilAsync(() => vm.CanPauseCurrentPhase);
-        // 状态刷新与第一个进度上报有最迟 200ms 节流；等一个上报周期后记下基线再观察。
-        await Task.Delay(350);
-        var atPause = (long)Math.Round(vm.ProgressPercent * 1000);
-        // 已暂停后即使限速窗口滚动/等待超时，也不允许再有新字节；等待若干秒观察。
-        var samples = new List<long>();
+        Assert.True(vm.IsPredownloadPausedByGame);
+        // 引擎与界面各自节流，且 UI 异步消费报告。分别观察两者，不要求恰好收到同一帧。
+        await Task.Delay(600);
+        var atPause = vm.ProgressPercent;
+        var pausedProgress = observed.LastBytes;
+        var part = Path.Combine(staging, file.Path + ".part");
+        var bytesOnDisk = new FileInfo(part).Length;
         for (var i = 0; i < 8; i++)
         {
             await Task.Delay(200);
-            samples.Add((long)Math.Round(vm.ProgressPercent * 1000));
+            Assert.Equal(atPause, vm.ProgressPercent);
+            Assert.Equal(pausedProgress, observed.LastBytes);
+            Assert.Equal(bytesOnDisk, new FileInfo(part).Length);
         }
-        Assert.All(samples, s => Assert.Equal(atPause, s));
-        // 进度只能停在限速器已消费完的配额上；暂停期间不得继续消费/上报新字节。
-        Assert.Equal(atPause, (long)Math.Round(observed.LastBytes * 100000.0 / (512 * 1024)));
         Assert.False(run.IsCompleted);
-        var pausedProgress = observed.LastBytes;
         monitor.RaiseStateForTesting(GameSessionState.Idle);
         await run.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(observed.LastBytes > pausedProgress, "退出游戏后应继续下载剩余字节");

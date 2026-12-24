@@ -738,7 +738,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isCustomVideoActive;
 
-    public bool NativeGameManagementSupported => AppServices.Capabilities.SupportsNativeGameManagement;
+    public bool NativeGameManagementSupported => _nativeGameManagementSupported ?? AppServices.Capabilities.SupportsNativeGameManagement;
 
     public string PlatformGameNotice => AppServices.Capabilities.GameSupportText;
 
@@ -778,6 +778,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private readonly IGameUpdater _gameUpdater;
     private readonly DownloadEngine _downloadEngine;
     private readonly GameProcessMonitor? _gameMonitor;
+    private readonly bool? _nativeGameManagementSupported;
 
     /// <summary>本 VM 持有的下载引擎。</summary>
     private DownloadEngine DownloadEngine => _downloadEngine ?? AppServices.Downloader;
@@ -792,11 +793,14 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <param name="gameUpdater">仅测试可注入受控更新器；生产走 <see cref="AppServices.GameUpdater"/> 单例。</param>
     /// <param name="downloadEngine">仅测试可注入独立下载引擎(含暂停门)。</param>
     /// <param name="gameMonitor">仅测试可注入受控进程监控。</param>
-    internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null, GameProcessMonitor? gameMonitor = null)
+    /// <param name="nativeGameManagementSupported">仅测试用独立能力快照，生产仍使用当前平台能力。</param>
+    internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null,
+        GameProcessMonitor? gameMonitor = null, bool? nativeGameManagementSupported = null)
     {
         _gameUpdater = gameUpdater ?? AppServices.GameUpdater;
         _downloadEngine = downloadEngine ?? AppServices.Downloader;
         _gameMonitor = gameMonitor;
+        _nativeGameManagementSupported = nativeGameManagementSupported;
         if (_gameMonitor is not null)
         {
             _gameMonitor.StateChanged += OnGameSessionStateChanged;

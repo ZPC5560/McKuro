@@ -106,7 +106,7 @@ public sealed class LauncherPredownloadUiTests
         var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
         monitor.RaiseStateForTesting(GameSessionState.Idle);
         var updater = new FakeUpdater();
-        var vm = new LauncherViewModel(updater, engine, monitor);
+        var vm = new LauncherViewModel(updater, engine, monitor, nativeGameManagementSupported: true);
         var view = new LauncherView { DataContext = vm };
         var window = new Window { Width = 1000, Height = 640, Content = view };
         var entry = view.FindControl<Button>("PredownloadEntryButton")!;
@@ -210,7 +210,7 @@ public sealed class LauncherPredownloadUiTests
         var updater = new FakeUpdater();
         var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
         using var http = new HttpClient(new Handler());
-        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor);
+        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, nativeGameManagementSupported: true);
         var view = new LauncherView { DataContext = vm };
         var owner = new Window { Width = 800, Height = 540, Content = view };
         var completed = view.FindControl<Button>("PredownloadCompletedButton")!;
