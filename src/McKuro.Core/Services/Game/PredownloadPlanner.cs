@@ -17,6 +17,43 @@ namespace McKuro.Core.Services.Game;
 /// </summary>
 public static class PredownloadPlanner
 {
+    /// <summary>精简体积按不安装的目标文件扣减,而非按压缩差分包的下载量扣减。</summary>
+    internal static InstalledSizeEstimate AddInstalledSize(InstalledSizeEstimate total, long? unpacked, KuroPatchIndex? patch)
+    {
+        if (unpacked is not > 0 || total.FullBytes is not long full || unpacked > long.MaxValue - full)
+        {
+            return default;
+        }
+        full += unpacked.Value;
+        if (patch is null || total.MinimalBytes is not long minimal)
+        {
+            return new(full, null);
+        }
+
+        var prefixes = ExcludePrefixes(patch);
+        var dropped = DroppedGroupDests(patch, prefixes);
+        var ordinary = (patch.Resource ?? []).Where(e => !string.IsNullOrWhiteSpace(e?.Dest)
+            && !PatchInstaller.IsPatchPackage(e.Dest) && IsExcluded(e.Dest, prefixes));
+        var targets = (patch.GroupInfos ?? []).Where(g => g?.Dest is not null && dropped.Contains(g.Dest.Replace('\\', '/')))
+            .SelectMany(g => g.DstFiles ?? []);
+        var zipTargets = (patch.ZipInfos ?? []).Where(z => z?.Entries is { Count: > 0 }
+            && z.Entries.All(e => IsExcluded(e?.Dest, prefixes))).SelectMany(z => z.Entries!);
+        var kept = unpacked.Value;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in ordinary.Concat(targets).Concat(zipTargets))
+        {
+            if (string.IsNullOrWhiteSpace(file?.Dest) || file.Size is not (>= 0 and long size) || size > kept)
+            {
+                return new(full, null);
+            }
+            if (seen.Add(file.Dest.Replace('\\', '/')))
+            {
+                kept -= size;
+            }
+        }
+        return new(full, minimal + kept);
+    }
+
     /// <summary>取「精简规格要排除的路径前缀」;没有该节点时返回空数组(等价于全量)。</summary>
     public static IReadOnlyList<string> ExcludePrefixes(KuroPatchIndex? patch) =>
         (patch?.TagGroups?.Min?.ExcludePrefixes ?? [])

@@ -129,7 +129,7 @@ public sealed partial class LauncherViewModel
     }
 
     /// <summary>游戏是否正在运行(决定「强制退出游戏」是否可用)。</summary>
-    public bool CanForceExitGame => AppServices.GameMonitor.State != GameSessionState.Idle;
+    public bool CanForceExitGame => GameMonitor.State != GameSessionState.Idle;
 
     /// <summary>强制退出游戏(结束游戏进程)。</summary>
     [RelayCommand]
@@ -143,7 +143,7 @@ public sealed partial class LauncherViewModel
         }
 
         var killed = KillGameProcesses();
-        AppServices.GameMonitor.Reset();
+        GameMonitor.Reset();
         StatusText = killed > 0
             ? LanguageService.Format("Launcher.GameForceExited")
             : LanguageService.Format("Launcher.GameForceExitFailed");
@@ -159,7 +159,7 @@ public sealed partial class LauncherViewModel
     /// 所以退而求其次:只按已知的游戏 exe 名匹配。
     /// </para>
     /// </summary>
-    private static IReadOnlyList<string> BuildKillableProcessNames()
+    private IReadOnlyList<string> BuildKillableProcessNames()
     {
         var names = new List<string>
         {
@@ -169,7 +169,7 @@ public sealed partial class LauncherViewModel
 
         // 自定义启动程序不在此列;普通启动的 exe 只有位于游戏目录内才视为游戏进程
         if (!AppServices.Settings.Current.CustomLauncherEnabled
-            && AppServices.GameUpdater.ResolveLaunchExePath() is { Length: > 0 } launched
+            && _gameUpdater.ResolveLaunchExePath() is { Length: > 0 } launched
             && AppServices.Paths.GameRootDir is { Length: > 0 } root
             && IsPathUnderRoot(root, launched))
         {

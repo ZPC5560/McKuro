@@ -44,7 +44,7 @@ public sealed class DownloadRateLimiter
     /// 消费 bytes 字节:若超出当前 1 秒窗口配额则等待,直到窗口滚动或配额充足。
     /// 等待期间可被取消。
     /// </summary>
-    public async ValueTask ConsumeAsync(int bytes, CancellationToken ct = default)
+    public async ValueTask ConsumeAsync(int bytes, CancellationToken ct = default, PauseTokenSource? pauseToken = null)
     {
         if (bytes <= 0)
         {
@@ -53,6 +53,12 @@ public sealed class DownloadRateLimiter
 
         while (true)
         {
+            // 暂停门必须同时拦住「限速等待」：仅拦读取循环时，一次限速等待结束后还会继续走到下一次读取，
+            // 而且暂停期间被占用的窗口配额会在恢复瞬间放行一整批，表现为暂停仍占网速。
+            if (pauseToken is not null)
+            {
+                await pauseToken.WaitAsync(ct).ConfigureAwait(false);
+            }
             long limit;
             long waitMs;
             lock (_lock)

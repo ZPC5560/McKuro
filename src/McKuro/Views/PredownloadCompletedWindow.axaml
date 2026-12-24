@@ -1,0 +1,41 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="using:FluentIcons.Avalonia"
+        xmlns:loc="clr-namespace:McKuro.Services"
+        x:Class="McKuro.Views.PredownloadCompletedWindow"
+        Title="{loc:Localize Key=Launcher.PredownloadCompletedTitle}"
+        Width="440" SizeToContent="Height" CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Border Classes="mcPanel" Padding="22" CornerRadius="14" Margin="8">
+    <StackPanel Spacing="14">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Border Width="36" Height="36" CornerRadius="8" Background="{DynamicResource McKuroSuccessTint}">
+          <ic:FluentIcon Icon="CheckmarkCircle" IconVariant="Filled" IconSize="Size20"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Foreground="{DynamicResource McKuroSuccess}" />
+        </Border>
+        <TextBlock FontSize="16" FontWeight="Bold" VerticalAlignment="Center"
+                   Foreground="{DynamicResource SemiColorText0}"
+                   Text="{loc:Localize Key=Launcher.PredownloadCompletedTitle}" />
+      </StackPanel>
+
+      <TextBlock x:Name="MessageText" FontSize="13" TextWrapping="Wrap" LineHeight="20"
+                 Foreground="{DynamicResource SemiColorText1}"
+                 Text="{loc:Localize Key=Launcher.PredownloadCompletedBody}" />
+
+      <Border x:Name="InstalledSizeRow" CornerRadius="8" Padding="14,10"
+              Background="{DynamicResource SemiColorBg2}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText1}"
+                     Text="{loc:Localize Key=Launcher.PredownloadInstalledSize}" />
+          <TextBlock Grid.Column="1" x:Name="InstalledSizeText" FontSize="13" FontWeight="Bold"
+                     Foreground="{DynamicResource SemiColorPrimary}" />
+        </Grid>
+      </Border>
+
+      <Button x:Name="ConfirmButton" MinWidth="120" CornerRadius="8" Padding="18,8"
+              HorizontalAlignment="Right" Foreground="{DynamicResource McKuroSuccess}"
+              Content="{loc:Localize Key=Common.Confirm}" IsDefault="True" IsCancel="True" Click="OnDismiss" />
+    </StackPanel>
+  </Border>
+</Window>

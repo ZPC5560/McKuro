@@ -33,7 +33,8 @@ public enum KuroGame
 ///   Client/Binaries/Win64/Client-Win64-Shipping.exe
 ///   Client/Saved/Logs/Client.log
 ///   Client/Saved/LocalStorage/LocalStorage.db
-///   DiffData/&lt;版本&gt;/           预下载暂存(启动器写入,安装时消费后删除)
+///   launcherDownload/&lt;包&gt;/&lt;版本&gt;/   分级预载和更新共用官方缓存
+///   DiffData/&lt;版本&gt;/           旧版预下载暂存
 /// 战双目录结构(Windows 端):
 ///   PGR.exe
 ///   Client/Binaries/Win64/Client-Win64-Shipping.exe
@@ -46,7 +47,9 @@ public sealed class GamePathResolver
     public const string ClientLogRelative = "Client/Saved/Logs/Client.log";
     public const string LocalStorageRelative = "Client/Saved/LocalStorage/LocalStorage.db";
 
-    /// <summary>预下载暂存目录名(位于游戏目录下,不占用系统盘)。</summary>
+    public const string LauncherDownloadDirName = "launcherDownload";
+
+    /// <summary>旧协议预下载暂存目录名(位于游戏目录下,不占用系统盘)。</summary>
     public const string DiffDataDirName = "DiffData";
 
     /// <summary>补丁包临时下载目录名(位于 DiffData 下,补丁装完即删)。</summary>

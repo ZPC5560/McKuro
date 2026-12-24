@@ -28,6 +28,10 @@ public sealed class GameFileEntry
     /// <summary>相对游戏根目录的保存路径(如 "Client/Binaries/Win64/xxx.exe")。</summary>
     [JsonPropertyName("path")] public string Path { get; set; } = "";
 
+    // 官方缓存按包/版本分目录。安装目标和 CDN 路径仍使用原始 Path。
+    [JsonIgnore] internal string? CachePath { get; set; }
+    [JsonIgnore] internal string StagedPath => CachePath ?? Path;
+
     /// <summary>文件大小(字节)。</summary>
     [JsonPropertyName("size")] public long Size { get; set; }
 

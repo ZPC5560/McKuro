@@ -22,6 +22,12 @@
         <Style Selector="Button.bannerClose:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#99000000" />
         </Style>
+        <Style Selector="Button.preloadDone:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#ED303440" />
+        </Style>
+        <Style Selector="Button.preloadDone:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="#F0161922" />
+        </Style>
         <!-- 资源等级切换按键直接用全站共享的 Button.mcChrome(定义在 App.axaml),
              与主页昵称旁的账号切换按键外观完全一致;这里只补自己的圆角与内边距。 -->
         <!-- 资源等级卡片:与账号切换弹窗的列表项同一套语言 ——
@@ -312,6 +318,43 @@
                     </Grid>
                 </Border>
 
+                <!-- 检测到可预下载、尚未开始时只留这一个主入口按键：此时没有速度、曲线与进度可报，
+                     不提前铺开整张进度卡。点按钮 -> 选全量/精简 -> 确认下载后才切换为下方完整控件
+                     (ShowDownloadCard)。底边与进度卡/启动按钮对齐。 -->
+                <Button x:Name="PredownloadEntryButton" Grid.Column="1"
+                        Width="220" Height="56"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Margin="0,0,0,8"
+                        Padding="0" FontSize="15" FontWeight="Bold"
+                        CornerRadius="18"
+                        Classes="primary"
+                        Content="{Binding PreDownloadButtonText}"
+                        Command="{Binding TogglePreDownloadCommand}"
+                        IsEnabled="{Binding PreDownloadButtonEnabled}"
+                        IsVisible="{Binding ShowPredownloadEntry}" />
+
+                <!-- 完成态只展示说明,不绑定下载/暂停命令。与「启动游戏」底部对齐。 -->
+                <Button x:Name="PredownloadCompletedButton" Grid.Column="1" Classes="preloadDone"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,8"
+                        Width="56" Height="56" CornerRadius="28" Padding="0" Cursor="Hand"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Background="#D51A1B23" BorderThickness="0"
+                        AutomationProperties.Name="{loc:Localize Key=Launcher.PredownloadCompletedTitle}"
+                        ToolTip.Tip="{loc:Localize Key=Launcher.PredownloadCompletedTitle}"
+                        IsVisible="{Binding ShowPredownloadCompleted}" Click="OnPredownloadCompletedClick">
+                    <Grid Width="38" Height="38">
+                        <Path Stroke="#E1E2E7" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round"
+                              Data="M 17,5 V 18 M 11,12 L 17,18 23,12 M 7,13 L 5,22 H 29 L 27,13" />
+                        <Border Margin="4,21,8,10" CornerRadius="1,1,3,3" Background="#E1E2E7" />
+                        <Border Width="20" Height="20" CornerRadius="10" BorderThickness="2"
+                                BorderBrush="#1A1B23" Background="#28DFDA"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                            <ic:FluentIcon Icon="Checkmark" IconVariant="Filled" IconSize="Size12"
+                                           Foreground="#101C26" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
+                </Button>
+
                 <!-- 进度卡片(半透明,高度 190)。布局按"信息优先级"重排(用户反馈 2026-10:
                      网速与进度都不明显):
                      ① 第一眼 —— 大号速度数值 + 小号单位(左) / 峰值(右)
@@ -330,7 +373,8 @@
                         CornerRadius="12"
                         Padding="14,11"
                         ClipToBounds="True"
-                        IsVisible="{Binding ShowDownloadCard}">
+                        IsVisible="{Binding ShowDownloadCard}"
+                        x:Name="DownloadProgressCard">
                     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
                         <!-- ① 网速:大字数值 + 小号单位,右侧峰值 -->
                         <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
@@ -669,7 +713,8 @@
                                        VerticalAlignment="Center" Margin="0,2,0,0" Opacity="0.8" />
                         </StackPanel>
                     </Button>
-                    <Button Height="56"
+                    <Button x:Name="LaunchGameButton"
+                            Height="56"
                             Padding="0"
                             FontSize="15"
                             Background="#52C41A"
@@ -751,7 +796,7 @@
                            MaxLines="2"
                            VerticalAlignment="Center"
                            controls:VideoTextChrome.Shadow="True"
-                           Foreground="{DynamicResource McKuroTextOnVideo}" />
+                            Foreground="{DynamicResource McKuroTextOnVideo}" />
             </Grid>
         </Grid>
     </Grid>

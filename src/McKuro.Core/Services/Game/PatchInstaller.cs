@@ -24,18 +24,23 @@ public sealed class PatchInstaller
     /// 按补丁计划安装。
     /// </summary>
     /// <param name="onGameFolderModified">
-    /// 第一次开始写游戏目录<b>之前</b>回调一次(启动原地 hpatchz、删除分组源文件、解压 krzip、移动普通资源)。
+    /// 第一次开始写游戏目录<b>之前</b>回调一次(启动原地 hpatchz、提交分组、解压 krzip、移动普通资源)。
     /// 调用方据此在取消时判断"游戏目录是否可能已被半改写";返回值里的
     /// <see cref="PatchInstallResult.GameFolderModified"/> 给出同样的信息(失败结果也带)。
     /// </param>
-    public async Task<PatchInstallResult> InstallAsync(
+    public Task<PatchInstallResult> InstallAsync(
         GamePatchPlan plan,
         string stagingDir,
         string gameRootDir,
         IReadOnlyList<GameFileEntry> patchFiles,
         IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default,
-        Action? onGameFolderModified = null)
+        Action? onGameFolderModified = null) =>
+        InstallPreparedAsync(plan, stagingDir, gameRootDir, patchFiles, progress, ct, new PatchSession(), onGameFolderModified);
+
+    internal async Task<PatchInstallResult> InstallPreparedAsync(GamePatchPlan plan, string stagingDir, string gameRootDir,
+        IReadOnlyList<GameFileEntry> patchFiles, IProgress<DownloadProgress>? progress, CancellationToken ct,
+        PatchSession session, Action? onGameFolderModified)
     {
         var modified = false;
         void MarkModified()
@@ -47,7 +52,7 @@ public sealed class PatchInstaller
             }
         }
 
-        var result = await InstallCoreAsync(plan, stagingDir, gameRootDir, patchFiles, progress, MarkModified, ct)
+        var result = await InstallCoreAsync(plan, stagingDir, gameRootDir, patchFiles, progress, MarkModified, session, ct)
             .ConfigureAwait(false);
         return modified ? result.WithGameFolderModified() : result;
     }
@@ -59,8 +64,15 @@ public sealed class PatchInstaller
         IReadOnlyList<GameFileEntry> patchFiles,
         IProgress<DownloadProgress>? progress,
         Action markModified,
+        PatchSession session,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        var batches = InstallSpace.Batches(gameRootDir, plan.DiffGroups);
+        long required;
+        try { required = InstallSpace.PatchPeak(plan, batches, stagingDir); }
+        catch (InvalidDataException ex) { return PatchInstallResult.Failed($"压缩包安装失败: {ex.Message}"); }
+        if (InstallSpace.Check(gameRootDir, required) is { } shortage) return PatchInstallResult.Stop(shortage);
         if (plan.DiffPackages.Count > 0 || plan.DiffGroups.Count > 0)
         {
             var hpatchz = FindHpatchz();
@@ -76,14 +88,14 @@ public sealed class PatchInstaller
                 ct.ThrowIfCancellationRequested();
                 ReportStage(progress, $"正在合成差分包 ({i + 1}/{plan.DiffPackages.Count})…", package.Package.Path,
                     plan.DiffPackages.Count > 0 ? (i + 1) * 100.0 / plan.DiffPackages.Count : null);
-                var diffPath = GetStagedPath(stagingDir, package.Package.Path);
+                var diffPath = GetStagedPath(stagingDir, package.Package.StagedPath);
                 if (!File.Exists(diffPath))
                 {
                     return PatchInstallResult.Failed($"差分包不存在: {package.Package.Path}");
                 }
-                if (!HasFreeSpace(gameRootDir, package.Package.Size))
+                if (InstallSpace.Check(gameRootDir, Math.Max(package.Package.Size, package.Entries.Sum(e => e.Size))) is { } error)
                 {
-                    return PatchInstallResult.Failed($"差分安装空间不足: 需要 {FormatBytes(package.Package.Size)}");
+                    return PatchInstallResult.Stop(error);
                 }
                 // krdiff 的输出目录就是游戏目录(原地改写):进程一启动就视为已动过游戏目录。
                 markModified();
@@ -96,7 +108,8 @@ public sealed class PatchInstaller
 
             if (plan.DiffGroups.Count > 0)
             {
-                var groupResult = await InstallGroupsAsync(hpatchz, plan.DiffGroups, stagingDir, gameRootDir, progress, markModified, ct)
+                var groupResult = await InstallGroupsAsync(batches, stagingDir, gameRootDir, progress, markModified, session,
+                    (diff, output, token) => ApplyDiffAsync(hpatchz, gameRootDir, diff, output, token), ct)
                     .ConfigureAwait(false);
                 if (!groupResult.Success)
                 {
@@ -111,7 +124,7 @@ public sealed class PatchInstaller
             ct.ThrowIfCancellationRequested();
             ReportStage(progress, $"正在解压压缩包 ({i + 1}/{plan.ZipPackages.Count})…", zip.Package.Path,
                 plan.ZipPackages.Count > 0 ? (i + 1) * 100.0 / plan.ZipPackages.Count : null);
-            var zipPath = GetStagedPath(stagingDir, zip.Package.Path);
+            var zipPath = GetStagedPath(stagingDir, zip.Package.StagedPath);
             if (!File.Exists(zipPath))
             {
                 return PatchInstallResult.Failed($"压缩包不存在: {zip.Package.Path}");
@@ -131,15 +144,44 @@ public sealed class PatchInstaller
         if (ordinary.Length > 0)
         {
             ReportStage(progress, $"正在安装资源文件 ({ordinary.Length} 个)…");
+            var deferred = ordinary.Where(session.Deferred.Contains).ToArray();
+            if (deferred.Length > 0)
+            {
+                var bad = new System.Collections.Concurrent.ConcurrentBag<GameFileEntry>();
+                var good = new System.Collections.Concurrent.ConcurrentBag<(GameFileEntry File, string Path, DateTime Written)>();
+                await Parallel.ForEachAsync(deferred, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 4 },
+                    (file, token) =>
+                    {
+                        var path = GetStagedPath(stagingDir, file.StagedPath);
+                        var written = File.GetLastWriteTimeUtc(path);
+                        token.ThrowIfCancellationRequested();
+                        // 普通包的整文件 MD5 与目标清单可直接对照,不能把分片通过冒充整文件 MD5 通过。
+                        if (string.IsNullOrWhiteSpace(file.Md5))
+                        {
+                            if (!FileDownloader.LocalFileMatches(path, file, token)) bad.Add(file);
+                        }
+                        else if (FileDownloader.VerifyLocalFile(path, file)) good.Add((file, path, written));
+                        else bad.Add(file);
+                        return ValueTask.CompletedTask;
+                    }).ConfigureAwait(false);
+                if (!bad.IsEmpty && await session.RepairAsync(stagingDir, bad.ToArray(), progress, ct).ConfigureAwait(false) is { } error)
+                    return PatchInstallResult.Stop(error);
+                foreach (var (file, path, written) in good) session.Remember(path, file.Size, file.Md5, written);
+            }
+            ct.ThrowIfCancellationRequested();
             markModified();
             var fileResult = await Task.Run(
-                () => _fileInstaller.InstallFilesFromStaging(stagingDir, gameRootDir, ordinary),
+                () => _fileInstaller.InstallPreparedFiles(stagingDir, gameRootDir, ordinary, session),
                 ct).ConfigureAwait(false);
             if (fileResult.Failures.Count > 0)
             {
                 return PatchInstallResult.Failed($"普通资源安装失败: {fileResult.Failures[0]}");
             }
             installed = fileResult.Installed;
+            foreach (var file in deferred)
+            {
+                session.Transfer(GetStagedPath(stagingDir, file.StagedPath), SafeCombine(gameRootDir, file.Path));
+            }
         }
 
         // deleteFiles 延后到目标版本完整清单校验成功后由 GameUpdater 执行。
@@ -152,89 +194,94 @@ public sealed class PatchInstaller
         || path.EndsWith(".krpdiff", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".krzip", StringComparison.OrdinalIgnoreCase);
 
-    private async Task<PatchInstallResult> InstallGroupsAsync(
-        string hpatchz,
-        IReadOnlyList<GamePatchGroup> groups,
+    internal async Task<PatchInstallResult> InstallGroupsAsync(
+        IReadOnlyList<PatchBatch> batches,
         string stagingDir,
         string gameRootDir,
         IProgress<DownloadProgress>? progress,
         Action markModified,
+        PatchSession session,
+        Func<string, string, CancellationToken, Task<PatchInstallResult>> apply,
         CancellationToken ct)
     {
         // 与 Haiyu 一致:分组差分输出位于游戏盘,避免预载目录在另一盘时耗尽错误磁盘。
         var tempRoot = Path.Combine(gameRootDir, GamePathResolver.PatchTempDirName, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempRoot);
+        var groups = batches.SelectMany(b => b.Groups).ToArray();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<bool>? ahead = null;
+        Task<bool> VerifyAsync(GameFileEntry file) => !session.Deferred.Contains(file)
+            ? Task.FromResult(true)
+            : Task.Run(() => FileDownloader.LocalFileMatches(GetStagedPath(stagingDir, file.StagedPath), file, stop.Token), stop.Token);
         try
         {
-            // Haiyu 先完成所有 group diff,再统一替换源文件;避免后续差分失去旧版本输入。
-            var sourcesToDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var generatedFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            for (var gi = 0; gi < groups.Count; gi++)
+            var gi = 0;
+            foreach (var batch in batches)
             {
-                var group = groups[gi];
                 ct.ThrowIfCancellationRequested();
-                ReportStage(progress, $"正在合成分组差分 ({gi + 1}/{groups.Count})…", group.Package.Path,
-                    groups.Count > 0 ? (gi + 1) * 100.0 / groups.Count : null);
-                var diffPath = GetStagedPath(stagingDir, group.Package.Path);
-                if (!File.Exists(diffPath))
+                if (batch.Groups.Length > 1 && InstallSpace.Check(gameRootDir, batch.Output) is { } shortage)
+                    return PatchInstallResult.Stop(shortage);
+                var generatedFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var group in batch.Groups)
                 {
-                    return PatchInstallResult.Failed($"分组差分包不存在: {group.Package.Path}");
-                }
-                var outputBytes = group.DestinationFiles.Sum(file => file.Size);
-                if (!HasFreeSpace(gameRootDir, outputBytes))
-                {
-                    return PatchInstallResult.Failed($"分组差分空间不足: 需要 {FormatBytes(outputBytes)}");
-                }
-
-                var result = await ApplyDiffAsync(hpatchz, gameRootDir, diffPath, tempRoot, ct).ConfigureAwait(false);
-                if (!result.Success)
-                {
-                    return result;
-                }
-
-                foreach (var source in group.SourceFiles)
-                {
-                    sourcesToDelete.Add(SafeCombine(gameRootDir, source.Path));
-                }
-                foreach (var destination in group.DestinationFiles)
-                {
-                    var generated = SafeCombine(tempRoot, destination.Path);
-                    if (!File.Exists(generated))
+                    ct.ThrowIfCancellationRequested();
+                    var file = group.Package;
+                    var diffPath = GetStagedPath(stagingDir, file.StagedPath);
+                    if (session.Deferred.Contains(file))
                     {
-                        return PatchInstallResult.Failed($"分组差分未生成目标文件: {destination.Path}");
+                        ReportStage(progress, CoreStrings.F("Core.Updater.CheckPatch", "正在校验差分包 {0}/{1}…", gi + 1, groups.Length),
+                            file.Path, gi * 100.0 / groups.Length);
+                        var valid = await (ahead ?? VerifyAsync(file)).ConfigureAwait(false);
+                        ahead = null;
+                        if (!valid && await session.RepairAsync(stagingDir, [file], progress, ct).ConfigureAwait(false) is { } error)
+                            return PatchInstallResult.Stop(error);
                     }
-                    if (!string.IsNullOrWhiteSpace(destination.Md5)
-                        && !FileDownloader.VerifyLocalFile(generated, new GameFileEntry
-                        {
-                            Path = destination.Path,
-                            Size = destination.Size,
-                            Md5 = destination.Md5,
-                        }))
-                    {
-                        return PatchInstallResult.Failed($"分组差分目标校验失败: {destination.Path}");
-                    }
-                    generatedFiles[generated] = SafeCombine(gameRootDir, destination.Path);
-                }
-            }
+                    if (!File.Exists(diffPath)) return PatchInstallResult.Failed($"分组差分包不存在: {file.Path}");
+                    // 只预读下一包,不让整个缓存的哈希挡在首组合成之前。补下坏包仍在前台串行处理。
+                    if (++gi < groups.Length) ahead = VerifyAsync(groups[gi].Package);
+                    ReportStage(progress, $"正在合成分组差分 ({gi}/{groups.Length})…", file.Path, (gi - 1) * 100.0 / groups.Length);
+                    ct.ThrowIfCancellationRequested();
+                    if (InstallSpace.Check(gameRootDir, group.DestinationFiles.Sum(f => f.Size)) is { } errorBeforeApply)
+                        return PatchInstallResult.Stop(errorBeforeApply);
+                    var result = await apply(diffPath, tempRoot, ct).ConfigureAwait(false);
+                    if (!result.Success) return result;
 
-            // 分组差分只往临时目录输出;从这里开始才真正改动游戏目录(删源文件、移入生成文件)。
-            markModified();
-            foreach (var source in sourcesToDelete)
-            {
-                if (File.Exists(source))
-                {
-                    File.Delete(source);
+                    foreach (var destination in group.DestinationFiles)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var generated = SafeCombine(tempRoot, destination.Path);
+                        var target = SafeCombine(gameRootDir, destination.Path);
+                        var entry = new GameFileEntry { Path = destination.Path, Size = destination.Size, Md5 = destination.Md5 };
+                        var written = File.GetLastWriteTimeUtc(generated);
+                        if (!entry.HasIntegrityData || !FileDownloader.LocalFileMatches(generated, entry, ct))
+                            return PatchInstallResult.Failed($"分组差分目标校验失败: {destination.Path}");
+                        generatedFiles.Add(target, generated);
+                        session.Remember(target, entry.Size, entry.Md5, written);
+                    }
                 }
+                // 先逐个覆盖,全部成功后才删只作输入的旧文件。不能先清空原路径再移动。
+                ct.ThrowIfCancellationRequested();
+                markModified();
+                foreach (var (target, generated) in generatedFiles)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Move(generated, target, overwrite: true);
+                }
+                foreach (var source in batch.Sources)
+                    if (!generatedFiles.ContainsKey(source) && File.Exists(source)) File.Delete(source);
             }
-            foreach (var (generated, target) in generatedFiles)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(generated, target, overwrite: true);
-            }
+            ReportStage(progress, $"正在合成分组差分 ({gi}/{groups.Length})…", stagePercent: 100);
             return PatchInstallResult.Succeeded(0);
         }
         finally
         {
+            await stop.CancelAsync().ConfigureAwait(false);
+            if (ahead is not null)
+            {
+                try { await ahead.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                catch (Exception ex) { _logger.LogDebug(ex, "未使用的差分预读失败"); }
+            }
             try
             {
                 if (Directory.Exists(tempRoot))
@@ -383,40 +430,6 @@ public sealed class PatchInstaller
         return candidates.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
     }
 
-    private static bool HasFreeSpace(string path, long requiredBytes)
-    {
-        if (requiredBytes <= 0)
-        {
-            return true;
-        }
-        try
-        {
-            var root = Path.GetPathRoot(Path.GetFullPath(path));
-            return !string.IsNullOrWhiteSpace(root) && new DriveInfo(root).AvailableFreeSpace >= requiredBytes;
-        }
-        catch
-        {
-            return true;
-        }
-    }
-
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024)
-        {
-            return $"{bytes} B";
-        }
-        var units = new[] { "KB", "MB", "GB", "TB" };
-        var value = (double)bytes;
-        var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit++;
-        }
-        return $"{value:0.##} {units[unit]}";
-    }
-
     private static string GetStagedPath(string stagingDir, string relative) =>
         GameFilePath.CombineUnderRoot(stagingDir, relative);
 
@@ -441,6 +454,8 @@ public sealed class PatchInstallResult
 
     public static PatchInstallResult Succeeded(int installed) => new() { Success = true, Installed = installed };
     public static PatchInstallResult Failed(string message) => new() { Success = false, Message = message };
+    internal bool StopWithoutFallback { get; private init; }
+    internal static PatchInstallResult Stop(string message) => new() { Message = message, StopWithoutFallback = true };
 
     /// <summary>复制一份并标记 <see cref="GameFolderModified"/> = true。</summary>
     internal PatchInstallResult WithGameFolderModified() => new()
@@ -448,6 +463,7 @@ public sealed class PatchInstallResult
         Success = Success,
         Installed = Installed,
         Message = Message,
+        StopWithoutFallback = StopWithoutFallback,
         GameFolderModified = true,
     };
 }

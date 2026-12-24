@@ -85,10 +85,11 @@ public class TowerReminderPolicyTests
     // ---------- 完成度换算 ----------
 
     [Fact]
-    public void DeepTowerStars_SumsAllDifficulties()
+    public void EvaluateDeepTower_FullSeason_Clear_Ignores_Incomplete_Permanent_Difficulty()
     {
         var data = new TowerSeasonData
         {
+            SeasonEndTime = Millis(TimeSpan.FromDays(2)),
             DifficultyList =
             [
                 new TowerSeasonDifficulty
@@ -103,17 +104,47 @@ public class TowerReminderPolicyTests
                 new TowerSeasonDifficulty
                 {
                     Difficulty = 3,
-                    TowerAreaList = [new TowerSeasonArea { MaxStar = 12, Star = 3 }],
+                    TowerAreaList =
+                    [
+                        new TowerSeasonArea { MaxStar = 12, Star = 12 },
+                        new TowerSeasonArea { MaxStar = 6, Star = 6 },
+                    ],
                 },
             ],
         };
 
         var progress = TowerReminderPolicy.DeepTowerStars(data);
         Assert.NotNull(progress);
-        Assert.Equal(24, progress!.Done);
-        Assert.Equal(36, progress.Total);
+        Assert.Equal(18, progress!.Done);
+        Assert.Equal(18, progress.Total);
         Assert.Equal(TowerProgressUnit.Stars, progress.Unit);
-        Assert.False(progress.IsComplete);
+        Assert.Null(TowerReminderPolicy.EvaluateDeepTower(Now, data));
+    }
+
+    [Fact]
+    public void EvaluateDeepTower_NewSeason_With_Partial_Progress_Still_Reminds()
+    {
+        var data = new TowerSeasonData
+        {
+            SeasonEndTime = Millis(TimeSpan.FromDays(1)),
+            DifficultyList =
+            [
+                new TowerSeasonDifficulty
+                {
+                    Difficulty = 3,
+                    TowerAreaList =
+                    [
+                        new TowerSeasonArea { MaxStar = 12, Star = 12 },
+                        new TowerSeasonArea { MaxStar = 6, Star = 5 },
+                    ],
+                },
+            ],
+        };
+        var reminder = TowerReminderPolicy.EvaluateDeepTower(Now.AddDays(28), data);
+        Assert.NotNull(reminder);
+        Assert.Equal(TowerKind.DeepTower, reminder.Kind);
+        Assert.Equal(Now.AddDays(29), reminder.EndAt);
+        Assert.Equal(new TowerProgress(17, 18, TowerProgressUnit.Stars), reminder.Progress);
     }
 
     [Fact]
@@ -126,7 +157,7 @@ public class TowerReminderPolicyTests
             [
                 new TowerSeasonDifficulty
                 {
-                    Difficulty = 1,
+                    Difficulty = 3,
                     TowerAreaList = [new TowerSeasonArea { MaxStar = 12, Star = 15 }],
                 },
             ],
@@ -137,22 +168,23 @@ public class TowerReminderPolicyTests
         Assert.True(progress.IsComplete);
     }
 
-    [Theory]
-    [InlineData(0)] // 没有 maxStar:完成度不可判定
-    public void DeepTowerStars_UnknownTotal_ReturnsNull(int maxStar)
+    [Fact]
+    public void EvaluateDeepTower_Incomplete_Snapshot_Does_Not_Remind()
     {
         var data = new TowerSeasonData
         {
+            SeasonEndTime = Millis(TimeSpan.FromDays(2)),
             DifficultyList =
             [
+                new TowerSeasonDifficulty { Difficulty = 1, TowerAreaList = [new() { MaxStar = 12, Star = 3 }] },
                 new TowerSeasonDifficulty
                 {
-                    Difficulty = 1,
-                    TowerAreaList = [new TowerSeasonArea { MaxStar = maxStar, Star = 3 }],
+                    Difficulty = 3,
+                    TowerAreaList = [new() { MaxStar = 12, Star = 11 }, new() { MaxStar = 0 }],
                 },
             ],
         };
-        Assert.Null(TowerReminderPolicy.DeepTowerStars(data));
+        Assert.Null(TowerReminderPolicy.EvaluateDeepTower(Now, data));
     }
 
     [Fact]
@@ -332,7 +364,8 @@ public class TowerReminderPolicyTests
         var endUtc = new DateTime(2026, 10, 29, 20, 0, 0, DateTimeKind.Utc);
         var a = new TowerSeasonExpiry(TowerKind.Slash, TimeSpan.FromHours(1), endUtc.AddSeconds(-30), null);
         var b = new TowerSeasonExpiry(TowerKind.Slash, TimeSpan.FromHours(1), endUtc.AddSeconds(30), null);
-        Assert.Equal("tower:Slash:20261030", TowerReminderPolicy.ReminderKey(a));
-        Assert.Equal(TowerReminderPolicy.ReminderKey(a), TowerReminderPolicy.ReminderKey(b));
+        Assert.Equal("tower:Slash:20261030:123", TowerReminderPolicy.ReminderKey(a, "123"));
+        Assert.Equal(TowerReminderPolicy.ReminderKey(a, "123"), TowerReminderPolicy.ReminderKey(b, "123"));
+        Assert.NotEqual(TowerReminderPolicy.ReminderKey(a, "123"), TowerReminderPolicy.ReminderKey(a, "456"));
     }
 }

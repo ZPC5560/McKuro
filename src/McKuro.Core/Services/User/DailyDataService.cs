@@ -77,6 +77,7 @@ public sealed class DailyDataService
             }
 
             // 合并账号资料(昵称/等级/头像,来自库街区 gamer 角色条目)
+            daily.RoleId = roleId;
             daily.RoleName = string.IsNullOrWhiteSpace(daily.RoleName) ? role.RoleName : daily.RoleName;
             daily.Level = int.TryParse(role.GameLevel, out var gamerLevel) ? gamerLevel : 0;
             daily.HeadUrl = string.IsNullOrWhiteSpace(role.HeadPhotoUrl) ? role.GameHeadUrl : role.HeadPhotoUrl;

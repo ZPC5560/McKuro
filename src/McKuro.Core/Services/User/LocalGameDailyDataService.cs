@@ -465,6 +465,9 @@ public sealed class LocalGameDailyDataService
     private static RoleDailyData MapToDaily(PcRoleItem? role, string roleName, string roleId)
     {
         var b = role?.Base;
+        var weeklyDone = b?.WeeklyInstCount is >= 0 and { } remaining
+            ? (int?)UserProfile.WeeklyRemainingToDone(remaining, UserProfile.WeeklyFallbackLimit)
+            : null;
         return new RoleDailyData
         {
             RoleId = roleId,
@@ -498,12 +501,12 @@ public sealed class LocalGameDailyDataService
             // Name 留空:首页 AddItem 会回退到本地化文案(Home.ItemWeekly)。
             // 口径差异(已知,可接受):库街区链路用数据中心 weeklyInstCountLimit(实测出现过 2),
             // 本链路固定兜底 3 —— 同一账号在两条链路下分母可能不同,提醒的"还剩 N 次"最多多报一次。
-            WeeklyData = b is null ? null : new RoleDailyDetail
+            WeeklyData = weeklyDone is { } done ? new RoleDailyDetail
             {
-                Cur = UserProfile.WeeklyRemainingToDone(b.WeeklyInstCount, UserProfile.WeeklyFallbackLimit),
+                Cur = done,
                 Total = UserProfile.WeeklyFallbackLimit,
-                Value = $"{UserProfile.WeeklyRemainingToDone(b.WeeklyInstCount, UserProfile.WeeklyFallbackLimit)}/{UserProfile.WeeklyFallbackLimit}",
-            },
+                Value = $"{done}/{UserProfile.WeeklyFallbackLimit}",
+            } : null,
             BattlePassData = role?.BattlePass is null ? null :
             [
                 new RoleDailyDetail { Name = "战令等级", Cur = role.BattlePass.Level, Total = 0, Value = $"LV.{role.BattlePass.Level}" },
@@ -600,7 +603,7 @@ public sealed class PcRoleBase
     [JsonPropertyName("Level")] public int Level { get; set; }
     [JsonPropertyName("WorldLevel")] public int WorldLevel { get; set; }
     [JsonPropertyName("RoleNum")] public int RoleNum { get; set; }
-    [JsonPropertyName("WeeklyInstCount")] public int WeeklyInstCount { get; set; }
+    [JsonPropertyName("WeeklyInstCount")] public int? WeeklyInstCount { get; set; }
     [JsonPropertyName("ActiveDays")] public int ActiveDays { get; set; }
     [JsonPropertyName("CreatTime")] public long CreatTime { get; set; }
 }

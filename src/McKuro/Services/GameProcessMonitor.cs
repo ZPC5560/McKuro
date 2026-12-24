@@ -76,6 +76,19 @@ public sealed class GameProcessMonitor : IDisposable
         }
     }
 
+    /// <summary>
+    /// 测试/诊断用受控状态切换:直接设置监控状态并触发与真实会话相同的状态事件。
+    /// 不探测进程、不启停内部计时器；生产路径不使用。
+    /// </summary>
+    internal void RaiseStateForTesting(GameSessionState state)
+    {
+        lock (_gate)
+        {
+            _state = state;
+        }
+        StateChanged?.Invoke(state);
+    }
+
     /// <param name="isAlive">进程存活探测(可注入测试;默认按进程名探测)。</param>
     /// <param name="now">时钟(可注入测试;默认 DateTime.Now)。</param>
     /// <param name="inGameWindow">「游戏中」稳定窗口(默认 20 秒)。</param>

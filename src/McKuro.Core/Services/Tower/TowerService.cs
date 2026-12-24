@@ -348,8 +348,8 @@ public sealed class TowerService
     /// </remarks>
     private const int DataCenterRefreshMinIntervalSeconds = 15;
 
-    /// <summary>上次请求 refreshData 的时刻(服务是单例,进程内共享)。</summary>
-    private DateTime _lastDataCenterRefreshAt = DateTime.MinValue;
+    private readonly object _refreshGate = new();
+    private (string RoleId, string? ServerId, DateTime At, Task<bool> Result)? _lastRefresh;
 
     /// <summary>
     /// 请求服务端重新抓取该角色的游戏数据(<c>refreshData</c>)。
@@ -359,29 +359,45 @@ public sealed class TowerService
     /// 而调一次 refreshData 后同一接口立刻返回新配队)。角色页的"同步"早就走这条路
     /// (见 <c>RoleDataService.LoadRolesAsync</c>),塔页此前从没调过 —— 这是漏掉的一环。
     /// </para>
-    /// <para>失败(含风控拦截)只告警不阻断:旧快照也好过整页没数据。</para>
+    /// <para>同一角色短时间内共享刷新结果;页面可展示旧快照,提醒则不能把它当作未完成的证据。</para>
     /// </summary>
-    private async Task TryRefreshDataCenterAsync(
+    private async Task<bool> TryRefreshDataCenterAsync(
         string accessToken, string deviceId, string roleId, string? serverId, CancellationToken ct)
     {
-        var elapsed = DateTime.Now - _lastDataCenterRefreshAt;
-        if (elapsed < TimeSpan.FromSeconds(DataCenterRefreshMinIntervalSeconds))
+        ct.ThrowIfCancellationRequested();
+        Task<bool> refresh;
+        lock (_refreshGate)
         {
-            _logger.LogInformation("Tower: 跳过 refreshData({Elapsed:F0} 秒前刚刷新过,最小间隔 {Min} 秒)",
-                elapsed.TotalSeconds, DataCenterRefreshMinIntervalSeconds);
-            return;
+            var now = DateTime.UtcNow;
+            if (_lastRefresh is { } last && last.RoleId == roleId && last.ServerId == serverId
+                && (!last.Result.IsCompleted || now - last.At < TimeSpan.FromSeconds(DataCenterRefreshMinIntervalSeconds)))
+            {
+                refresh = last.Result;
+            }
+            else
+            {
+                refresh = RefreshDataCenterAsync(accessToken, deviceId, roleId, serverId, ct);
+                _lastRefresh = (roleId, serverId, now, refresh);
+            }
         }
-        _lastDataCenterRefreshAt = DateTime.Now;
+        return await refresh.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> RefreshDataCenterAsync(
+        string accessToken, string deviceId, string roleId, string? serverId, CancellationToken ct)
+    {
         try
         {
             var ok = await _api.RefreshDataAsync(accessToken, deviceId, roleId, serverId ?? "", ct: ct).ConfigureAwait(false);
             _logger.LogInformation("Tower: refreshData {Result}",
-                ok ? "成功(服务端已重新抓取游戏数据)" : "未生效(沿用服务端现有快照)");
+                ok ? "成功(服务端已重新抓取游戏数据)" : "未生效");
+            return ok;
         }
         catch (Exception ex)
         {
-            // 包括取消在内一律不阻断本页加载:刷新只是"尽量新",拿不到就按现有快照走
-            _logger.LogWarning(ex, "Tower: refreshData 请求异常(不阻断本页加载)");
+            // 共享任务发起方取消时,其他调用不能把这次刷新视为成功。
+            _logger.LogWarning(ex, "Tower: refreshData 请求异常");
+            return false;
         }
     }
 
@@ -389,7 +405,7 @@ public sealed class TowerService
     /// <summary>
     /// 赛季临期提醒专用:只拉三个赛季制玩法(深塔/海墟/矩阵)的结束时间与完成度。
     /// <para>
-    /// 与 <see cref="GetTowerDataAsync"/> 共用同一套 accessToken 换取流程,但不请求全息战略/地图探索,
+    /// 与 <see cref="GetTowerDataAsync"/> 共用 accessToken 换取和快照刷新流程,但不请求全息战略/地图探索,
     /// 也不落库矩阵历史 —— 提醒链路的副作用必须为零,否则"后台每几小时跑一次"会变成
     /// "后台每几小时往历史表里塞一条记录"。
     /// </para>
@@ -409,7 +425,8 @@ public sealed class TowerService
         {
             return new TowerSeasonSnapshot(null, null, null, CoreStrings.T("Core.Tower.RoleListFailed", "获取角色列表失败"), "");
         }
-        var roleId = PickRole(gamer.Data, ConfiguredRoleId).RoleId ?? "";
+        var role = PickRole(gamer.Data, ConfiguredRoleId);
+        var roleId = role.RoleId ?? "";
         if (string.IsNullOrEmpty(roleId))
         {
             return new TowerSeasonSnapshot(null, null, null, CoreStrings.T("Core.Tower.NoRoleId", "角色 ID 为空"), "");
@@ -422,6 +439,12 @@ public sealed class TowerService
         {
             return new TowerSeasonSnapshot(null, null, null,
                 CoreStrings.T("Core.Tower.TokenFailed", "获取访问令牌失败(Token 可能已失效)"), roleId);
+        }
+
+        if (!await TryRefreshDataCenterAsync(accessToken, deviceId, roleId, role.ServerId, ct).ConfigureAwait(false))
+        {
+            // 刷新不成功时不发临期提醒:旧快照可能仍显示玩家已经打完的挑战为未完成。
+            return new TowerSeasonSnapshot(null, null, null, "refreshData failed", roleId);
         }
 
         TowerSeasonData? tower = null;
@@ -480,10 +503,11 @@ public sealed class TowerService
             Remain(tower?.SeasonEndTime), Remain(matrix?.EndTime), Remain(slash?.SeasonEndTime));
         // 完成度明细:提醒是否被"已满额完成"抑制。三者的完成度口径各不相同,一旦口径错
         // 就会变成"赛季快结束了却一条提醒都没有"(矩阵曾把"参与过"当成"打满")。
+        var towerStars = TowerReminderPolicy.DeepTowerStars(tower);
         _logger.LogInformation(
             "提醒: 完成度明细 | 深塔星{TS}/{TSMax} | 海墟难度1 {SS}/{SSMax} | 矩阵逐模式[{NT}]",
-            tower?.DifficultyList?.Sum(d => d.TowerAreaList?.Sum(a => a.Star) ?? 0) ?? -1,
-            tower?.DifficultyList?.Sum(d => d.TowerAreaList?.Sum(a => a.MaxStar) ?? 0) ?? -1,
+            towerStars?.Done ?? -1,
+            towerStars?.Total ?? -1,
             slash?.DifficultyList?.FirstOrDefault(d => d.Difficulty == 1)?.AllScore ?? -1,
             slash?.DifficultyList?.FirstOrDefault(d => d.Difficulty == 1)?.MaxScore ?? -1,
             string.Join(" ", matrix?.ModeDetails?.Select(m =>

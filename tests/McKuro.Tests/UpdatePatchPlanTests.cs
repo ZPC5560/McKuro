@@ -47,12 +47,14 @@ public class UpdatePatchPlanTests
       "resourcePacks": {
         "common": {
           "version": "{{packVersion}}", "indexFile": "g/common/indexFile.json", "baseUrl": "g/common/zip/",
+          "unCompressSize": 55000,
           "patchConfig": [ { "version": "{{fromVersion}}", "size": 1000,
                              "indexFile": "g/common/{{fromVersion}}/indexFile.json",
                              "baseUrl": "g/common/{{fromVersion}}/resources", "indexFileMd5": "m1" } ]
         },
         "hd": {
           "version": "{{packVersion}}", "indexFile": "g/hd/indexFile.json", "baseUrl": "g/hd/zip/",
+          "unCompressSize": 47000,
           "patchConfig": [ { "version": "{{fromVersion}}", "size": 2000,
                              "indexFile": "g/hd/{{fromVersion}}/indexFile.json",
                              "baseUrl": "g/hd/{{fromVersion}}/resources", "indexFileMd5": "m2" } ]
@@ -82,6 +84,8 @@ public class UpdatePatchPlanTests
         Assert.Equal(Cdn + "g/common/3.7.1/indexFile.json", common.PatchIndexUrl);
         Assert.Equal(Cdn + "g/common/3.7.1/resources", common.BaseUrl);
         Assert.Equal(3000, plan.DownloadBytes);
+        Assert.Equal(102000L, plan.InstalledSize.FullBytes);
+        Assert.Null(plan.InstalledSize.MinimalBytes);
     }
 
     [Fact]

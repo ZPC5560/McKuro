@@ -581,7 +581,16 @@ public sealed class KujiequApiClient
         }
         try
         {
-            return JsonSerializer.Deserialize(data.GetRawText(), UserJsonContext.Default.RoleDailyData);
+            var daily = JsonSerializer.Deserialize(data.GetRawText(), UserJsonContext.Default.RoleDailyData);
+            // 周次数缺失时,不能把反序列化默认的 0 当成「已用完本周次数」。
+            if (daily?.WeeklyData is not null
+                && (!data.TryGetProperty("weeklyData", out var weekly)
+                    || !weekly.TryGetProperty("cur", out var count) || count.ValueKind != JsonValueKind.Number
+                    || !count.TryGetInt32(out var remaining) || remaining < 0))
+            {
+                daily.WeeklyData = null;
+            }
+            return daily;
         }
         catch (Exception ex)
         {

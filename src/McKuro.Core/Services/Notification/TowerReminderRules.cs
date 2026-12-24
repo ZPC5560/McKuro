@@ -94,26 +94,29 @@ public static class TowerReminderPolicy
         return new TowerSeasonExpiry(kind, remaining, now.Add(remaining), progress);
     }
 
+    /// <summary>逆境深塔只在已确认当期深境区有未拿满的星数时提醒。</summary>
+    public static TowerSeasonExpiry? EvaluateDeepTower(DateTime now, TowerSeasonData? data)
+        => DeepTowerStars(data) is { } progress
+            ? Evaluate(TowerKind.DeepTower, now, data?.SeasonEndTime, progress)
+            : null;
+
     /// <summary>
-    /// 逆境深塔完成度:全部难度的「已得星 / 满额星」之和。
-    /// 接口未给出任何满额星(<c>maxStar</c> 全为 0)时返回 null(完成度不可判定)。
+    /// 逆境深塔当期完成度:与塔页显示赛季倒计时的深境区(difficulty=3)一致。
+    /// 常驻难度的进度与本期刷新无关;深境区缺少分区或满额星时完成度不可判定。
     /// </summary>
     public static TowerProgress? DeepTowerStars(TowerSeasonData? data)
     {
         var areas = data?.DifficultyList?
+            .Where(d => d.Difficulty == 3)
             .SelectMany(d => d.TowerAreaList ?? [])
             .ToList();
-        if (areas is not { Count: > 0 })
+        if (areas is not { Count: > 0 } || areas.Any(a => a.MaxStar <= 0))
         {
             return null;
         }
         var max = areas.Sum(a => a.MaxStar);
-        if (max <= 0)
-        {
-            return null;
-        }
         // 已得星钳到满额:接口偶发单区 star 超过 maxStar(三星楼层显示 4),不钳会让进度像"超额完成"
-        var done = areas.Sum(a => Math.Clamp(a.Star, 0, Math.Max(a.MaxStar, 0)));
+        var done = areas.Sum(a => Math.Clamp(a.Star, 0, a.MaxStar));
         return new TowerProgress(done, max, TowerProgressUnit.Stars);
     }
 
@@ -207,7 +210,8 @@ public static class TowerReminderPolicy
     /// 本机日期来回翻转,同一期换出两个 Key、重复提醒。服务器日期离 04:00 边界很远,不受抖动影响。
     /// </para>
     /// </summary>
-    public static string ReminderKey(TowerSeasonExpiry expiry)
+    public static string ReminderKey(TowerSeasonExpiry expiry, string? roleId = null)
         => string.Create(CultureInfo.InvariantCulture,
-            $"tower:{expiry.Kind}:{ReminderWindows.ToServerTime(expiry.EndAt):yyyyMMdd}");
+            $"tower:{expiry.Kind}:{ReminderWindows.ToServerTime(expiry.EndAt):yyyyMMdd}")
+            + (string.IsNullOrEmpty(roleId) ? "" : $":{roleId}");
 }

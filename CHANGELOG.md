@@ -41,6 +41,46 @@
 
 单语命令仍可单独取：`extract <版本>` 出中文（历史行为不变），`extract <版本> --lang en` 出英文（缺失时回退中文并向 stderr 告警），`has-lang <版本> en` 用退出码回答该版有没有英文（CI 用它决定是否拼双语）。
 
+## [1.4.0] - 2026-12-24
+
+### Added
+
+- **复用官方启动器的预下载缓存**：识别对应渠道、版本和画质的已完成预载；符合条件的旧 McKuro 预载也可迁入共享缓存，不必重新下载。
+- **预下载完成提示与安装体积预估**：选择全量或精简时，可查看更新后的预计游戏大小；预下载完成后可按实际规格查看同一口径的估算。
+
+### Changed
+
+- **预下载不再挡住当前版本**：开始下载后才显示完整进度卡；游戏运行时自动暂停，退出后只恢复由游戏触发的暂停。预载完成不会自动安装。
+- **降低差分更新的临时磁盘占用**：安装前检查可用空间，按差分依赖分批合成和替换，复用已校验文件；空间不足时给出所需、可用和缺少的容量。
+
+### Fixed
+
+- **正式更新不再重复询问下载规格**：目标版本已有可用预载时直接复用；全量更新后不显示「补全资源」，精简安装也只有当确实还有被跳过的文件时才显示。
+- **战歌同奏和逆境深塔完成后不再提醒**：周本按绑定角色的本周剩余次数判断，深塔按当期深境区成绩判断；缺少有效进度时不误发提醒。
+- **活动页区分暂无活动与加载失败**：活动和卡池从同一次请求读取；全部过期时显示空状态，而不是留下一张空白时间表。
+- **恢复旧版 Linux 的 SQLite 兼容性**：固定兼容的原生 SQLite 依赖，避免更新后在较旧的 Linux 发行版上无法启动。
+
+<!--en-->
+
+### Added
+
+- **Reuse the official launcher's pre-download cache**: completed pre-downloads are recognized for the matching channel, version, and quality tier. Compatible legacy McKuro pre-downloads can move into the shared cache without downloading again.
+- **Pre-download completion and installed-size estimates**: compare the estimated installed sizes for Full and Minimal, then view the estimate for the actual selection after the pre-download finishes.
+
+### Changed
+
+- **Keep the installed game playable during pre-downloads**: the full progress card appears only after downloading starts. Playing the game pauses the pre-download, and exiting resumes it only if the game caused the pause. The update is not installed automatically.
+- **Reduce temporary disk space for differential updates**: check free space before installation, apply patch groups in dependency order, and reuse verified files. If space is insufficient, show the required, available, and missing space.
+
+### Fixed
+
+- **Don't ask for a download size twice when installing an update**: reuse a usable pre-download for the target version. A Full update no longer offers to download optional resources; a Minimal installation shows that option only while skipped files are still missing.
+- **Stop reminders after weekly boss or Tower of Adversity completion**: use the bound character's remaining weekly attempts and the current Deep Tower results. Missing or unconfirmed progress no longer triggers a reminder.
+- **Distinguish an empty Events page from a loading failure**: fetch events and banners together, and show an empty state when nothing is active rather than a blank timeline.
+- **Restore SQLite compatibility on older Linux distributions**: pin compatible native SQLite dependencies to avoid startup failures on older distros.
+
+<!--/en-->
+
 ## [1.3.8.9] - 2026-12-13
 
 ### Added

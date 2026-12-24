@@ -376,7 +376,7 @@ public sealed partial class LauncherViewModel
 
     /// <summary>是否存在可删除的包(没有可删包时隐藏入口,不给空面板)。</summary>
     public bool HasDeletablePacks => ResourcePackItems.Any(p => p.CanDelete)
-        && AppServices.GameMonitor.State == GameSessionState.Idle;
+        && GameMonitor.State == GameSessionState.Idle;
 
     /// <summary>可回收的总空间文案(如「可回收 61.50 GB」);无则空。</summary>
     [ObservableProperty]
@@ -483,7 +483,7 @@ public sealed partial class LauncherViewModel
 
         // 游戏运行中禁止删除:文件被游戏占用会删不掉,而"删一半"会让安装处于不一致状态。
         // 只在按钮可见性上挡不够 —— 面板打开后用户仍可能去启动游戏,故命令入口再挡一次。
-        if (AppServices.GameMonitor.State != GameSessionState.Idle)
+        if (GameMonitor.State != GameSessionState.Idle)
         {
             StatusText = LanguageService.Format("Launcher.PackDeleteGameRunning");
             return;

@@ -343,7 +343,9 @@ public sealed partial class GameResourceViewModel : ViewModelBase
                 "McKuroRingOfficial", usage.OfficialBytes, _gameRootDir),
             (GameResourceCategory.Predownload, "Launcher.Resource.Predownload", "Launcher.Resource.PredownloadDesc",
                 "McKuroRingPredownload", usage.PredownloadBytes,
-                string.IsNullOrEmpty(_gameRootDir) ? null : Path.Combine(_gameRootDir, GamePathResolver.DiffDataDirName)),
+                string.IsNullOrEmpty(_gameRootDir) ? null : Path.Combine(_gameRootDir,
+                    Directory.Exists(Path.Combine(_gameRootDir, GamePathResolver.LauncherDownloadDirName))
+                        ? GamePathResolver.LauncherDownloadDirName : GamePathResolver.DiffDataDirName)),
             (GameResourceCategory.Logs, "Launcher.Resource.Logs", "Launcher.Resource.LogsDesc",
                 "McKuroRingLogs", usage.LogBytes,
                 string.IsNullOrEmpty(_gameRootDir) ? null : Path.Combine(_gameRootDir, GameResourceScanner.LogRelativePath)),

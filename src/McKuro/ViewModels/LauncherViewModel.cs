@@ -145,7 +145,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [ObservableProperty]
     private bool _hasPredownload;
 
-    /// <summary>预下载已完成(本地暂存完整,等待官方开放更新):按钮禁用并显示「预下载完成」。</summary>
+    /// <summary>预下载已完成:以独立的只读图标代替下载按钮,等待官方开放更新。</summary>
     [ObservableProperty]
     private bool _predownloadCompleted;
 
@@ -154,6 +154,14 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isDownloading;
+
+    /// <summary>
+    /// 正在执行的下载只是「预下载到 DiffData 暂存区」。预下载期间当前游戏版本的文件完全不变，
+    /// 因此不能拿它去禁用「启动游戏」；真正安装/更新、修复、画质切换等会改写游戏目录的操作
+    /// 仍由 <see cref="IsModifyingGameFiles"/> 拦住启动。
+    /// </summary>
+    [ObservableProperty]
+    private bool _isPredownloading;
 
     /// <summary>
     /// 任务已启动但还在「获取资源列表」阶段(清单/索引尚未回来,总量未知)。
@@ -172,7 +180,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     public bool ShowIndeterminateProgress => IsPreparing;
 
     /// <summary>下载是否处于暂停(对齐 Haiyu DownloadState.IsPaused)。</summary>
-    public bool DownloadPaused => AppServices.Downloader.IsPaused;
+    public bool DownloadPaused => DownloadEngine.IsPaused;
 
     /// <summary>暂停/继续按钮文案。</summary>
     public string PauseResumeText => DownloadPaused ? LanguageService.Format("Launcher.Resume") : LanguageService.Format("Launcher.Pause");
@@ -205,8 +213,46 @@ public sealed partial class LauncherViewModel : ViewModelBase
         ? (DownloadPaused ? LanguageService.Format("Launcher.Resume") : LanguageService.Format("Launcher.Pause"))
         : PredownloadCompleted ? LanguageService.Format("Launcher.PredownloadDone") : LanguageService.Format("Launcher.Predownload");
 
-    /// <summary>合并按钮是否可用:未下载时有预下载可用(已完成则禁用);下载中始终可用。</summary>
+    /// <summary>
+    /// 合并按钮是否可用:下载中始终可用；检测阶段有可预下载版本时可用，
+    /// 已下载完成而新版本尚未发布时禁用(避免重复触发)。
+    /// </summary>
     public bool PreDownloadButtonEnabled => IsDownloading || (HasPredownload && !PredownloadCompleted);
+
+    /// <summary>
+    /// 预下载与游戏进程的自动暂停状态:进入游戏时由本页暂停的下载才记在这里。
+    /// 用户手动暂停的下载不会被游戏退出误恢复；用户在游戏期间手动点「继续下载」后
+    /// 也会放弃自动归属，退出时不再二次干预。
+    /// </summary>
+    private bool _predownloadPausedByGame;
+
+    /// <summary>当前下载是否因游戏会话被自动暂停(供界面与测试区分手动暂停/自动暂停)。</summary>
+    public bool IsPredownloadPausedByGame =>
+        IsPredownloading && _predownloadPausedByGame && DownloadEngine.IsPaused;
+
+    /// <summary>
+    /// 本轮游戏会话中用户已明确在自动暂停后点了「继续下载」:本次游戏余下的启动完成/稳定窗口事件
+    /// 不得把预下载再次自动停住；退出游戏回到空闲时清除，下次进入游戏恢复自动暂停。
+    /// </summary>
+    private bool _predownloadAutoPauseOptOut;
+
+    partial void OnIsPredownloadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsPredownloadPausedByGame));
+        OnPropertyChanged(nameof(ShowLaunchButton));
+        OnPropertyChanged(nameof(ShowInstallUpdate));
+        NotifyOperationStateChanged();
+    }
+
+    /// <summary>把下载器的暂停门变化同步到合并按钮(暂停/继续、自动暂停标识)。</summary>
+    private void NotifyDownloadPausedChanged()
+    {
+        OnPropertyChanged(nameof(DownloadPaused));
+        OnPropertyChanged(nameof(PreDownloadButtonText));
+        OnPropertyChanged(nameof(PauseResumeText));
+        OnPropertyChanged(nameof(IsPredownloadPausedByGame));
+        OnPropertyChanged(nameof(ProgressSubText));
+    }
 
     partial void OnIsDownloadingChanged(bool value)
     {
@@ -216,6 +262,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(PreDownloadButtonVisible));
         OnPropertyChanged(nameof(IsPreDownloadActive));
         OnPropertyChanged(nameof(ShowDownloadCard));
+        OnPropertyChanged(nameof(ShowPredownloadEntry));
+        OnPropertyChanged(nameof(ShowPredownloadCompleted));
         // 下载中隐藏左下状态栏(进度卡已表达同样的信息)。
         OnPropertyChanged(nameof(ShowStatusBar));
         // 下载/安装期间隐藏资源等级小按钮/面板/画质包面板(与进度卡同列,避免重叠)
@@ -262,12 +310,16 @@ public sealed partial class LauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(PreDownloadButtonEnabled));
         OnPropertyChanged(nameof(ShowPreDownloadRing));
         OnPropertyChanged(nameof(ShowDownloadCard));
+        OnPropertyChanged(nameof(ShowPredownloadEntry));
+        UpdateLaunchButtonEnabled();
     }
 
     partial void OnPredownloadCompletedChanged(bool value)
     {
         OnPropertyChanged(nameof(PreDownloadButtonText));
         OnPropertyChanged(nameof(PreDownloadButtonEnabled));
+        OnPropertyChanged(nameof(ShowPredownloadEntry));
+        OnPropertyChanged(nameof(ShowPredownloadCompleted));
     }
 
     /// <summary>
@@ -282,13 +334,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     // ---------- 补全可选资源(精简版 → 完整) ----------
 
-    /// <summary>
-    /// 当前是否为「精简」安装且可以补全(可选资源分组缺失)。
-    /// <para>
-    /// 只以「服务端差分清单里的可选分组目标文件是否缺失」为准,而不是记住当初选了哪个规格 ——
-    /// 规格记录会随换目录/重装/旧版本覆盖而失真,文件在不在才是真的。
-    /// </para>
-    /// </summary>
+    /// <summary>当前版本确实因精简安装跳过了可选资源,且其中仍有本地缺失的文件。</summary>
     [ObservableProperty]
     private bool _canTopUpResources;
 
@@ -296,8 +342,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [ObservableProperty]
     private string _topUpSizeText = "";
 
-    /// <summary>补全按钮是否可见:可补全 + 已装游戏 + 无长操作在进行。</summary>
-    public bool ShowTopUpButton => CanTopUpResources && IsInstalled && !IsOperationRunning;
+    public bool ShowTopUpButton => CanTopUpResources && IsInstalled && !HasUpdate && !IsOperationRunning;
 
     partial void OnCanTopUpResourcesChanged(bool value) => OnPropertyChanged(nameof(ShowTopUpButton));
 
@@ -307,7 +352,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task TopUpResourcesAsync()
     {
-        if (IsOperationRunning)
+        if (!ShowTopUpButton)
         {
             return;
         }
@@ -323,7 +368,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         var progress = new Progress<DownloadProgress>(p => HandleProgress(p));
         try
         {
-            var (success, message) = await AppServices.GameUpdater
+            var (success, message) = await _gameUpdater
                 .TopUpOptionalResourcesAsync(ServerType, progress);
             StatusText = success
                 ? (message ?? LanguageService.Format("Launcher.TopUpDone", ""))
@@ -356,8 +401,14 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </summary>
     public Task RefreshTopUpStateAsync() => RefreshTopUpStateCoreAsync(new LauncherRefresh(ServerType));
 
+    private int _topUpRefreshGeneration;
+
     private async Task RefreshTopUpStateCoreAsync(LauncherRefresh refresh)
     {
+        var generation = ++_topUpRefreshGeneration;
+        var root = AppServices.Settings.Current.GameRootDir;
+        bool IsCurrent() => generation == _topUpRefreshGeneration && refresh.ServerType == ServerType
+            && root == AppServices.Settings.Current.GameRootDir;
         if (!NativeGameManagementSupported || !IsInstalled)
         {
             CanTopUpResources = false;
@@ -367,8 +418,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
         try
         {
-            var plan = await AppServices.GameUpdater.DetectOptionalResourcesMissingAsync(refresh);
-            if (refresh.ServerType != ServerType) return;
+            var plan = await _gameUpdater.DetectOptionalResourcesMissingAsync(refresh);
+            if (!IsCurrent()) return;
             CanTopUpResources = plan is not null;
             TopUpSizeText = plan is not null && plan.DownloadBytes > 0
                 ? FormatSize(plan.DownloadBytes)
@@ -376,20 +427,33 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         catch (Exception)
         {
-            if (refresh.ServerType != ServerType) return;
+            if (!IsCurrent()) return;
             CanTopUpResources = false;
             TopUpSizeText = "";
         }
     }
 
-    /// <summary>是否显示下载/安装进度卡片:有下载/安装活动或有预下载可领取时才显示。</summary>
-    public bool ShowDownloadCard => IsDownloading || HasPredownload;
+    /// <summary>
+    /// 检测到可预下载、但尚未开始:只在启动页留一个预下载按键，不显示空的网速/曲线/进度环。
+    /// </summary>
+    public bool ShowPredownloadEntry => HasPredownload && !PredownloadCompleted && !IsDownloading;
 
-    /// <summary>是否正在预下载/下载(显示进度环)。</summary>
-    public bool IsPreDownloadActive => IsDownloading || HasPredownload;
+    public bool ShowPredownloadCompleted => PredownloadCompleted && !IsDownloading;
 
-    /// <summary>是否显示预下载进度环(有预下载或正在下载)。</summary>
-    public bool ShowPreDownloadRing => IsDownloading || HasPredownload;
+    // 点击时读取这次检查的快照,不重新请求清单或触发下载。
+    public long? PredownloadInstalledBytes { get; private set; }
+
+    /// <summary>
+    /// 是否显示完整的下载/安装进度卡片:只有任务真正开始后才显示。
+    /// 仅检测到预载时改由 <see cref="ShowPredownloadEntry"/> 的单个按键承担入口。
+    /// </summary>
+    public bool ShowDownloadCard => IsDownloading;
+
+    /// <summary>是否正在预下载/下载:只有任务真正开始后才显示进度环。</summary>
+    public bool IsPreDownloadActive => IsDownloading;
+
+    /// <summary>是否显示预下载进度环:只有任务真正开始后才显示。</summary>
+    public bool ShowPreDownloadRing => IsDownloading;
 
     /// <summary>最近一次检查更新拿到的分级预载信息(供预下载弹窗使用);无预载时为 null。</summary>
     private PredownloadInfo? _predownloadInfo;
@@ -416,17 +480,24 @@ public sealed partial class LauncherViewModel : ViewModelBase
             {
                 return;
             }
-            if (AppServices.Downloader.IsPaused)
+            if (DownloadEngine.IsPaused)
             {
-                AppServices.Downloader.Resume();
+                DownloadEngine.Resume();
+                // 用户在游戏期间主动点「继续下载」=明确要求边玩边下，放弃本次自动暂停归属。
+                _predownloadPausedByGame = false;
+                if (GameMonitor.State != GameSessionState.Idle)
+                {
+                    _predownloadAutoPauseOptOut = true;
+                }
             }
             else
             {
-                AppServices.Downloader.Pause();
+                DownloadEngine.Pause();
+                // 手动暂停：游戏退出时不得替用户恢复。
+                _predownloadPausedByGame = false;
+                _predownloadAutoPauseOptOut = false;
             }
-            OnPropertyChanged(nameof(PreDownloadButtonText));
-            OnPropertyChanged(nameof(PauseResumeText));
-            OnPropertyChanged(nameof(DownloadPaused));
+            NotifyDownloadPausedChanged();
 
             // 暂停/恢复都要清掉剩余时间与速度读数:
             // 暂停期间速度窗口里的字节增量趋零,ETA 会被算成越来越大(甚至"剩余 8 小时"),
@@ -441,11 +512,17 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
     }
 
-    /// <summary>已安装且有更新:显示「安装更新」按钮(未安装时只显示「下载安装」)。</summary>
-    public bool ShowInstallUpdate => IsInstalled && HasUpdate;
+    /// <summary>
+    /// 已安装且有更新:显示「安装更新」按钮(未安装时只显示「下载安装」)。
+    /// 预下载进行中不显示安装入口：它只能在预下载停止后操作，避免与后台任务抢写游戏目录。
+    /// </summary>
+    public bool ShowInstallUpdate => IsInstalled && HasUpdate && !IsPredownloading;
 
-    /// <summary>无更新时显示「启动游戏」按钮;有更新时由「安装更新」按钮占据同一位置。</summary>
-    public bool ShowLaunchButton => NativeGameManagementSupported && IsInstalled && !HasUpdate;
+    /// <summary>
+    /// 无更新时显示「启动游戏」按钮;有更新时由「安装更新」按钮占据同一位置。
+    /// 预下载是后台任务，不改当前版本文件:任务进行中即便同时提示有更新，也保留启动入口。
+    /// </summary>
+    public bool ShowLaunchButton => NativeGameManagementSupported && IsInstalled && (!HasUpdate || IsPredownloading);
 
     /// <summary>启动按钮文案:启动游戏 / 启动中 / 游戏中(由 GameProcessMonitor 状态驱动,对齐 Haiyu 启动按钮状态)。</summary>
     [ObservableProperty]
@@ -465,29 +542,32 @@ public sealed partial class LauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowInstallUpdate));
         OnPropertyChanged(nameof(ShowLaunchButton));
         OnPropertyChanged(nameof(ShowInstallButton));
+        NotifyTopUpStateChanged();
         OnPropertyChanged(nameof(CanStartInstalledOperation));
         UpdateLaunchButtonEnabled();
     }
 
     /// <summary>
-    /// 是否有操作正在改写游戏文件(安装/预下载/修复/画质切换都置 IsDownloading,外加删除画质包)。
+    /// 是否有操作正在改写游戏文件(安装/修复/画质切换都置 IsDownloading，外加删除画质包)。
     /// 此时启动游戏会锁住待替换文件或运行写了一半的客户端(M35)。
+    /// 预下载只写 DiffData 独立暂存区，不算改写当前版本文件；它的暂停/恢复由游戏会话单独协调。
     /// 只读的检查更新(IsBusy)不算:它不碰游戏文件,不该让启动按钮在进页时闪一下灰。
     /// </summary>
-    private bool IsModifyingGameFiles => IsDownloading || IsDeletingResourcePack;
+    private bool IsModifyingGameFiles => (IsDownloading && !IsPredownloading) || IsDeletingResourcePack;
 
     /// <summary>启动按钮可用性:已安装、无正在进行的游戏会话、且没有操作在改写游戏文件。</summary>
     private void UpdateLaunchButtonEnabled()
     {
         LaunchButtonEnabled = IsInstalled
             && !IsModifyingGameFiles
-            && AppServices.GameMonitor.State == GameSessionState.Idle;
+            && GameMonitor.State == GameSessionState.Idle;
     }
 
     partial void OnHasUpdateChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowInstallUpdate));
         OnPropertyChanged(nameof(ShowLaunchButton));
+        NotifyTopUpStateChanged();
     }
 
     [ObservableProperty]
@@ -555,10 +635,22 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 后无论多长都只会在中间列内省略,永远不会压到按钮。
     /// </para>
     /// </summary>
-    public string ProgressSubText => string.Join(
-        " · ",
-        new[] { RemainingTimeText, BytesText, DiskSpaceText }
-            .Where(s => !string.IsNullOrWhiteSpace(s)));
+    public string ProgressSubText
+    {
+        get
+        {
+            var details = string.Join(
+                " · ",
+                new[] { RemainingTimeText, BytesText, DiskSpaceText }
+                    .Where(s => !string.IsNullOrWhiteSpace(s)));
+            if (!IsPredownloadPausedByGame)
+            {
+                return details;
+            }
+            var paused = LanguageService.Format("Launcher.PredownloadPausedByGame");
+            return details.Length == 0 ? paused : paused + " · " + details;
+        }
+    }
 
     /// <summary>实时下载速度历史(每秒一点,单位 MB/s;供 SpeedTrendChart 画波动曲线,参考 Haiyu DownloadSpeedPoints)。</summary>
     public ObservableCollection<double> DownloadSpeedHistory { get; } = [];
@@ -683,8 +775,33 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private bool _hasLoadedOnce;
     private bool _needsReload;
 
-    public LauncherViewModel()
+    private readonly IGameUpdater _gameUpdater;
+    private readonly DownloadEngine _downloadEngine;
+    private readonly GameProcessMonitor? _gameMonitor;
+
+    /// <summary>本 VM 持有的下载引擎。</summary>
+    private DownloadEngine DownloadEngine => _downloadEngine ?? AppServices.Downloader;
+
+    /// <summary>本 VM 持有的游戏进程监控。</summary>
+    private GameProcessMonitor GameMonitor => _gameMonitor ?? AppServices.GameMonitor;
+
+    public LauncherViewModel() : this(null)
     {
+    }
+
+    /// <param name="gameUpdater">仅测试可注入受控更新器；生产走 <see cref="AppServices.GameUpdater"/> 单例。</param>
+    /// <param name="downloadEngine">仅测试可注入独立下载引擎(含暂停门)。</param>
+    /// <param name="gameMonitor">仅测试可注入受控进程监控。</param>
+    internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null, GameProcessMonitor? gameMonitor = null)
+    {
+        _gameUpdater = gameUpdater ?? AppServices.GameUpdater;
+        _downloadEngine = downloadEngine ?? AppServices.Downloader;
+        _gameMonitor = gameMonitor;
+        if (_gameMonitor is not null)
+        {
+            _gameMonitor.StateChanged += OnGameSessionStateChanged;
+            _gameMonitor.SessionEnded += OnGameSessionEnded;
+        }
         // 渠道唯一来源是设置(启动页不再单独维护一份下拉框 —— 已删掉那份从未被任何
         // 控件绑定的 Servers/SelectedServerIndex 死代码)。切换入口只在设置页。
         _lastResolvedServer = ServerType;
@@ -694,8 +811,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
         _lastAppliedVideoSource = VideoSourceFingerprint(AppServices.Settings.Current);
 
         // 游戏进程监控:状态驱动启动按钮文案(启动中→游戏中→启动游戏)与游戏结束动作
-        AppServices.GameMonitor.StateChanged += OnGameSessionStateChanged;
-        AppServices.GameMonitor.SessionEnded += OnGameSessionEnded;
+        if (_gameMonitor is null)
+        {
+            GameMonitor.StateChanged += OnGameSessionStateChanged;
+            GameMonitor.SessionEnded += OnGameSessionEnded;
+        }
         UpdateLaunchButtonEnabled();
 
         // 订阅游戏目录变更(设置页选择目录后) → 自动识别加载
@@ -1090,7 +1210,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 「安装未完成」优先于 exe 存在性:下载/安装被打断时根 exe 可能已落盘,
         // 若据此判为已安装,按钮会变成「启动游戏」—— 既没有续传入口、点启动也必然失败。
         // 判为未安装后,按钮回到「下载安装」,InstallAsync 会复用已下文件继续(下载器按 .part 续传)。
-        var installIncomplete = AppServices.GameUpdater.HasIncompleteInstall();
+        var installIncomplete = _gameUpdater.HasIncompleteInstall();
         IsInstalled = paths.IsGameInstalled && !installIncomplete;
         GameVersionText = IsInstalled ? LanguageService.Format("Launcher.Installed") : LanguageService.Format("Launcher.NotInstalledShort");
         // 三种状态的文案:已装 / 上次没装完(说明会续传,避免用户以为要从头下几十 GB) / 从未安装
@@ -1132,7 +1252,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         string text;
         try
         {
-            var versions = await AppServices.GameUpdater.GetLocalGraphicsComponentVersionsAsync();
+            var versions = await _gameUpdater.GetLocalGraphicsComponentVersionsAsync();
             text = versions.Count == 0
                 ? ""
                 : string.Join(" · ", versions.Select(v => $"{v.DisplayName} v{v.Version}"));
@@ -1214,8 +1334,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
         try
         {
             refresh ??= new LauncherRefresh(ServerType);
-            var result = await AppServices.GameUpdater.CheckUpdateAsync(refresh);
+            var result = await _gameUpdater.CheckUpdateAsync(refresh);
             if (refresh.ServerType != ServerType) return;
+            var previousSyncError = _lastCheck?.PredownloadSyncError;
             _lastCheck = result;
             if (!result.Success)
             {
@@ -1234,15 +1355,15 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 ? $"v{result.InstalledVersion}"
                 : (result.NotInstalled ? LanguageService.Format("Launcher.NotInstalledShort") : LanguageService.Format("Launcher.Installed"));
             HasUpdate = result.HasUpdate;
-            // 预载版本本地已完整下载:HasPredownload 已被 Core 短路为 false,
-            // 这里置完成态让按钮禁用并显示「预下载完成」(对齐上游 1.6 修复)
+            // 官方缓存和本次下载共用完成图标,不复用可启动下载的按钮。
+            PredownloadInstalledBytes = result.PredownloadInfo?.InstalledSize.For(result.CompletedSpec);
             PredownloadCompleted = result.PredownloadCompleted;
             HasPredownload = result.HasPredownload;
-            PredownloadStateText = result.PredownloadCompleted
+            PredownloadStateText = result.PredownloadSyncError ?? (result.PredownloadCompleted
                 ? LanguageService.Format("Launcher.PredownloadDoneHint")
                 : result.HasPredownload
                     ? LanguageService.Format("Launcher.CanPredownload", result.PredownloadVersion)
-                    : "";
+                    : "");
 
             // 下载/磁盘预估(参考 Haiyu Config.Size + UnCompressSize;空间不足时置警告)
             UpdateDownloadEstimate(result.TotalBytes);
@@ -1266,7 +1387,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 // NotInstalled 现在涵盖两种情形(见 GameUpdater.CheckUpdateAsync):
                 // 从未安装 / 上次安装被打断。后者要明确告诉用户「会续传」,
                 // 否则看到几十 GB 的预估会以为得从头再来一遍。
-                InstallStateText = AppServices.GameUpdater.HasIncompleteInstall()
+                InstallStateText = _gameUpdater.HasIncompleteInstall()
                     ? LanguageService.Format("Launcher.InstallIncomplete")
                     : LanguageService.Format("Launcher.InstallHint");
             }
@@ -1285,16 +1406,29 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // 是用户明确反馈的扰民行为。自动检查的结论已经有常驻出口(标题卡/按钮/版本号)。
             // 主动检查时:「发现新版本」留着提醒(需要用户处理),「已是最新」自动消失
             // (没有后续动作;无更新时标题卡整张隐藏,消失后页面回到干净状态)。
-            if (interactive)
+            // 自动和手动检查都必须暴露权限问题,不能被「已是最新」覆盖或提示用户重复下载。
+            if (result.PredownloadSyncError is { Length: > 0 } syncError)
+            {
+                StatusText = syncError;
+            }
+            else if (interactive)
             {
                 if (result.HasUpdate)
                 {
                     StatusText = LanguageService.Format("Launcher.UpdateAvailable");
                 }
+                else if (result.PredownloadCompleted)
+                {
+                    SetTransientStatus(PredownloadStateText);
+                }
                 else
                 {
                     SetTransientStatus(LanguageService.Format("Launcher.Latest"));
                 }
+            }
+            else if (previousSyncError is not null && StatusText == previousSyncError)
+            {
+                StatusText = "";
             }
         }
         catch (Exception ex)
@@ -1327,7 +1461,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             StatusText = PlatformGameNotice;
             return;
         }
-        if (IsOperationRunning)
+        if (IsOperationRunning || PredownloadCompleted)
         {
             return;
         }
@@ -1342,10 +1476,28 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 // 用户取消:什么都不做(连状态栏都不打扰)。
                 return;
             }
+            // 选择窗是模态的，但期间可能已有更新/修复等长操作开始(例如别的入口/定时刷新)。
+            // 落地前再判一次门，绝不把预下载标记盖到另一个任务的 IsDownloading 上。
+            if (IsOperationRunning || PredownloadCompleted || _predownloadInfo != specInfo)
+            {
+                return;
+            }
             SelectedPredownloadSpec = chosen.Value;
         }
 
+        // 显式复位暂停门:取消选择/上一轮被游戏暂停/旧任务遗留都不能让新选定的预下载一启动就停住。
+        DownloadEngine.Resume();
+        _predownloadPausedByGame = false;
+        // 新任务重新开始计：上一轮游戏期间用户点过「继续下载」的豁免不能带到这一轮。
+        _predownloadAutoPauseOptOut = false;
+        IsPredownloading = true;
         IsDownloading = true;
+        // 启动器已检测到游戏在运行(例如由外部启动或用户先启动游戏、再点预下载):
+        // 新任务不能在游戏期间抢带宽/磁盘，直接以「游戏自动暂停」状态起跑，等退出后恢复。
+        if (GameMonitor.State != GameSessionState.Idle)
+        {
+            PausePredownloadForRunningGame();
+        }
         // 新任务开始:先按「不可暂停」起步,直到进度回调确认进入真正的下载阶段。
         // 避免沿用上一轮残留的 CanPause=true,让暂停按钮在无字节可暂停的阶段短暂闪现。
         CanPauseCurrentPhase = false;
@@ -1361,17 +1513,17 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
         try
         {
-            var (success, _, message) = await AppServices.GameUpdater.PreDownloadAsync(
+            var (success, _, message) = await _gameUpdater.PreDownloadAsync(
                 ServerType, progress, ct: default, spec: SelectedPredownloadSpec);
             if (success)
             {
-                // 下载完整落盘即置完成态:按钮禁用并显示「预下载完成」(对齐上游 1.6)
+                // 预下载只暂存差分包；新版本正式发布后由用户点「安装更新」再安装。
+                // 不能在后台替用户改写当前版本文件(旧行为会在下载完成后立即自动安装并让入口消失)。
+                PredownloadInstalledBytes = _predownloadInfo?.InstalledSize.For(SelectedPredownloadSpec);
                 PredownloadCompleted = true;
                 HasPredownload = false;
                 PredownloadStateText = LanguageService.Format("Launcher.PredownloadDoneHint");
-                StatusText = LanguageService.Format("Launcher.PredownloadAutoInstall");
-                // 下载完成后自动进入安装阶段,进度卡片继续显示安装进度。
-                await InstallCoreAsync();
+                StatusText = LanguageService.Format("Launcher.PredownloadDone");
             }
             else
             {
@@ -1386,7 +1538,18 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             // 无论成功/失败/异常都必须退出准备态,否则环会一直转下去。
             IsPreparing = false;
+            IsPredownloading = false;
             IsDownloading = false;
+            // 任务在进入真实下载批次之前就失败/结束时(例如清单拉取失败)，DownloadEngine 的 finally
+            // 执行不到；若暂停门是本任务因游戏运行而关上的，必须在这里释放，不能遗留给后续安装/画质下载。
+            // 用户手动暂停时归属为 false，不受影响。
+            if (_predownloadPausedByGame)
+            {
+                DownloadEngine.Resume();
+            }
+            _predownloadPausedByGame = false;
+            // 预下载批次收尾会清暂停门；同步按钮文案，避免残留「继续下载」。
+            NotifyDownloadPausedChanged();
             ProgressText = "";
         }
     }
@@ -1405,7 +1568,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         // 还没选安装目录:直接给可操作的指引,而不是让 Core 返回一句"未设置游戏目录"就算完。
         // 全新安装场景下用户还没机会配目录(以前必须先装官方客户端才能选目录)。
-        if (string.IsNullOrWhiteSpace(AppServices.Settings.Current.GameRootDir))
+        var root = AppServices.Settings.Current.GameRootDir;
+        if (string.IsNullOrWhiteSpace(root))
         {
             StatusText = LanguageService.Format("Launcher.PickDirFirst");
             return;
@@ -1414,8 +1578,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 预载窗口里没下过预载包时,正式更新要现下内容 —— 这时全量与精简要差十几 GB,
         // 必须在开始下载前让用户选(与预下载同一个选择窗,数据源也同一份差分清单)。
         // 有可复用预载包时不需要问:那份内容已按当初选的规格下好了。
-        var chosenSpec = await ResolveInstallSpecAsync();
-        if (chosenSpec is null)
+        var serverType = ServerType;
+        var level = AppServices.Settings.Current.ResourceLevel;
+        bool CanContinue() => !IsOperationRunning && serverType == ServerType
+            && root == AppServices.Settings.Current.GameRootDir && level == AppServices.Settings.Current.ResourceLevel;
+        var chosenSpec = await ResolveInstallSpecAsync(serverType, CanContinue);
+        if (chosenSpec is null || !CanContinue())
         {
             // 用户取消:什么都不做。
             return;
@@ -1448,15 +1616,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </para>
     /// </summary>
     /// <returns>选定的规格;用户取消时返回 null。</returns>
-    private async Task<PredownloadSpec?> ResolveInstallSpecAsync()
+    private async Task<PredownloadSpec?> ResolveInstallSpecAsync(GameServerType serverType, Func<bool> canContinue)
     {
-        // 有可复用的预载包:规格已在预载时定好,不再打扰。
-        if (FindUsablePredownload())
-        {
-            return PredownloadSpec.Full;
-        }
-
-        if (ConfirmPredownloadSpecAsync is null)
+        var confirm = ConfirmPredownloadSpecAsync;
+        if (confirm is null)
         {
             return PredownloadSpec.Full;
         }
@@ -1465,7 +1628,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         UpdatePatchPlan? plan;
         try
         {
-            plan = await AppServices.GameUpdater.GetUpdateSpecOptionsAsync(ServerType);
+            plan = await _gameUpdater.GetUpdateSpecOptionsAsync(serverType);
         }
         catch (Exception)
         {
@@ -1477,22 +1640,21 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             return PredownloadSpec.Full;
         }
+        if (!canContinue() || !ReferenceEquals(confirm, ConfirmPredownloadSpecAsync)) return null;
 
         var info = new PredownloadInfo
         {
             TargetVersion = plan.TargetVersion,
+            InstalledSize = plan.InstalledSize,
             FullBytes = plan.FullBytes,
             MinimalBytes = plan.MinimalBytes,
             FullDiskBytes = plan.FullBytes,
             MinimalDiskBytes = plan.MinimalBytes,
         };
-        return await ConfirmPredownloadSpecAsync(info);
+        return await confirm(info);
     }
 
-    /// <summary>本地是否有可复用的已完成预载包(判据同 Core 的 FindStaging:标记完整且版本匹配)。</summary>
-    private bool FindUsablePredownload() => PredownloadCompleted && !HasPredownload;
-
-    /// <summary>执行安装/更新并刷新状态。由「安装更新」和预下载完成后的自动安装共用。</summary>
+    /// <summary>执行正式安装/更新并刷新状态。</summary>
     private async Task InstallCoreAsync(PredownloadSpec spec = PredownloadSpec.Full)
     {
         ProgressPercent = 0;
@@ -1506,7 +1668,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
         try
         {
-            var (success, message) = await AppServices.GameUpdater.InstallAsync(ServerType, progress, ct: default, spec: spec);
+            var (success, message) = await _gameUpdater.InstallAsync(ServerType, progress, ct: default, spec: spec);
             StatusText = success ? (message ?? LanguageService.Format("Launcher.InstallDone")) : (message ?? LanguageService.Format("Launcher.InstallFailed"));
             if (success)
             {
@@ -1622,7 +1784,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // 对齐 Haiyu:修复游戏跳过用户配置的校验文件,并按设置决定是否删除被跳过的文件
             var s = AppServices.Settings.Current;
             var skip = new HashSet<string>(s.SkipVerifyFiles, StringComparer.OrdinalIgnoreCase);
-            var (success, message) = await AppServices.GameUpdater.RepairGameAsync(
+            var (success, message) = await _gameUpdater.RepairGameAsync(
                 ServerType, skip, s.AutoSkipVerifyDelete, progress);
             StatusText = message ?? (success ? LanguageService.Format("Launcher.RepairDone") : LanguageService.Format("Launcher.RepairFailed"));
             if (success)
@@ -1715,7 +1877,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                     ? LanguageService.Format("Launcher.Residue.ScanningCount", p.ScannedFiles)
                     : LanguageService.Format("Launcher.Residue.Scanning");
             });
-            var result = await AppServices.GameUpdater.ScanResidueForCleanupAsync(progress: scanProgress);
+            var result = await _gameUpdater.ScanResidueForCleanupAsync(progress: scanProgress);
             if (!result.Report.HasResidue)
             {
                 // 「未发现可清理的重复文件」和「游戏已是最新」同类:一次性结论、没有后续动作。
@@ -1741,7 +1903,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             }
 
             StatusText = LanguageService.Format("Launcher.Residue.Deleting");
-            var (freed, failures) = await Task.Run(() => AppServices.GameUpdater.DeleteResidue(result));
+            var (freed, failures) = await Task.Run(() => _gameUpdater.DeleteResidue(result));
             // 删除完成也是一次性结论(具体清理了多少、有无失败),同样自动消失;
             // 失败信息会在消失前停留 8 秒,足够看清,且真有问题用户可再点一次。
             SetTransientStatus(failures > 0
@@ -1795,10 +1957,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // (= 服务端最新版):用户随手点「选定版本」就会把磁盘上根本没有的版本写成已装版本。
             // 注意不能从 GameVersionText 反推 —— 未装/未知时那里放的是本地化文案(如「已安装」),不是版本号。
             var installed = _lastCheck?.InstalledVersion
-                ?? (await AppServices.GameUpdater.CheckUpdateAsync(ServerType)).InstalledVersion;
+                ?? (await _gameUpdater.CheckUpdateAsync(ServerType)).InstalledVersion;
             var (version, verify) = await McKuro.Views.VersionSelectWindow.ShowAsync(
                 owner,
-                () => AppServices.GameUpdater.GetKnownVersionsAsync(ServerType),
+                () => _gameUpdater.GetKnownVersionsAsync(ServerType),
                 installed);
             if (version is null)
             {
@@ -1809,7 +1971,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             {
                 return;
             }
-            if (!AppServices.GameUpdater.TrySetInstalledVersion(version))
+            if (!_gameUpdater.TrySetInstalledVersion(version))
             {
                 StatusText = LanguageService.Format("Launcher.VersionSetInvalid");
                 return;
@@ -1844,7 +2006,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             return;
         }
-        var ok = AppServices.GameUpdater.LaunchGame(out var error);
+        var ok = _gameUpdater.LaunchGame(out var error);
         if (!ok)
         {
             StatusText = LanguageService.Format("Launcher.LaunchFailed", error);
@@ -1853,7 +2015,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
         // 进程监控:点击启动 → 「启动中」;进程持续存活满 20 秒 → 「游戏中」;进程消失回「启动游戏」
         // (状态栏文案由 OnGameSessionStateChanged 按会话状态机驱动,无需在此写汇报)
-        AppServices.GameMonitor.BeginLaunch(BuildGameProcessNames());
+        GameMonitor.BeginLaunch(BuildGameProcessNames());
 
         // 对齐 Haiyu 的"启动后可关闭主界面":可选最小化主窗口(任务栏 / 系统托盘)
         if (AppServices.Settings.Current.MinimizeOnLaunch
@@ -1873,10 +2035,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
     }
 
     /// <summary>进程监控候选名:实际启动 exe + 根 exe + 客户端 exe(兼容启动器 exe 转交客户端进程的情况)。</summary>
-    private static IReadOnlyList<string> BuildGameProcessNames()
+    private IReadOnlyList<string> BuildGameProcessNames()
     {
         var names = new List<string>();
-        var launched = AppServices.GameUpdater.ResolveLaunchExePath();
+        var launched = _gameUpdater.ResolveLaunchExePath();
         if (!string.IsNullOrWhiteSpace(launched))
         {
             names.Add(Path.GetFileNameWithoutExtension(launched));
@@ -1886,9 +2048,49 @@ public sealed partial class LauncherViewModel : ViewModelBase
         return names;
     }
 
-    /// <summary>游戏会话状态变化:驱动启动按钮文案与状态文本。</summary>
-    private void OnGameSessionStateChanged(GameSessionState state)
+    /// <summary>
+    /// 玩家启动游戏(Launching/InGame):预下载只写自身暂存目录，读取循环在分块/文件边界暂停，
+    /// 让游戏拿到网络与磁盘。只处理预下载，安装/修复/画质切换不在自动暂停语义内。
+    /// </summary>
+    private void PausePredownloadForRunningGame()
     {
+        if (!IsPredownloading || !IsDownloading)
+        {
+            return;
+        }
+        // 已经暂停(用户手动按下的或之前已因游戏自动暂停)：保留原有归属。
+        if (DownloadEngine.IsPaused)
+        {
+            return;
+        }
+        if (_predownloadAutoPauseOptOut)
+        {
+            return;
+        }
+        // 刚进入 Launching 时受控替身/生产监控可能尚未把 State 写成非空闲(事件在赋值前/后皆可能)；
+        // 归属由调用方(非 Idle 事件或构造时已检测到游戏运行)决定，不在这里再读 State。
+        DownloadEngine.Pause();
+        _predownloadPausedByGame = true;
+        PredownloadStateText = LanguageService.Format("Launcher.PredownloadPausedByGame");
+        NotifyDownloadPausedChanged();
+    }
+
+    /// <summary>游戏会话状态变化:驱动启动按钮文案与状态文本。</summary>
+    internal void OnGameSessionStateChanged(GameSessionState state)
+    {
+        if (state == GameSessionState.Idle)
+        {
+            if (_predownloadPausedByGame)
+            {
+                ResumePredownloadAfterGame();
+            }
+            _predownloadAutoPauseOptOut = false;
+        }
+        else
+        {
+            // Launching 就暂停：不等 20 秒稳定窗口，避免游戏加载/启动阶段仍被后台下载抢资源。
+            PausePredownloadForRunningGame();
+        }
         LaunchButtonText = state switch
         {
             GameSessionState.Launching => LanguageService.Format("Launcher.StateLaunching"),
@@ -1906,6 +2108,24 @@ public sealed partial class LauncherViewModel : ViewModelBase
             GameSessionState.InGame => LanguageService.Format("Launcher.StateInGameStatus", GameProcessMonitor.DefaultInGameWindow.TotalSeconds),
             _ => StatusText, // 空闲文案由 SessionEnded 设置
         };
+    }
+
+    /// <summary>
+    /// 游戏进程退出(监控回到 Idle):恢复本次因游戏而自动暂停的预下载。
+    /// 用户手动暂停的不动；本方法只在下载任务仍在进行且暂停归属是「游戏」时生效(幂等)。
+    /// </summary>
+    private void ResumePredownloadAfterGame()
+    {
+        if (!IsPredownloading || !IsDownloading)
+        {
+            // 仍在准备/收尾阶段或任务已结束:没有可恢复的字节读取；归属清掉，避免下一次误恢复。
+            _predownloadPausedByGame = false;
+            return;
+        }
+        _predownloadPausedByGame = false;
+        DownloadEngine.Resume();
+        PredownloadStateText = LanguageService.Format("Launcher.PredownloadResumedAfterGame");
+        NotifyDownloadPausedChanged();
     }
 
     /// <summary>

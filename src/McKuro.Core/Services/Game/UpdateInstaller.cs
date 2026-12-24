@@ -16,7 +16,7 @@ public readonly record struct DiffProgress(int Checked, int Total, string Curren
 
 /// <summary>
 /// 更新安装器:对比本地文件与清单,计算差异,并将(预下载的)文件原子化安装到游戏目录。
-/// 替换文件前把旧文件同卷移动到 <c>.McKuro_backup</c>(最终校验通过后由 GameUpdater 删除),安装完成后写入版本标记。
+/// 暂存文件校验通过才同卷覆盖,不在整个安装期间保留旧文件。
 /// </summary>
 public sealed class UpdateInstaller
 {
@@ -48,7 +48,11 @@ public sealed class UpdateInstaller
         IProgress<DiffProgress>? progress = null,
         CancellationToken ct = default,
         int? maxDegreeOfParallelism = null,
-        bool fastVerify = false)
+        bool fastVerify = false) =>
+        ComputeDiffCore(manifest, gameRootDir, skipPaths, progress, ct, maxDegreeOfParallelism, fastVerify, null);
+
+    internal UpdateDiff ComputeDiffCore(GameManifest manifest, string gameRootDir, IReadOnlySet<string>? skipPaths,
+        IProgress<DiffProgress>? progress, CancellationToken ct, int? maxDegreeOfParallelism, bool fastVerify, PatchSession? session)
     {
         var diff = new UpdateDiff();
         var total = manifest.Files.Count;
@@ -77,14 +81,7 @@ public sealed class UpdateInstaller
                 try
                 {
                     var localPath = GameFilePath.CombineUnderRoot(gameRootDir, entry.Path);
-                    if (!File.Exists(localPath))
-                    {
-                        lock (diff.ToDownload)
-                        {
-                            diff.ToDownload.Add(entry);
-                        }
-                    }
-                    else if (!IsLocalFileIntact(localPath, entry, fastVerify, ct))
+                    if (session?.Matches(localPath, entry) != true && !IsLocalFileIntact(localPath, entry, fastVerify, ct))
                     {
                         lock (diff.ToDownload)
                         {
@@ -145,11 +142,6 @@ public sealed class UpdateInstaller
         bool fastVerify = false,
         CancellationToken ct = default)
     {
-        if (!File.Exists(localPath))
-        {
-            return false;
-        }
-
         // 仅当采样分片齐全时才走快速路径。注意:该路径只覆盖被采样的分片,
         // 未采样分片的损坏不会被发现(见类型注释中的实测统计)。
         if (fastVerify && FastVerify.CanFastVerify(entry))
@@ -160,12 +152,12 @@ public sealed class UpdateInstaller
         // 回退:与开启快速校验之前完全相同 —— 无任何文件级依据(size 与 md5 皆空)时
         // 不得声称完好;否则按长度 + 全文件 MD5 判定。判定实现单点在
         // FileDownloader.LocalFileMatches,与下载侧「已存在即跳过」共用,两侧结论必然一致。
-        return FileDownloader.LocalFileMatches(localPath, entry);
+        return FileDownloader.LocalFileMatches(localPath, entry, ct);
     }
 
     /// <summary>
     /// 将暂存目录(预下载)中的文件安装到游戏目录。
-    /// 文件彼此独立,使用 <see cref="Parallel.ForEach"/> 并行「校验→备份→替换」,
+    /// 文件彼此独立,使用 <see cref="Parallel.ForEach"/> 并行「校验→替换」,
     /// 移动前目录创建幂等;单个文件失败不中断其余文件(失败列表与顺序版语义一致)。
     /// </summary>
     /// <param name="stagingDir">预下载暂存目录(文件按相对路径存放)。</param>
@@ -187,7 +179,7 @@ public sealed class UpdateInstaller
             {
                 try
                 {
-                    var stagedPath = GameFilePath.CombineUnderRoot(stagingDir, entry.Path);
+                    var stagedPath = GameFilePath.CombineUnderRoot(stagingDir, entry.StagedPath);
                     if (!File.Exists(stagedPath))
                     {
                         return;
@@ -213,13 +205,7 @@ public sealed class UpdateInstaller
                         return;
                     }
 
-                    if (File.Exists(destPath))
-                    {
-                        BackupFile(destPath, gameRootDir);
-                        File.Delete(destPath);
-                    }
-
-                    File.Move(stagedPath, destPath);
+                    File.Move(stagedPath, destPath, overwrite: true);
                     Interlocked.Increment(ref installed);
                 }
                 catch (Exception ex)
@@ -238,7 +224,10 @@ public sealed class UpdateInstaller
     public (int Installed, List<string> Failures) InstallFilesFromStaging(
         string stagingDir,
         string gameRootDir,
-        IReadOnlyList<GameFileEntry> entries)
+        IReadOnlyList<GameFileEntry> entries) => InstallPreparedFiles(stagingDir, gameRootDir, entries, null);
+
+    internal (int Installed, List<string> Failures) InstallPreparedFiles(
+        string stagingDir, string gameRootDir, IReadOnlyList<GameFileEntry> entries, PatchSession? session)
     {
         var failures = new List<string>();
         int installed = 0;
@@ -250,9 +239,10 @@ public sealed class UpdateInstaller
             {
                 try
                 {
-                    var stagedPath = GameFilePath.CombineUnderRoot(stagingDir, entry.Path);
+                    var stagedPath = GameFilePath.CombineUnderRoot(stagingDir, entry.StagedPath);
                     if (!File.Exists(stagedPath))
                     {
+                        if (session is not null) lock (failures) failures.Add($"{entry.Path}: 暂存文件不存在");
                         return;
                     }
 
@@ -262,18 +252,13 @@ public sealed class UpdateInstaller
                     {
                         Directory.CreateDirectory(destDir);
                     }
-                    if (!string.IsNullOrEmpty(entry.Md5) && !FileDownloader.VerifyLocalFile(stagedPath, entry))
+                    if (session?.Matches(stagedPath, entry) != true && entry.HasIntegrityData && !FileDownloader.LocalFileMatches(stagedPath, entry))
                     {
                         lock (failures)
                         {
                             failures.Add($"{entry.Path}: 暂存文件校验失败");
                         }
                         return;
-                    }
-                    if (File.Exists(destPath))
-                    {
-                        BackupFile(destPath, gameRootDir);
-                        File.Delete(destPath);
                     }
                     File.Move(stagedPath, destPath, overwrite: true);
                     Interlocked.Increment(ref installed);
@@ -291,14 +276,7 @@ public sealed class UpdateInstaller
     }
 
     /// <summary>
-    /// 把将被替换的文件<b>移动</b>到 <c>.McKuro_backup</c>(供流式安装替换前调用;备份失败不阻断安装)。
-    /// <para>
-    /// 以前是整文件 <c>File.Copy</c>:76 个分块 pak(78.5 GB)每次更新多写约 78 GB,空间预检也被迫按 2 倍预留,
-    /// 而全仓库没有任何从备份恢复的逻辑。备份目录与游戏文件同在游戏根目录下(同一卷),
-    /// <c>File.Move</c> 只是改名,瞬时完成且不占额外空间。调用方随后会把新文件落位到原路径
-    /// (<c>File.Move(..., overwrite: true)</c>,原路径此时已空,不受影响)。
-    /// 安装/修复最终校验通过后 GameUpdater 会删除整个备份目录。
-    /// </para>
+    /// 保留旧版显式备份接口。正式安装不调用:改名仍会占有旧文件的数据块。
     /// </summary>
     public static void BackupFile(string filePath, string gameRootDir)
     {
@@ -345,6 +323,9 @@ public sealed class UpdateInstaller
             // .McKuro_patch 是与之并列的分组差分临时目录,同样跳过。
             // 必须按目录边界判断:单纯 StartsWith("DiffData") 也会匹配 DiffDataX/ 这类无关目录。
             if (IsUnderTopLevelDir(relative, GamePathResolver.DiffDataDirName)
+                || IsUnderTopLevelDir(relative, OfficialPatchCache.DirectoryName)
+                || IsUnderTopLevelDir(relative, OfficialLauncherRecordService.PackVersionDirName)
+                || relative.Equals(OfficialLauncherRecordService.InstalledConfigFileName, StringComparison.OrdinalIgnoreCase)
                 || IsUnderTopLevelDir(relative, GamePathResolver.PatchTempDirName))
             {
                 continue;

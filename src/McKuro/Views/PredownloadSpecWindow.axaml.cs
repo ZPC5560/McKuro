@@ -101,8 +101,14 @@ public partial class PredownloadSpecWindow : Window
             // 底部数字必须与所选档一致:这正是官方弹窗让用户"看清差别再决定"的地方。
             DownloadSizeText.Text = FormatBytes(_info.BytesFor(spec));
             RequiredSpaceText.Text = FormatBytes(_info.DiskBytesFor(spec));
+            var installed = _info.InstalledSize.For(spec);
+            InstalledSizeRow.IsVisible = installed is > 0;
+            InstalledSizeText.Text = installed is > 0 ? FormatInstalledSize(installed.Value) : "";
         }
     }
+
+    internal static string FormatInstalledSize(long bytes) =>
+        (bytes / (double)(1L << 30)).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " GB";
 
     /// <summary>把字节数格式化成与界面其它位置一致的单位(1024 进制)。</summary>
     private static string FormatBytes(long bytes)

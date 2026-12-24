@@ -125,13 +125,14 @@ public sealed class DownloadEngine
     /// <param name="ct">取消令牌。</param>
     /// <param name="streamingGameRoot">非空时启用「边下载边更新」流式安装:
     /// 把 <paramref name="destDir"/> 视为游戏根目录,文件下载完成即直接落位到
-    /// <c>{gameRoot}/{entry.Path}</c>(替换前把旧文件同卷移动到 .McKuro_backup),
+    /// <c>{gameRoot}/{entry.Path}</c>(校验完 .part 再覆盖旧文件),
     /// 不再经过临时暂存目录。返回的失败列表语义与暂存版一致。</param>
     /// <param name="skipExistingCheck">
     /// 调用方已确认这些文件缺失或过期(如 <c>ComputeDiff</c> 的结果)时传 true,
     /// 跳过对目标位置旧文件的「已存在即跳过」整文件 MD5(那次校验必然失败,纯属重复读盘)。
     /// 不影响 .part 续传判定。
     /// </param>
+    /// <param name="serial">余量紧张时严格按空间计划顺序落位,首个失败即停。</param>
     /// <returns>(成功数, 失败列表)</returns>
     public async Task<(int Success, List<string> Failures)> DownloadManyAsync(
         IReadOnlyList<GameFileEntry> files,
@@ -140,7 +141,8 @@ public sealed class DownloadEngine
         IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default,
         string? streamingGameRoot = null,
-        bool skipExistingCheck = false)
+        bool skipExistingCheck = false,
+        bool serial = false)
     {
         var failures = new List<string>();
         int success = 0;
@@ -156,7 +158,9 @@ public sealed class DownloadEngine
         var byteLock = new object();
         long lastReport = 0;
 
-        void ReportProgress(string currentFile, bool force = false)
+        // 只要批次仍在进行就有可暂停的字节读取。即使此时正被暂停(还没读到第一个字节)，
+        // 也要如实上报 CanPause=true，否则 UI 会隐藏「继续下载」按钮，用户被自动暂停后无法手动恢复。
+        void ReportProgress(string currentFile, bool force = false, bool canPause = true)
         {
             if (progress is null)
             {
@@ -182,8 +186,9 @@ public sealed class DownloadEngine
                     BytesDownloaded = Math.Clamp(downloadedBytes, 0, totalBytes),
                     BytesTotal = totalBytes,
                     SpeedBps = speedMeter.BytesPerSecond,
-                    // 下载批次:字节读取受暂停门控制,是唯一可暂停的阶段
-                    CanPause = true,
+                    // 下载批次:字节读取受暂停门控制,是唯一可暂停的阶段。
+                    // 批次收尾时 Resume 后还要再报一次 force(此时已无字节可暂停)。
+                    CanPause = canPause && files.Count > 0,
                 };
             }
             progress.Report(update);
@@ -191,81 +196,94 @@ public sealed class DownloadEngine
 
         // 传入 logger:下载中断重试/续传会记 Warning(便于用户反馈时定位 CDN 侧问题)。
         var downloader = new FileDownloader(_http, _logger);
-        // 流式安装:下载落位即进入游戏目录。替换目标前把旧文件同卷移动到 .McKuro_backup,
-        // 备份由 UpdateInstaller.BackupFile 完成(与暂存安装的备份实现一致)。
-        var onReplace = streamingGameRoot is null
-            ? null
-            : new Action<string, string>((dest, _) => UpdateInstaller.BackupFile(dest, streamingGameRoot!));
-
-        foreach (var (entry, index) in files.Select((f, i) => (f, i)))
+        // 进入字节下载阶段先上报一次可暂停态：若任务一启动就因游戏运行而暂停(还没读到第一块),
+        // UI 仍要能看到「继续下载」，而不是停在准备态的不可暂停文案/隐藏按钮。
+        if (files.Count > 0)
         {
-            ct.ThrowIfCancellationRequested();
-            tasks.Add(Task.Run(async () =>
-            {
-                await semaphore.WaitAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    var destPath = GameFilePath.CombineUnderRoot(destDir, entry.Path);
-                    long fileDownloadedBytes = 0;
-                    IProgress<int>? byteProgress = progress is null
-                        ? null
-                        : new InlineProgress<int>(bytes =>
-                        {
-                            lock (byteLock)
-                            {
-                                // 负值 = 下载器丢弃了已写入的字节(CDN 忽略 Range、被迫从头重写):
-                                // 只回退「已完成进度」,不回退「网络流量/速度」—— 那些字节确实走过网线。
-                                fileDownloadedBytes += bytes;
-                                downloadedBytes += bytes;
-                                if (bytes > 0)
-                                {
-                                    transferredBytes += bytes;
-                                    speedMeter.Add(transferredBytes);
-                                }
-                            }
-                            ReportProgress(entry.Path);
-                        });
-
-                    // 流式安装:下载目的地位于游戏根目录,替换前先把旧文件备份到 .McKuro_backup。
-                    var result = await downloader.DownloadAsync(
-                        entry,
-                        baseUrl,
-                        destPath,
-                        progress: byteProgress,
-                        ct,
-                        rateLimiter: _rateLimiter,
-                        pauseToken: _pauseToken,
-                        onReplace: onReplace,
-                        skipExistingCheck: skipExistingCheck).ConfigureAwait(false);
-
-                    lock (byteLock)
-                    {
-                        if (result.Success)
-                        {
-                            // 对已存在、已校验或由 .part 续传跳过的字节补齐进度。
-                            var remaining = entry.Size > fileDownloadedBytes
-                                ? entry.Size - fileDownloadedBytes
-                                : 0;
-                            downloadedBytes += remaining;
-                            completedFiles++;
-                            success++;
-                        }
-                        else
-                        {
-                            failures.Add($"{entry.Path}: {result.Error}");
-                        }
-                    }
-                    ReportProgress(entry.Path);
-                }
-                finally
-                {
-                    semaphore.Release();
-                }
-            }, ct));
+            ReportProgress(files[0].Path, force: true);
         }
-
         try
         {
+            foreach (var entry in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (serial && streamingGameRoot is not null && InstallSpace.Check(streamingGameRoot,
+                    InstallSpace.Remaining(streamingGameRoot, entry)) is { } error)
+                {
+                    failures.Add(error);
+                    break;
+                }
+                // 逐文件排队时也过暂停门：暂停期间不再为后续文件打开 .part、发 HTTP 请求或分配槽位。
+                await _pauseToken.WaitAsync(ct).ConfigureAwait(false);
+                tasks.Add(Task.Run(async () =>
+                {
+                    await semaphore.WaitAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        // 等待并发槽位期间可能已被暂停：拿到槽位后再确认一次，不带着没有字节的已完成状态报告。
+                        await _pauseToken.WaitAsync(ct).ConfigureAwait(false);
+                        var destPath = GameFilePath.CombineUnderRoot(destDir, entry.StagedPath);
+                        long fileDownloadedBytes = 0;
+                        IProgress<int>? byteProgress = progress is null
+                            ? null
+                            : new InlineProgress<int>(bytes =>
+                            {
+                                lock (byteLock)
+                                {
+                                    // 负值 = 下载器丢弃了已写入的字节(CDN 忽略 Range、被迫从头重写):
+                                    // 只回退「已完成进度」,不回退「网络流量/速度」—— 那些字节确实走过网线。
+                                    fileDownloadedBytes += bytes;
+                                    downloadedBytes += bytes;
+                                    if (bytes > 0)
+                                    {
+                                        transferredBytes += bytes;
+                                        speedMeter.Add(transferredBytes);
+                                    }
+                                }
+                                ReportProgress(entry.Path);
+                            });
+
+                        var result = await downloader.DownloadAsync(
+                            entry,
+                            baseUrl,
+                            destPath,
+                            progress: byteProgress,
+                            ct,
+                            rateLimiter: _rateLimiter,
+                            pauseToken: _pauseToken,
+                            skipExistingCheck: skipExistingCheck).ConfigureAwait(false);
+
+                        lock (byteLock)
+                        {
+                            if (result.Success)
+                            {
+                                // 对已存在、已校验或由 .part 续传跳过的字节补齐进度。
+                                var remaining = entry.Size > fileDownloadedBytes
+                                    ? entry.Size - fileDownloadedBytes
+                                    : 0;
+                                downloadedBytes += remaining;
+                                completedFiles++;
+                                success++;
+                            }
+                            else
+                            {
+                                failures.Add($"{entry.Path}: {result.Error}");
+                            }
+                        }
+                        ReportProgress(entry.Path);
+                    }
+                    finally
+                    {
+                        semaphore.Release();
+                    }
+                }, ct));
+                if (serial)
+                {
+                    await tasks[^1].ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (failures.Count != 0) break;
+                }
+            }
             await Task.WhenAll(tasks).ConfigureAwait(false);
         }
         finally
@@ -274,8 +292,9 @@ public sealed class DownloadEngine
             // (新批次一进循环就在 WaitAsync 上静默阻塞,而那时按钮可能已不可见)。
             _pauseToken.Resume();
         }
-        // 最后补一次最终进度报告
-        ReportProgress(files.Count > 0 ? files[^1].Path : "", force: true);
+        // 最后补一次最终进度报告。此时批次已结束、暂停门已清除：
+        // 这必须是不可暂停的终态，否则 UI 在任务即将结束时还会闪出「暂停下载」。
+        ReportProgress(files.Count > 0 ? files[^1].Path : "", force: true, canPause: false);
         return (success, failures);
     }
 

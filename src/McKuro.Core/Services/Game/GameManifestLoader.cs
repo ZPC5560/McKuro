@@ -10,6 +10,8 @@ namespace McKuro.Core.Services.Game;
 /// <summary>清单加载结果。</summary>
 public sealed class ManifestLoadResult
 {
+    internal string? BundleName { get; init; }
+    internal IReadOnlyList<OfficialPackVersion> InstalledPacks { get; init; } = [];
     public required bool Success { get; init; }
     public string? Message { get; init; }
     public GameManifest? Manifest { get; init; }
@@ -419,6 +421,7 @@ public sealed class GameManifestLoader
 
         var packs = new List<PredownloadPackPlan>();
         var loadedPatches = new List<KuroPatchIndex>();
+        var installedSize = new InstalledSizeEstimate(0, 0);
         long bytes = 0;
         string? target = null;
         foreach (var packName in ResourceLevelPlanner.ResolvePackNames(index, bundleName))
@@ -445,6 +448,7 @@ public sealed class GameManifestLoader
             packs.Add(new PredownloadPackPlan
             {
                 PackName = packName,
+                Version = pack.Version ?? "",
                 PatchIndexUrl = patchUrl,
                 BaseUrl = cdn.TrimEnd('/') + "/" + (match.BaseUrl ?? "").TrimStart('/'),
                 IndexFileMd5 = match.IndexFileMd5,
@@ -453,7 +457,8 @@ public sealed class GameManifestLoader
 
             // 顺带取一次补丁清单,算两档体积:界面要在下载前给出「全量 X GB / 精简 Y GB」的对比。
             // 清单早已在内存里(下载阶段还要再解析一次),这里多读一次换来的是用户能看到真实差别。
-            var patchList = await LoadPatchIndexOnlyAsync(patchUrl, match.IndexFileMd5, ct).ConfigureAwait(false);
+            var patchList = await LoadPatchIndexOnlyAsync(patchUrl, match.IndexFileMd5, ct, packs[^1]).ConfigureAwait(false);
+            installedSize = PredownloadPlanner.AddInstalledSize(installedSize, pack.UnCompressSize, patchList);
             if (patchList is not null)
             {
                 loadedPatches.Add(patchList);
@@ -480,6 +485,7 @@ public sealed class GameManifestLoader
         {
             TargetVersion = target,
             SourceVersion = installedVersion,
+            InstalledSize = installedSize,
             Packs = packs,
             // 下载字节按所选规格;拿不到清单时退回 patchConfig 声明的 size(量级够 UI 用)。
             DownloadBytes = loadedPatches.Count > 0 ? (spec == PredownloadSpec.Minimal ? minimal : full) : bytes,
@@ -642,18 +648,25 @@ public sealed class GameManifestLoader
     private async Task<KuroPatchIndex?> LoadPatchIndexOnlyAsync(
         string patchIndexUrl,
         string? indexFileMd5,
-        CancellationToken ct)
+        CancellationToken ct,
+        PredownloadPackPlan? plan = null)
     {
         try
         {
             using var response = await _http.GetAsync(patchIndexUrl, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var payload = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            payload = DecompressIfNeeded(payload, response);
             if (!string.IsNullOrWhiteSpace(indexFileMd5) && !HashMatches(payload, indexFileMd5))
             {
                 return null;
             }
-            return JsonSerializer.Deserialize(payload, GameJsonContext.Default.KuroPatchIndex);
+            var parsed = JsonSerializer.Deserialize(payload, GameJsonContext.Default.KuroPatchIndex);
+            if (plan is not null && parsed is not null)
+            {
+                plan.IndexBytes = payload;
+            }
+            return parsed;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -731,12 +744,20 @@ public sealed class GameManifestLoader
 
         var manifest = new GameManifest();
         var version = "";
+        var installedPacks = new List<OfficialPackVersion>();
         foreach (var packName in ResourceLevelPlanner.ResolvePackNames(index, bundleName))
         {
-            if (!index.ResourcePacks.TryGetValue(packName, out var pack))
+            // 未发布的等级仍允许资源面板预览 common,但绝不能据此登记为完整组合。
+            if (!index.Bundles.ContainsKey(bundleName) && !index.ResourcePacks.ContainsKey(packName))
             {
                 continue;
             }
+            if (!ResourceLevelService.IsSafePackName(packName) || !index.ResourcePacks.TryGetValue(packName, out var pack)
+                || !GamePathResolver.IsSafeVersionSegment(pack.Version))
+            {
+                return null;
+            }
+            installedPacks.Add(new OfficialPackVersion(packName, pack.Version!));
 
             // 组合清单只使用文件列表,不要向画质面板共享的索引回写大小和文件数。
             var load = await LoadResourcePackCoreAsync(pack, cdn, null, updateStats: false, ct).ConfigureAwait(false);
@@ -776,6 +797,8 @@ public sealed class GameManifestLoader
             Success = true,
             Manifest = manifest,
             ServerVersion = version,
+            BundleName = index.Bundles.ContainsKey(bundleName) ? bundleName : null,
+            InstalledPacks = installedPacks,
             // 新版协议没有 default/predownload 那种 KuroUpdateData 节点:差分信息在各包 patchConfig 里,
             // 由 GameUpdater 的分级预载通道处理,这里保持 null。
             DefaultData = null,
@@ -839,13 +862,15 @@ public sealed class GameManifestLoader
         long minimal = 0;
         long fullDisk = 0;
         long minimalDisk = 0;
+        var installedSize = new InstalledSizeEstimate(0, 0);
         string? version = null;
         var packs = new List<PredownloadPackPlan>();
         foreach (var packName in packNames)
         {
-            if (!node.ResourcePacks.TryGetValue(packName, out var pack))
+            if (!ResourceLevelService.IsSafePackName(packName) || !node.ResourcePacks.TryGetValue(packName, out var pack)
+                || !GamePathResolver.IsSafeVersionSegment(pack.Version))
             {
-                continue;
+                return null;
             }
 
             // 版本号:各包 version 一致(实测都是目标版本);取最高值兜底不一致的服务端数据。
@@ -860,10 +885,12 @@ public sealed class GameManifestLoader
                 .ConfigureAwait(false);
             if (patch is null || packPlan is null)
             {
-                continue;
+                // 少一个包不能把其余包登记为整个组合已完成。
+                return null;
             }
 
             packs.Add(packPlan);
+            installedSize = PredownloadPlanner.AddInstalledSize(installedSize, pack.UnCompressSize, patch);
             full += PredownloadPlanner.DownloadBytes(patch, PredownloadSpec.Full);
             minimal += PredownloadPlanner.DownloadBytes(patch, PredownloadSpec.Minimal);
             // 所需空间用的「最大单文件」取 <b>全局最大</b>(跨包取 max),不是各包相加:
@@ -884,6 +911,7 @@ public sealed class GameManifestLoader
             BundleName = bundleName,
             PackNames = packNames,
             Packs = packs,
+            InstalledSize = installedSize,
             FullBytes = full,
             MinimalBytes = minimal,
             // 所需空间 = 本次下载 + 最大单文件(多包时按包累加,保守且与官方同量级)。
@@ -907,13 +935,11 @@ public sealed class GameManifestLoader
         CancellationToken ct)
     {
         var configs = pack.PatchConfig;
-        var match = configs?.FirstOrDefault(p =>
+        var chosen = configs?.FirstOrDefault(p =>
             !string.IsNullOrWhiteSpace(p.Version)
             && !string.IsNullOrWhiteSpace(installedVersion)
             && string.Equals(p.Version, installedVersion, StringComparison.OrdinalIgnoreCase));
-        // 本地版本没有专属补丁时:退到"最接近的旧版本补丁"没有意义(差分合不上),
-        // 但至少用最新一项估算体积,让 UI 能显示量级而不是 0。
-        var chosen = match ?? (configs is { Count: > 0 } ? configs[^1] : null);
+        // 这份计划还会用于实际安装,不能把其他来源版本的差分登记成已完成。
         if (chosen is null || string.IsNullOrWhiteSpace(chosen.IndexFile))
         {
             return (null, null);
@@ -923,36 +949,15 @@ public sealed class GameManifestLoader
         var plan = new PredownloadPackPlan
         {
             PackName = packName,
+            Version = pack.Version ?? "",
             PatchIndexUrl = url,
             // 下载前缀 = CDN + patchConfig.baseUrl(预载补丁的 baseUrl 形如 .../<包>/3.7.1/resources)。
             BaseUrl = cdnUrl.TrimEnd('/') + "/" + (chosen.BaseUrl ?? "").TrimStart('/'),
             IndexFileMd5 = chosen.IndexFileMd5,
         };
 
-        try
-        {
-            using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var payload = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            payload = DecompressIfNeeded(payload, response);
-            if (!string.IsNullOrWhiteSpace(chosen.IndexFileMd5) && !HashMatches(payload, chosen.IndexFileMd5))
-            {
-                // 给了哈希却对不上:不能悄悄用(内容可能被篡改或 CDN 异常)。
-                return (null, null);
-            }
-
-            var parsed = JsonSerializer.Deserialize(payload, GameJsonContext.Default.KuroPatchIndex);
-            return (parsed, plan);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "读取预载补丁清单失败: {Pack}", pack.Version);
-            return (null, null);
-        }
+        var parsed = await LoadPatchIndexOnlyAsync(url, chosen.IndexFileMd5, ct, plan).ConfigureAwait(false);
+        return (parsed, plan);
     }
 
     /// <summary>版本号数值比较(段数补齐,缺失按 0);都非法时退回字符串比较。</summary>
@@ -1115,11 +1120,27 @@ public sealed class GameManifestLoader
             using var response = await _http.GetAsync(patchIndexUrl, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var payload = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            payload = DecompressIfNeeded(payload, response);
             if (!string.IsNullOrWhiteSpace(indexFileMd5) && !HashMatches(payload, indexFileMd5))
             {
                 return Fail("补丁清单 MD5 校验失败");
             }
+            return BuildPatch(payload, baseUrl, indexFileMd5, spec);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail($"获取补丁清单失败: {ex.Message}");
+        }
+    }
 
+    internal ManifestLoadResult BuildPatch(byte[] payload, string? baseUrl, string? indexFileMd5, PredownloadSpec spec)
+    {
+        try
+        {
             var patch = JsonSerializer.Deserialize(payload, GameJsonContext.Default.KuroPatchIndex);
             if (patch is null)
             {
@@ -1178,7 +1199,7 @@ public sealed class GameManifestLoader
                     continue;
                 }
                 // 精简规格下被整组剔除的差分/资源包:连下载都不发起。
-                if (droppedGroupDests.Contains(NormalizePath(e.Dest)))
+                if (!PredownloadPlanner.IsResourceKept(e, droppedGroupDests, excludedPrefixes))
                 {
                     continue;
                 }
@@ -1285,10 +1306,6 @@ public sealed class GameManifestLoader
             plan.DeleteFiles.AddRange((patch.DeleteFiles ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(NormalizePath));
             manifest.PatchPlan = plan;
             return new ManifestLoadResult { Success = true, Manifest = manifest };
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
         }
         catch (Exception ex)
         {

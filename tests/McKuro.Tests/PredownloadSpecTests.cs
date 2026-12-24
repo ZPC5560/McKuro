@@ -169,12 +169,15 @@ public class PredownloadSpecTests
         Assert.Equal(900, PredownloadPlanner.LargestFileBytes(patch, PredownloadSpec.Full));
     }
 
-    [Fact]
-    public async Task LoadPredownloadInfo_Reads_New_Protocol_Node_Without_Version()
+    [Theory]
+    [InlineData(53761252559L, 101740324275L)]
+    [InlineData(null, null)]
+    [InlineData(0L, null)]
+    public async Task LoadPredownloadInfo_Reads_New_Protocol_Node_Without_Version(long? hdSize, long? expectedSize)
     {
         // 实测新协议:predownload 节点没有 version,版本号在每个包自己的 version 里。
         const string indexUrl = "https://prod.example.com/official/index.json";
-        var indexJson = """
+        var indexJson = $$"""
         {
           "cdnList": [ { "url": "https://cdn.example.com/", "P": 1 } ],
           "resourcePacks": { "common": { "version": "3.7.1" }, "hd": { "version": "3.7.1" } },
@@ -184,12 +187,14 @@ public class PredownloadSpecTests
             "resourcePacks": {
               "common": {
                 "version": "3.8.0",
+                "unCompressSize": 47979071716,
                 "indexFile": "pd/common/3.7.1/indexFile.json",
                 "baseUrl": "pd/common/3.7.1/resources",
                 "patchConfig": [ { "version": "3.7.1", "size": 1000, "indexFile": "pd/common/3.7.1/indexFile.json", "baseUrl": "pd/common/3.7.1/resources" } ]
               },
               "hd": {
                 "version": "3.8.0",
+                "unCompressSize": {{hdSize?.ToString() ?? "null"}},
                 "indexFile": "pd/hd/3.7.1/indexFile.json",
                 "baseUrl": "pd/hd/3.7.1/resources",
                 "patchConfig": [ { "version": "3.7.1", "size": 2000, "indexFile": "pd/hd/3.7.1/indexFile.json", "baseUrl": "pd/hd/3.7.1/resources" } ]
@@ -213,6 +218,8 @@ public class PredownloadSpecTests
         // 版本取自包版本(节点自身没有 version)
         Assert.Equal("3.8.0", info!.TargetVersion);
         Assert.Equal(["common", "hd"], info.PackNames);
+        Assert.Equal(expectedSize, info.InstalledSize.For(PredownloadSpec.Full));
+        Assert.Equal(expectedSize - 800, info.InstalledSize.For(PredownloadSpec.Minimal));
         // 两包的全量 / 精简都按同一判据算:(500+1500) + (400+1200)
         Assert.Equal(3600, info.FullBytes);
         Assert.Equal(900, info.MinimalBytes);

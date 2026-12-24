@@ -1,6 +1,5 @@
 using System.Globalization;
 using McKuro.Core.Models.Kuro;
-using McKuro.Core.Models.User;
 using McKuro.Core.Models.Wiki;
 using McKuro.Core.Services.Gacha;
 using McKuro.Core.Services.Notification;
@@ -276,22 +275,35 @@ public sealed class ReminderScheduler : IDisposable
     /// <summary>每日进度:活跃度 19 点后为 0 / 战歌同奏(周本)最后一天仍有剩余(本地 SDK 数据优先,省接口)。</summary>
     private static async Task CheckDailyProgressAsync(CancellationToken ct)
     {
-        var now = DateTime.Now;
-        // 本地游戏缓存 + PC 启动器 SDK 优先(与主页同链路,离线也能判定),失败回退库街区接口
-        var data = await AppServices.LocalDaily.GetDailyDataAsync(ct).ConfigureAwait(false)
-                   ?? (AppServices.KuroAccounts.Current is not null
-                       ? await AppServices.DailyData.GetDailyDataAsync(ct).ConfigureAwait(false)
-                       : null);
-        if (data is null)
+        var requestedAt = DateTime.Now;
+        var settings = AppServices.Settings.Current;
+        var boundKey = settings.HomeBoundAccountId;
+        var accountId = settings.CurrentKuroUserId;
+        if (!(settings.NotifLivenessEnabled && ReminderWindows.IsLivenessReminderTime(requestedAt))
+            && !(settings.NotifWeeklyEnabled && ReminderWindows.IsWeeklyLastDay(requestedAt)))
         {
             return;
         }
 
+        // 与首页一致:绑定时只查该角色,不能在查询失败时拿其他角色的未完成数据发提醒。
+        var data = string.IsNullOrEmpty(boundKey)
+            ? await AppServices.LocalDaily.GetDailyDataAsync(ct).ConfigureAwait(false)
+              ?? await AppServices.DailyData.GetDailyDataAsync(ct).ConfigureAwait(false)
+            : await AppServices.LocalDaily.GetDailyDataForAsync(boundKey, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var current = AppServices.Settings.Current;
+        if (data is null || current.HomeBoundAccountId != boundKey || current.CurrentKuroUserId != accountId)
+        {
+            return;
+        }
+        var now = DateTime.Now;
+
         // 每日活跃度:19 点后仍为 0 提醒(按天去重)
         var liveness = data.LivenessData;
         if (liveness is not null
-            && AppServices.Settings.Current.NotifLivenessEnabled
+            && current.NotifLivenessEnabled
             && ReminderWindows.IsLivenessReminderTime(now)
+            && ReminderWindows.DayKey(requestedAt) == ReminderWindows.DayKey(now)
             && liveness.Cur <= 0)
         {
             var limit = data.LivenessLimit > 0 ? data.LivenessLimit : 100;
@@ -304,40 +316,27 @@ public sealed class ReminderScheduler : IDisposable
                 NavigationKeys.Home);
         }
 
-        // 战歌同奏(周本):本周最后一天仍有剩余次数提醒(按周去重)。
-        // 数据服务层已把接口的"剩余次数"换算为已完成:Cur=已完成、Total=上限,
-        // 剩余 = Total - Cur;剩余 > 0 才算没打完(Cur==Total 即完成,不再打扰)。
-        var weekly = data.WeeklyData;
-        if (weekly is not null
-            && AppServices.Settings.Current.NotifWeeklyEnabled
-            && ReminderWindows.IsWeeklyLastDay(now))
+        // 战歌同奏(周本):仅确认该角色本周还有剩余次数时提醒。
+        if (current.NotifWeeklyEnabled
+            && WeeklyReminderPolicy.RemainingToRemind(data, requestedAt, now) is { } remaining)
         {
-            var weeklyTotal = ResolveWeeklyTotal(data, weekly);
-            var remaining = weeklyTotal - weekly.Cur;
-            if (remaining > 0)
-            {
-                AppServices.Reminders.Raise(
-                    $"progress:weekly:{ReminderWindows.WeekKey(now)}",
-                    NotificationKind.WeeklyBoss,
-                    LanguageService.Format("Notif.WeeklyTitle"),
-                    LanguageService.Format("Notif.WeeklyMessage", remaining),
-                    NavigationKeys.Home);
-            }
+            AppServices.Reminders.Raise(
+                $"progress:weekly:{ReminderWindows.WeekKey(now)}:{data.RoleId}",
+                NotificationKind.WeeklyBoss,
+                LanguageService.Format("Notif.WeeklyTitle"),
+                LanguageService.Format("Notif.WeeklyMessage", remaining),
+                NavigationKeys.Home);
         }
     }
-
-    /// <summary>战歌同奏(周本)次数上限:项自身 total → 数据中心 weeklyInstCountLimit → 回退 3(与首页一致)。</summary>
-    private static int ResolveWeeklyTotal(RoleDailyData data, RoleDailyDetail weekly)
-        => weekly.Total > 0 ? weekly.Total : data.WeeklyLimit > 0 ? data.WeeklyLimit : UserProfile.WeeklyFallbackLimit;
 
     /// <summary>
     /// 赛季临期:逆境深塔 / 冥歌海墟 / 终焉矩阵剩余 ≤3 天且未满额完成时各提醒一条。
     /// <para>
-    /// 三类共用一次拉取(<see cref="TowerService.GetSeasonSnapshotAsync"/>,只打 3 个赛季接口),
+    /// 三类共用一次快照刷新和拉取(<see cref="TowerService.GetSeasonSnapshotAsync"/>),
     /// 各自独立判定与去重 —— 一项失败只少那一项的提醒,不会连坐。
     /// </para>
     /// <para>
-    /// 去重 Key 用「玩法 + 赛季结束日期」:<b>按天去重本身由台账负责</b>
+    /// 去重 Key 用「玩法 + 赛季结束日期 + 角色」:<b>按天去重本身由台账负责</b>
     /// (判据含当天日期),所以最后 3 天里每天各提醒一次(与活动临期同节奏);
     /// 而赛季一旦翻新,结束日期变了 Key 也就变了,不会被上一期的旧记录吞掉新一期。
     /// </para>
@@ -348,34 +347,37 @@ public sealed class ReminderScheduler : IDisposable
     /// </summary>
     private static async Task CheckTowerSeasonAsync(CancellationToken ct)
     {
-        var now = DateTime.Now;
+        var settings = AppServices.Settings.Current;
+        var accountId = settings.CurrentKuroUserId;
+        var roleId = settings.RoleId;
         var snapshot = await AppServices.Tower.GetSeasonSnapshotAsync(ct).ConfigureAwait(false);
-        if (!string.IsNullOrEmpty(snapshot.Error))
+        ct.ThrowIfCancellationRequested();
+        var current = AppServices.Settings.Current;
+        if (!string.IsNullOrEmpty(snapshot.Error) || current.CurrentKuroUserId != accountId || current.RoleId != roleId)
         {
-            // 未登录/令牌失效:静默(登录链路自己会提醒会话失效,这里再报一次是重复噪音)
+            // 未取得新快照或请求期间切换了账号/角色,都不提醒。
             return;
         }
+        var now = DateTime.Now;
 
-        // 每项独立判定:完成度在数据缺失时为 null(不抑制提醒)
+        // 逆境深塔用当期深境区成绩确认是否需要提醒;海墟和矩阵沿用各自的进度规则。
         RaiseIfExpiring(
-            TowerReminderPolicy.Evaluate(
-                TowerKind.DeepTower, now, snapshot.Tower?.SeasonEndTime,
-                TowerReminderPolicy.DeepTowerStars(snapshot.Tower)),
-            LanguageService.Format("Notif.TowerDeepTitle"));
+            TowerReminderPolicy.EvaluateDeepTower(now, snapshot.Tower),
+            LanguageService.Format("Notif.TowerDeepTitle"), snapshot.RoleId);
         RaiseIfExpiring(
             TowerReminderPolicy.Evaluate(
                 TowerKind.Slash, now, snapshot.Slash?.SeasonEndTime,
                 TowerReminderPolicy.SlashScore(snapshot.Slash)),
-            LanguageService.Format("Notif.TowerSlashTitle"));
+            LanguageService.Format("Notif.TowerSlashTitle"), snapshot.RoleId);
         RaiseIfExpiring(
             TowerReminderPolicy.Evaluate(
                 TowerKind.Matrix, now, snapshot.Matrix?.EndTime,
                 TowerReminderPolicy.MatrixModes(snapshot.Matrix)),
-            LanguageService.Format("Notif.TowerMatrixTitle"));
+            LanguageService.Format("Notif.TowerMatrixTitle"), snapshot.RoleId);
     }
 
     /// <summary>把一条临期判定落成悬浮提醒(判定为 null 时什么都不做)。</summary>
-    private static void RaiseIfExpiring(TowerSeasonExpiry? expiry, string title)
+    private static void RaiseIfExpiring(TowerSeasonExpiry? expiry, string title, string roleId)
     {
         if (expiry is null)
         {
@@ -387,7 +389,7 @@ public sealed class ReminderScheduler : IDisposable
                 FormatTowerRemaining(expiry.Remaining), p.Done, p.Total, TowerProgressUnitSuffix(p.Unit))
             : LanguageService.Format("Notif.TowerMessage", FormatTowerRemaining(expiry.Remaining));
         AppServices.Reminders.Raise(
-            TowerReminderKey(expiry),
+            TowerReminderPolicy.ReminderKey(expiry, roleId),
             NotificationKind.TowerEnding,
             title,
             message,
@@ -428,18 +430,6 @@ public sealed class ReminderScheduler : IDisposable
             TowerProgressUnit.Score => "Notif.TowerUnitScore",
             _ => "Notif.TowerUnitModes",
         });
-
-    /// <summary>
-    /// 赛季临期提醒的去重 Key:只到「天」。
-    /// <para>
-    /// 两个约束必须同时满足,故放在纯函数层由测试盯住:
-    /// ①<b>同一天内稳定</b> —— 剩余毫秒每轮都在减,Key 里一旦带上小时/分钟,
-    ///   同一天内会不断换出新 Key,变成每次检查都弹;
-    /// ②<b>跨赛季可区分</b> —— 不同期的结束日不同,所以按结束日期做 Key 天然分得开。
-    /// 当天的重复弹压在 <see cref="ReminderLedgerService.TryMarkShown"/> 的「Key + 当天日期」判据里。
-    /// </para>
-    /// </summary>
-    private static string TowerReminderKey(TowerSeasonExpiry expiry) => TowerReminderPolicy.ReminderKey(expiry);
 
     private static bool TryParseRange(IReadOnlyList<string> range, out DateTime start, out DateTime end)
     {

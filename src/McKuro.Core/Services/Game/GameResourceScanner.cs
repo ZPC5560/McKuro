@@ -172,6 +172,16 @@ public static class GameResourceScanner
         // 统一成 '/' 再比前缀:Windows 路径可能是 '\',而常量里写的是 '/'
         var path = relativePath.Replace('\\', '/').TrimStart('/');
 
+        if (HasPrefix(path, OfficialPatchCache.DirectoryName))
+        {
+            // 启动器保留历史清单。只统计实际分包内容,不能把索引算成待安装的版本。
+            var parts = path.Split('/', 4);
+            return parts.Length == 4 && GamePathResolver.IsSafeVersionSegment(parts[2])
+                && !parts[3].Equals("gameResources.json", StringComparison.OrdinalIgnoreCase)
+                && !parts[3].Equals("OriginResource.json", StringComparison.OrdinalIgnoreCase)
+                ? GameResourceCategory.Predownload : GameResourceCategory.Official;
+        }
+
         // 未完成的下载半成品:不属于任何既有分类,单独归到可清理的工作产物
         if (path.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
         {
@@ -342,7 +352,8 @@ public static class GameResourceScanner
         string relativePath,
         long size)
     {
-        var rest = relativePath[(GamePathResolver.DiffDataDirName.Length + 1)..];
+        var rest = HasPrefix(relativePath, OfficialPatchCache.DirectoryName)
+            ? relativePath.Split('/', 3)[2] : relativePath[(GamePathResolver.DiffDataDirName.Length + 1)..];
         var slash = rest.IndexOf('/');
         if (slash <= 0)
         {

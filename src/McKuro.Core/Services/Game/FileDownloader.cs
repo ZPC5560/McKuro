@@ -115,7 +115,7 @@ public sealed class FileDownloader
         // 避免同一条清单行两侧给出相反结论。
         // skipExistingCheck:调用方(ComputeDiff 之后)已判定目标文件缺失或过期,
         // 再整份算一次 MD5 只会得出同样的结论,白读一遍大文件。
-        if (!skipExistingCheck && LocalFileMatches(destPath, entry))
+        if (!skipExistingCheck && LocalFileMatches(destPath, entry, ct))
         {
             return new FileDownloadResult
             {
@@ -144,14 +144,15 @@ public sealed class FileDownloader
                 }
                 else if (entry.Size > 0 && resumeFrom == entry.Size)
                 {
-                    if (string.IsNullOrWhiteSpace(entry.Md5) || VerifyLocalFile(partPath, entry))
+                    var resumed = Verify(partPath, entry);
+                    if (resumed.Success)
                     {
                         if (File.Exists(destPath))
                         {
                             onReplace?.Invoke(destPath, destPath);
                         }
                         File.Move(partPath, destPath, overwrite: true);
-                        return Verify(destPath, entry);
+                        return resumed;
                     }
 
                     // 非分片续传无法定位损坏区间;完整 .part 校验失败时从头下载。
@@ -385,6 +386,12 @@ public sealed class FileDownloader
         while (true)
         {
             ct.ThrowIfCancellationRequested();
+            // 暂停时不要在首次请求或退避重试的边界重新发请求：等恢复后再续，避免游戏期间反复建连。
+            // 已暂停时每次回到这个边界都先等门；恢复后才继续向后（retry 归零或进入下一次请求）。
+            if (pauseToken is not null)
+            {
+                await pauseToken.WaitAsync(ct).ConfigureAwait(false);
+            }
             var requestStart = writeBase + written;
 
             try
@@ -468,11 +475,6 @@ public sealed class FileDownloader
                 while (expectedTotal <= 0 || written < expectedTotal)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (pauseToken is not null)
-                    {
-                        await pauseToken.WaitAsync(ct).ConfigureAwait(false);
-                    }
-
                     var want = expectedTotal > 0
                         ? (int)Math.Min(buffer.Length, expectedTotal - written)
                         : buffer.Length;
@@ -497,11 +499,16 @@ public sealed class FileDownloader
                     await target.WriteAsync(buffer[..read], ct).ConfigureAwait(false);
                     if (rateLimiter is not null)
                     {
-                        await rateLimiter.ConsumeAsync(read, ct).ConfigureAwait(false);
+                        await rateLimiter.ConsumeAsync(read, ct, pauseToken).ConfigureAwait(false);
                     }
-
                     written += read;
                     ReportDelta(progress, read);
+                    // 暂停检查放在「读取→写入→限速」之后：暂停开始时当前这一小块允许写完，
+                    // 之后即使未启用限速也会在这里停住，不会继续读取下一块。
+                    if (pauseToken is not null)
+                    {
+                        await pauseToken.WaitAsync(ct).ConfigureAwait(false);
+                    }
                 }
 
                 // 已知目标长度却提前结束 = 响应不完整:交给重试续传(而非当成成功)。
@@ -701,9 +708,11 @@ public sealed class FileDownloader
     /// 因此它比"整文件 md5"更严格,优先用它不会放宽任何判定。
     /// </para>
     /// </remarks>
-    public static bool LocalFileMatches(string path, GameFileEntry entry)
+    public static bool LocalFileMatches(string path, GameFileEntry entry, CancellationToken ct = default)
     {
-        if (!File.Exists(path))
+        ct.ThrowIfCancellationRequested();
+        var file = new FileInfo(path);
+        if (!file.Exists)
         {
             return false;
         }
@@ -715,7 +724,7 @@ public sealed class FileDownloader
         }
 
         // 声明了大小就必须精确匹配。
-        if (entry.Size > 0 && new FileInfo(path).Length != entry.Size)
+        if (entry.Size > 0 && file.Length != entry.Size)
         {
             return false;
         }
@@ -723,7 +732,7 @@ public sealed class FileDownloader
         // 分片完整覆盖 → 用分片哈希(与下载侧分片收尾使用同一份证据,避免两侧结论相反)。
         if (FastVerify.HasCompleteChunkCoverage(entry))
         {
-            return FastVerify.VerifyAllChunks(path, entry);
+            return FastVerify.VerifyAllChunks(path, entry, ct);
         }
 
         // 无 MD5 可校验(但已有 size 兜底):长度匹配即视为完好。

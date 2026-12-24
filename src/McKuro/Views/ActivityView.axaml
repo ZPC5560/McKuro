@@ -17,10 +17,8 @@
                     <ic:FluentIcon Icon="CalendarStar" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
                     <TextBlock Text="{loc:Localize Key=Activity.Title}" FontSize="24" FontWeight="Bold" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="{Binding StatusText}" FontSize="12"
-                               Foreground="{DynamicResource SemiColorText2}" />
-                </StackPanel>
+                <TextBlock Text="{Binding StatusText}" FontSize="12" IsVisible="{Binding HasData}"
+                           Foreground="{DynamicResource SemiColorText2}" />
             </StackPanel>
             <Button Grid.Column="1" Content="{loc:Localize Key=Common.Refresh}" Classes="primary" VerticalAlignment="Center"
                     Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsBusy}" />
@@ -255,11 +253,9 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- 空状态 -->
-        <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"
-                    IsVisible="{Binding !HasData}">
-            <TextBlock Text="{loc:Localize Key=Activity.Loading}" FontSize="16"
-                       Foreground="{DynamicResource SemiColorText2}" HorizontalAlignment="Center" />
-        </StackPanel>
+        <!-- 尚无活动卡片时，在页面中央显示加载中、空状态或失败提示。 -->
+        <TextBlock Grid.Row="1" Text="{Binding StatusText}" FontSize="16" TextWrapping="Wrap"
+                   VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding !HasData}"
+                   Foreground="{DynamicResource SemiColorText2}" />
     </Grid>
 </UserControl>

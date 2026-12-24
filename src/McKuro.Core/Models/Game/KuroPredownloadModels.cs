@@ -68,6 +68,12 @@ public sealed class KuroPatchTagGroup
     [JsonPropertyName("exclude_prefixes")] public List<string>? ExcludePrefixes { get; set; }
 }
 
+/// <summary>两档安装后的游戏文件估算,不含下载缓存和安装临时空间。清单缺项时不显示。</summary>
+public readonly record struct InstalledSizeEstimate(long? FullBytes, long? MinimalBytes)
+{
+    public long? For(PredownloadSpec spec) => spec == PredownloadSpec.Minimal ? MinimalBytes : FullBytes;
+}
+
 /// <summary>
 /// 一次「读取预下载信息」的结果:目标版本、可选的规格与各自体积。
 /// <para>
@@ -89,6 +95,9 @@ public sealed class PredownloadInfo
     /// 各包对应的补丁清单定位。预估与实际下载共用这份计划,避免"两处各算一次"而漂移。
     /// </summary>
     public IReadOnlyList<PredownloadPackPlan> Packs { get; init; } = [];
+
+    /// <summary>更新后当前画质组合的预计安装大小。清单缺项时未知,不能用差分下载量代替。</summary>
+    public InstalledSizeEstimate InstalledSize { get; init; }
 
     /// <summary>全量规格下载体积。</summary>
     public long FullBytes { get; init; }
@@ -117,6 +126,10 @@ public sealed class PredownloadInfo
 /// </summary>
 public sealed class PredownloadPackPlan
 {
+    // 保留本次检查已校验的清单快照,避免下载、判定和安装各拉一份甚至跨版本。
+    internal string Version { get; init; } = "";
+    internal byte[]? IndexBytes { get; set; }
+
     /// <summary>包名(common/hd/sd/uhd)。</summary>
     public required string PackName { get; init; }
 
@@ -172,6 +185,8 @@ public sealed class ResourceTopUpPlan
 /// </summary>
 public sealed class UpdatePatchPlan
 {
+    public InstalledSizeEstimate InstalledSize { get; init; }
+
     /// <summary>目标版本。</summary>
     public required string TargetVersion { get; init; }
 

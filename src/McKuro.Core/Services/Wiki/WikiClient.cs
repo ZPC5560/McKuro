@@ -71,8 +71,12 @@ public sealed class WikiClient
     public async Task<List<HotContentSide>?> GetEventDataAsync(WikiType type, CancellationToken ct = default)
     {
         var model = await GetHomePageAsync(type, ct).ConfigureAwait(false);
-        var side = model?.Data?.ContentJson?.SideModules?
-            .FirstOrDefault(x => x.Type == "hot-content-side");
+        return ReadEventData(model?.Data?.ContentJson?.SideModules);
+    }
+
+    private static List<HotContentSide>? ReadEventData(List<WikiSideModule>? modules)
+    {
+        var side = modules?.FirstOrDefault(x => x.Type == "hot-content-side");
         if (side?.Content is not { } element || element.ValueKind != JsonValueKind.Array)
         {
             return null;
@@ -91,7 +95,24 @@ public sealed class WikiClient
     public async Task<List<EventContentSide>?> GetEventTabDataListAsync(WikiType type, CancellationToken ct = default)
     {
         var model = await GetHomePageAsync(type, ct).ConfigureAwait(false);
-        var sides = model?.Data?.ContentJson?.SideModules?
+        return ReadEventTabs(model?.Data?.ContentJson?.SideModules);
+    }
+
+    /// <summary>从同一次首页响应读取两类活动。首页请求失败返回 null；成功但无活动模块返回空列表。</summary>
+    public async Task<(List<HotContentSide> VersionActivities, List<EventContentSide> Pools)?> GetActivityPageAsync(
+        WikiType type, CancellationToken ct = default)
+    {
+        var model = await GetHomePageAsync(type, ct).ConfigureAwait(false);
+        if (model is not { Code: 200, Data.ContentJson: { } page })
+        {
+            return null;
+        }
+        return (ReadEventData(page.SideModules) ?? [], ReadEventTabs(page.SideModules) ?? []);
+    }
+
+    private static List<EventContentSide>? ReadEventTabs(List<WikiSideModule>? modules)
+    {
+        var sides = modules?
             .Where(x => x.Type == "events-side")
             .ToList();
         if (sides is null || sides.Count == 0)

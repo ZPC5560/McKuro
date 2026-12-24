@@ -71,10 +71,21 @@ public partial class LauncherView : UserControl
         };
     }
 
+    private async void OnPredownloadCompletedClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not LauncherViewModel { ShowPredownloadCompleted: true } vm
+            || TopLevel.GetTopLevel(this) is not Window owner
+            || owner.OwnedWindows.OfType<PredownloadCompletedWindow>().Any())
+        {
+            return;
+        }
+        await new PredownloadCompletedWindow(vm.PredownloadInstalledBytes).ShowDialog(owner);
+    }
+
     /// <summary>
     /// 取游戏所在盘的可用空间(字节);游戏目录未设置或读不到时返回 null。
     /// <para>
-    /// 预下载会落在游戏目录的 <c>DiffData</c> 下,所以口径必须是<b>游戏盘</b>而不是系统盘 ——
+    /// 预下载会落在游戏目录的缓存区,所以口径必须是<b>游戏盘</b>而不是系统盘 ——
     /// 这正是「可用空间」那一行要回答的问题。
     /// </para>
     /// </summary>

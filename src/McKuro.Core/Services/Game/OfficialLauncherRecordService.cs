@@ -233,7 +233,7 @@ public sealed class OfficialLauncherRecordService
             .ToList();
 
     /// <summary>各渠道的官方 appId(= resId)。国际服 / B站 / 官服分别是 50004 / 10004 / 10003。</summary>
-    private static string? ResolveAppId(GameServerType serverType) => serverType switch
+    internal static string? ResolveAppId(GameServerType serverType) => serverType switch
     {
         GameServerType.Official => "10003",
         GameServerType.Bilibili => "10004",
