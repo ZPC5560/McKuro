@@ -181,12 +181,8 @@
                                             Command="{Binding OpenAccountPageCommand}" />
                                 </StackPanel>
                             </Border>
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
-                                           Foreground="{DynamicResource McKuroTextOnWallpaper}" />
-                                <Button Content="{loc:Localize Key=Common.Refresh}" Classes="mcChrome" FontSize="12" Padding="8,2"
-                                        IsEnabled="{Binding !IsBusy}" Command="{Binding RefreshDailyCommand}" />
-                            </StackPanel>
+                            <TextBlock Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
+                                       Foreground="{DynamicResource McKuroTextOnWallpaper}" />
                             <ItemsControl ItemsSource="{Binding DailyItems}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>

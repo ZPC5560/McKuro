@@ -74,8 +74,9 @@ public sealed class PunishHomeAndAccountTests
             try
             {
                 window.Show();
-                settings.SelectedGame = 1; vm.SetPageActive(true); vm.ApplyGlobalGame(1);
+                settings.SelectedGame = 1;
                 vm.SetPageActive(true);
+                vm.ApplyGlobalGame(1);
                 await vm.CurrentDailyLoad;
                 Dispatcher.UIThread.RunJobs();
 

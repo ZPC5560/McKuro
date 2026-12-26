@@ -548,6 +548,9 @@ public sealed partial class HomeViewModel : ViewModelBase
         }
         _shellVisible = visible;
         SyncCountdownTimer();
+        // 窗口从最小化/托盘恢复可见时若数据过期则自动重拉
+        if (visible && _isPageActive && (DateTime.UtcNow - _lastDailyLoadedUtc).TotalMinutes >= 5)
+            _ = RefreshDailyTrackedAsync();
     }
 
     private void SyncCountdownTimer()
@@ -563,6 +566,8 @@ public sealed partial class HomeViewModel : ViewModelBase
         }
     }
 
+    private DateTime _lastAutoRefreshCheckUtc = DateTime.MinValue;
+
     private void TickCountdowns()
     {
         var now = DateTime.Now;
@@ -570,7 +575,17 @@ public sealed partial class HomeViewModel : ViewModelBase
         {
             item.TickClock(now);
         }
+        // 今日数据自动刷新（无手动刷新按钮）：
+        // 每分钟检查一次，只在页面可见且数据距上次成功拉取超过 5 分钟时才重拉，跨天时立即重拉新一天的每日项。
+        var utcNow = DateTime.UtcNow;
+        if ((utcNow - _lastAutoRefreshCheckUtc).TotalSeconds < 60) return;
+        _lastAutoRefreshCheckUtc = utcNow;
+        var stale = (utcNow - _lastDailyLoadedUtc).TotalMinutes >= 5
+            || _lastDailyLoadedAt.Date < now.Date;
+        if (stale && !IsBusy) _ = RefreshDailyTrackedAsync();
     }
+
+    private DateTime _lastDailyLoadedUtc = DateTime.MinValue;
 
     private async Task RevealAsync()
     {
@@ -1040,6 +1055,12 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private Task RefreshDailyTrackedAsync()
     {
+        // 若上一轮仍在执行，返回它在 finally 里按最新绑定重跑后的后续任务，确保调用方 await 拿到最终结果而非旧的空轮次。
+        if (IsBusy)
+        {
+            _rerunDailyPending = true;
+            return CurrentDailyLoad;
+        }
         var task = RefreshDailyCoreAsync();
         CurrentDailyLoad = task;
         return task;
@@ -1057,6 +1078,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         IsBusy = true;
         _rerunDailyPending = false;
         _lastDailyLoadedAt = DateTime.Now;
+        _lastDailyLoadedUtc = DateTime.UtcNow;
         try
         {
             if (IsPunishHomeSelected)
@@ -1150,6 +1172,10 @@ public sealed partial class HomeViewModel : ViewModelBase
             {
                 _rerunDailyPending = false;
                 _ = RefreshDailyTrackedAsync();
+            }
+            else
+            {
+                CurrentDailyLoad = Task.CompletedTask;
             }
         }
     }
