@@ -14,6 +14,7 @@ public sealed class PunishCopyPlan
         FinalRoot = finalRoot;
         Server = scan.Full.Channel.ServerType;
         InstalledVersion = scan.Preview.InstalledVersion;
+        RecordSource = scan.Preview.RecordSource;
         Version = scan.Full.Version;
         IndexMd5 = scan.Full.IndexMd5;
         PatchMd5 = scan.Patch.IndexFileMd5!;
@@ -33,6 +34,7 @@ public sealed class PunishCopyPlan
     public string SourceRoot { get; }
     public string FinalRoot { get; }
     public string InstalledVersion { get; }
+    public PunishRecordSource RecordSource { get; }
     public string Version { get; }
     public long DownloadBytes { get; }
     public long RequiredBytes { get; }
@@ -139,8 +141,9 @@ public sealed partial class PunishFullInstaller
             var scan = await probe.ScanUpdateAsync(plan.Server, plan.SourceRoot,
                 progress is null ? null : new VerificationProgress(progress), ct).ConfigureAwait(false);
             if (scan.Full.Version != plan.Version || scan.Preview.InstalledVersion != plan.InstalledVersion
+                || scan.Preview.RecordSource != plan.RecordSource
                 || scan.Full.IndexMd5 != plan.IndexMd5 || scan.Patch.IndexFileMd5 != plan.PatchMd5)
-                throw new InvalidDataException("战双版本或清单已变化，请重新预检");
+                throw new InvalidDataException("战双版本、安装记录或清单已变化，请重新预检");
             await Task.Run(async () =>
             {
                 var target = PunishInstallTarget.Inspect(plan.Parent, scan.Full, ct, scan, plan.SourceRoot);
@@ -295,7 +298,8 @@ public sealed partial class PunishFullInstaller
     private static async Task<bool> RunGroupAsync(string input, string package, string output, CancellationToken ct)
     {
         // 只运行随应用交付的工具；旧目录和正式游戏路径绝不交给外部程序。
-        var start = new ProcessStartInfo(PatchTool, ["-f", input, package, output])
+        // 默认仅检查 new/copy；即使产物恰好正确，也不接受包内旧源或差分校验不一致。
+        var start = new ProcessStartInfo(PatchTool, ["-C-all", "-f", input, package, output])
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = input,
         };

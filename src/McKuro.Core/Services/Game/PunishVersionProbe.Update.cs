@@ -19,7 +19,7 @@ public sealed partial class PunishVersionProbe
         var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException("战双正式版索引不可用");
         var installed = await ReadSourceVersionAsync(root, release, ct).ConfigureAwait(false);
-        var patch = SelectPatch(release.Pack, installed);
+        var patch = SelectPatch(release.Pack, installed.Version);
 
         // 正式与差分清单必须来自同一份索引快照，不能重新请求顶层索引后跨发布拼接。
         var full = await PunishFullManifest.LoadAsync(loader, release.Channel, release.Index, release.Pack, ct)
@@ -40,16 +40,16 @@ public sealed partial class PunishVersionProbe
         async Task EnsureUnchangedAsync(CancellationToken token)
         {
             if (await ReadSourceVersionAsync(root, release, token).ConfigureAwait(false) != installed)
-                throw new InvalidDataException("检查期间安装版本已改变，请重新检查");
+                throw new InvalidDataException("检查期间安装版本或记录来源已改变，请重新检查");
         }
     }
 
-    private async Task<string> ReadSourceVersionAsync(string root, ReleaseIndex release, CancellationToken ct)
+    private async Task<PunishInstallation> ReadSourceVersionAsync(string root, ReleaseIndex release, CancellationToken ct)
     {
         PunishUpdatePlanner.CheckRoot(root);
         var installed = await ReadInstalledVersionAsync(root, release, Profile.DefaultBundleName, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        if (installed is null || ParseVersion(installed) is not { } local || local >= release.Remote)
+        if (installed is null || ParseVersion(installed.Version) is not { } local || local >= release.Remote)
             throw new InvalidDataException("无法确认该渠道需要更新的旧版本");
         return installed;
     }

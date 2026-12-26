@@ -52,6 +52,22 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _isChecking;
 
+    private PunishRecordSource _recordSource;
+    public string RecordSourceText => _recordSource switch
+    {
+        PunishRecordSource.OfficialBundle => LanguageService.Get("Launcher.Punish.BundleSource"),
+        PunishRecordSource.OfficialBundleAndPack => LanguageService.Get("Launcher.Punish.PackSource"),
+        PunishRecordSource.McKuroReceipt => LanguageService.Get("Launcher.Punish.ReceiptSource"),
+        _ => "",
+    };
+
+    private void SetLocalVersion(string? version, PunishRecordSource source = PunishRecordSource.None)
+    {
+        LocalVersion = version ?? "—";
+        _recordSource = source;
+        OnPropertyChanged(nameof(RecordSourceText));
+    }
+
     public override void SetPageActive(bool active)
     {
         _active = active;
@@ -142,7 +158,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         if (!_active || IsInstalling) return;
         ResetPreview();
         CancelCheck();
-        ServerVersion = LocalVersion = "—";
+        ServerVersion = "—";
+        SetLocalVersion(null);
         if (ChannelIndex < 0)
         {
             Status = LanguageService.Get("Launcher.Punish.PickChannel");
@@ -160,7 +177,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             // 同一渠道也可能 A → B → A；取消只减少请求，结果归属以本轮对象为准。
             if (_pending != request || server != Profile.ServerType || root != GameRootDir) return;
             ServerVersion = result.ServerVersion ?? "—";
-            LocalVersion = result.InstalledVersion ?? "—";
+            SetLocalVersion(result.InstalledVersion, result.RecordSource);
             Status = result.Status switch
             {
                 PunishVersionStatus.NoDirectory => LanguageService.Get("Launcher.Punish.NoDirectory"),

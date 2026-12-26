@@ -478,6 +478,36 @@ public sealed class LauncherPredownloadUiTests
     }
 
     [AvaloniaFact]
+    public async Task PunishCopy_RecordSourceChangeClearsStaleEstimateAndRequiresNewCheck()
+    {
+        await using var ui = new CopyUi();
+        await ui.PreviewAsync();
+        var source = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
+        Assert.True(source.IsEffectivelyVisible);
+        Assert.Equal("来源：库洛安装记录", source.Text);
+        var markers = Directory.CreateDirectory(Path.Combine(ui.Root, "launcherDownloadConfig"));
+        File.WriteAllText(Path.Combine(markers.FullName, "default.json"), """{"packName":"default","version":"4.9.0"}""");
+        await ui.PrepareAsync();
+        Assert.False(ui.Page.ShowUpdatePreview || ui.Page.CanConfirmCopy || ui.Confirm.IsEffectivelyVisible);
+        Assert.False(source.IsEffectivelyVisible);
+        Assert.Equal("—", ui.Page.LocalVersion);
+        Assert.Equal(LanguageService.Get("Launcher.Punish.PreviewChanged"), ui.Page.Status);
+        Assert.Empty(ui.Parent.EnumerateFileSystemInfos());
+        Assert.Equal(0, ui.Handler.AssetCount);
+
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("来源：库洛安装记录与分包记录", source.Text);
+        Assert.True(source.IsEffectivelyVisible && ui.Page.ShowUpdatePreview);
+        Assert.False(ui.Page.CanConfirmCopy);
+        File.WriteAllText(Path.Combine(markers.FullName, "default.json"), """{"packName":"default","version":"4.8.0"}""");
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(source.IsEffectivelyVisible || ui.Page.ShowUpdatePreview);
+        Assert.Equal(LanguageService.Get("Launcher.Punish.Unknown"), ui.Page.Status);
+    }
+
+    [AvaloniaFact]
     public async Task PunishCopy_CancelAfterNavigation_ResumesOnlyAfterConfirmationWithoutRelinking()
     {
         await using var ui = new CopyUi();
@@ -786,6 +816,8 @@ public sealed class LauncherPredownloadUiTests
             await WaitUntilAsync(() => !page.IsInstalling);
             Assert.Equal(target, page.GameRootDir);
             Assert.Equal("abc", File.ReadAllText(Path.Combine(target, "PGR.exe")));
+            var record = view.FindControl<TextBlock>("PunishRecordSource")!;
+            Assert.Equal("来源：McKuro 安装回执", record.Text);
             Assert.False(prepare.IsEffectivelyVisible);
             Assert.True(game.IsEffectivelyEnabled);
             settings.Reload();
@@ -794,8 +826,10 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal(0, updater.InstallCalls);
             await page.CheckCommand.ExecuteAsync(null);
             Assert.Equal("7.0.0", page.LocalVersion);
+            Assert.Equal("来源：McKuro 安装回执", record.Text);
             channel.SelectedIndex = 1;
             Assert.Empty(page.GameRootDir);
+            Assert.False(record.IsEffectivelyVisible);
             Assert.True(prepare.IsEffectivelyVisible);
         }
         finally

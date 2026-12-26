@@ -246,19 +246,7 @@ public sealed class PunishPatchOutputTests : IDisposable
     {
         var external = Directory.CreateDirectory(Path.Combine(_root, "external")).FullName;
         var outside = Put(external, "a.bin", location == "staging" ? "keep" : "new");
-        var link = Path.Combine(_root, "link");
-        try { Directory.CreateSymbolicLink(link, external); }
-        catch (IOException ex) when (OperatingSystem.IsWindows() && ex.HResult == unchecked((int)0x80070522))
-        {
-            // 无创建符号链接权限时在本测试独占的同卷临时目录中使用目录联接，不能空跑。
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
-            {
-                WorkingDirectory = _root, UseShellExecute = false, CreateNoWindow = true,
-                Arguments = "/d /c mklink /J link external",
-            };
-            Assert.Equal(0, (await Process.RunAsync(start)).ExitCode);
-        }
-        Assert.True(File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint));
+        var link = await PunishTestLink.CreateAsync(_root);
         if (location == "source")
         {
             Directory.Move(link, Path.Combine(_old, "Data"));
@@ -277,5 +265,26 @@ public sealed class PunishPatchOutputTests : IDisposable
         else await Assert.ThrowsAsync<InvalidDataException>(Run);
         Assert.Equal(location == "staging" ? "keep" : "new", File.ReadAllText(outside));
         if (location != "staging") Assert.Empty(Directory.EnumerateFileSystemEntries(_stage));
+    }
+}
+
+internal static class PunishTestLink
+{
+    internal static async Task<string> CreateAsync(string root)
+    {
+        var link = Path.Combine(root, "link");
+        try { Directory.CreateSymbolicLink(link, Path.Combine(root, "external")); }
+        catch (IOException ex) when (OperatingSystem.IsWindows() && ex.HResult == unchecked((int)0x80070522))
+        {
+            // 无创建符号链接权限时在本测试独占的同卷临时目录中使用目录联接，不能空跑。
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+                Arguments = "/d /c mklink /J link external",
+            };
+            Assert.Equal(0, (await Process.RunAsync(start)).ExitCode);
+        }
+        Assert.True(File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint));
+        return link;
     }
 }

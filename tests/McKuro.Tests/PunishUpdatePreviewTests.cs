@@ -366,6 +366,19 @@ public sealed partial class PunishUpdatePreviewTests : IDisposable
     }
 
     [Fact]
+    public async Task SameVersionMarkerAppearsDuringScan_DiscardsPreview()
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => Preview(new Inline(p =>
+        {
+            if (p.Checked != p.Total) return;
+            Directory.CreateDirectory(At("launcherDownloadConfig"));
+            Put("launcherDownloadConfig/default.json", """{"packName":"default","version":"4.9.0"}""");
+        })));
+        var next = await Preview();
+        Assert.Equal(("4.9.0", PunishRecordSource.OfficialBundleAndPack), (next.InstalledVersion, next.RecordSource));
+    }
+
+    [Fact]
     public async Task LocalVersionChangesDuringScan_DiscardsPreview()
     {
         await Assert.ThrowsAsync<InvalidDataException>(() => Preview(new Inline(p =>

@@ -76,6 +76,28 @@ public sealed partial class PunishUpdatePreviewTests
         installer.PrepareCopyAsync(GameServerType.Official, _root, Parent);
 
     [Fact]
+    public async Task Copy_SameVersionDifferentRecord_RequiresFreshConfirmationBeforeWriting()
+    {
+        using var http = new HttpClient(new ContentHandler(_requested));
+        var installer = Installer(http, Generate);
+        var first = await Prepare(installer);
+        Assert.Equal(PunishRecordSource.OfficialBundle, first.RecordSource);
+        Directory.CreateDirectory(At("launcherDownloadConfig"));
+        Put("launcherDownloadConfig/default.json", """{"packName":"default","version":"4.9.0"}""");
+        var before = Snapshot();
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(first));
+        Assert.Empty(_requested);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Parent));
+        Assert.Equal(before, Snapshot());
+        var second = await Prepare(installer);
+        Assert.Equal(first.InstalledVersion, second.InstalledVersion);
+        Assert.Equal(PunishRecordSource.OfficialBundleAndPack, second.RecordSource);
+        await installer.InstallCopyAsync(second);
+        Assert.Equal("NEW", File.ReadAllText(Path.Combine(second.FinalRoot, "PGR.exe")));
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Fact]
     public async Task Copy_ConfirmedGroupsAndLooseRepairs_PublishOnlyVerifiedReleaseWithoutEditingSource()
     {
         var before = Snapshot();

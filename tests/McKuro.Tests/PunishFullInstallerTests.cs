@@ -119,6 +119,7 @@ public sealed class PunishFullInstallerTests : IDisposable
         var result = await _probe.CheckAsync(GameServerType.Official, plan.FinalRoot);
         Assert.Equal(PunishVersionStatus.Current, result.Status);
         Assert.Equal("7.0.0", result.InstalledVersion);
+        Assert.Equal(PunishRecordSource.McKuroReceipt, result.RecordSource);
         _cdn.Changed = true;
         Assert.Equal(PunishVersionStatus.Unknown, (await _probe.CheckAsync(GameServerType.Official, plan.FinalRoot)).Status);
         _cdn.Changed = false;

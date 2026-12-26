@@ -833,6 +833,9 @@
                         <StackPanel Spacing="4">
                             <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" Foreground="{DynamicResource SemiColorText2}" FontSize="12" />
                             <TextBlock Text="{Binding Punish.LocalVersion}" FontSize="20" FontWeight="SemiBold" />
+                            <TextBlock x:Name="PunishRecordSource" Text="{Binding Punish.RecordSourceText}"
+                                       IsVisible="{Binding Punish.RecordSourceText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="12" Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="4">
                             <TextBlock Text="{loc:Localize Key=Launcher.ServerVersion}" Foreground="{DynamicResource SemiColorText2}" FontSize="12" />

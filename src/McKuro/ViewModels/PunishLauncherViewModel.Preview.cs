@@ -23,6 +23,16 @@ public sealed partial class PunishLauncherViewModel
         OnPropertyChanged(nameof(ShowUpdatePreview));
     }
 
+    private void InvalidateVersionCheck()
+    {
+        SetCopyState(CopyState.None);
+        ClearUpdatePreview();
+        SetLocalVersion(null);
+        ServerVersion = "—";
+        InstallSummary = "";
+        Status = LanguageService.Get("Launcher.Punish.PreviewChanged");
+    }
+
     [RelayCommand]
     private async Task PreviewUpdateAsync()
     {
@@ -46,10 +56,9 @@ public sealed partial class PunishLauncherViewModel
             request.Token.ThrowIfCancellationRequested();
             if (!Current()) return;
             // 预检会重新读取远端索引与本地记录，不能把另一对版本的估算挂在旧版本下。
-            if (preview.InstalledVersion != LocalVersion || preview.Version != ServerVersion)
+            if (preview.InstalledVersion != LocalVersion || preview.Version != ServerVersion || preview.RecordSource != _recordSource)
             {
-                ClearUpdatePreview();
-                Status = LanguageService.Get("Launcher.Punish.PreviewChanged");
+                InvalidateVersionCheck();
                 return;
             }
             UpdatePreviewSummary = FormatPreview(preview);

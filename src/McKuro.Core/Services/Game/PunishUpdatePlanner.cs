@@ -10,6 +10,7 @@ public sealed record PunishUpdatePreview(string InstalledVersion, string Version
     long PatchBytes, long OriginBytes, long OutputPeakBytes, long AvailableBytes)
 {
     public int TotalArchives { get; init; }
+    public PunishRecordSource RecordSource { get; init; }
     public int RequiredArchives { get; init; }
     public long ArchiveBytes { get; init; }
     public long DownloadBytes => checked(PatchBytes + ArchiveBytes + OriginBytes);
@@ -25,7 +26,7 @@ internal static class PunishUpdatePlanner
 {
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
 
-    internal static void CheckRoot(string root)
+    internal static void CheckRoot(string root, string exeName = GameCatalog.PunishExeName)
     {
         var directory = new DirectoryInfo(root);
         if (!directory.Exists || directory.Parent is null)
@@ -36,7 +37,7 @@ internal static class PunishUpdatePlanner
             if (dir.Name.Equals(".McKuro-PGR", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("暂存目录不是已完成的安装");
         }
-        var exe = new FileInfo(Path.Combine(root, GameCatalog.PunishExeName));
+        var exe = new FileInfo(Path.Combine(root, exeName));
         CheckEntry(exe);
         if (!exe.Exists || exe.Length == 0 || File.Exists(Path.Combine(root, GameCatalog.WavesExeName))
             || File.Exists(Path.Combine(root, GamePathResolver.ExeClientRelative)))
@@ -58,7 +59,7 @@ internal static class PunishUpdatePlanner
             throw new InvalidDataException("战双本地文件和目录类型与清单不符");
     }
 
-    internal static async Task<PunishUpdateScan> ScanAsync(string root, string installed, PunishRelease full,
+    internal static async Task<PunishUpdateScan> ScanAsync(string root, PunishInstallation installed, PunishRelease full,
         GamePatchPlan plan, Func<CancellationToken, Task> recheckSource, IProgress<DiffProgress>? progress, CancellationToken ct)
     {
         CheckRoot(root);
@@ -156,10 +157,11 @@ internal static class PunishUpdatePlanner
         // 共享源只抵扣一次；只读输入、回退组、删除清单和分片缓存都不预先释放。
         var batches = InstallSpace.Batches(root, selected.DiffGroups,
             path => replaced.Contains(path) ? validSources.GetValueOrDefault(path) : 0);
-        var result = new PunishUpdatePreview(installed, full.Version, plan.DiffGroups.Count, selected.DiffGroups.Count,
+        var result = new PunishUpdatePreview(installed.Version, full.Version, plan.DiffGroups.Count, selected.DiffGroups.Count,
             fallback, reused, repair, plan.DeleteFiles.Count, selected.DiffGroups.Sum(g => g.Package.Size), originBytes,
             plan.ZipPackages.Count > 0 ? archiveOutput : InstallSpace.PatchPeak(selected, batches), InstallSpace.Available(root))
         {
+            RecordSource = installed.Source,
             TotalArchives = plan.ZipPackages.Count,
             RequiredArchives = selected.ZipPackages.Count,
             ArchiveBytes = selected.ZipPackages.Sum(zip => zip.Package.Size),

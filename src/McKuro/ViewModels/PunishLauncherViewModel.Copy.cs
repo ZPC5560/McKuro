@@ -45,11 +45,9 @@ public sealed partial class PunishLauncherViewModel
             request.Token.ThrowIfCancellationRequested();
             if (!Current()) return;
             if (plan.Server != target.Server || plan.SourceRoot != Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.Root))
-                || plan.InstalledVersion != LocalVersion || plan.Version != ServerVersion)
+                || plan.InstalledVersion != LocalVersion || plan.Version != ServerVersion || plan.RecordSource != _recordSource)
             {
-                SetCopyState(CopyState.None);
-                ClearUpdatePreview();
-                Status = LanguageService.Get("Launcher.Punish.PreviewChanged");
+                InvalidateVersionCheck();
                 return;
             }
 
@@ -83,7 +81,8 @@ public sealed partial class PunishLauncherViewModel
     private async Task ConfirmCopyAsync()
     {
         if (!CanCheck || !ShowUpdatePreview || !CanConfirmCopy || _copyPlan is not { } plan || _installer is null
-            || plan.Server != Profile.ServerType || plan.InstalledVersion != LocalVersion || plan.Version != ServerVersion) return;
+            || plan.Server != Profile.ServerType || plan.InstalledVersion != LocalVersion || plan.Version != ServerVersion
+            || plan.RecordSource != _recordSource) return;
         using var request = new CancellationTokenSource();
         _operation = request;
         _copyPlan = null;

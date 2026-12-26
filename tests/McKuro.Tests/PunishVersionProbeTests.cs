@@ -276,7 +276,7 @@ public sealed class PunishVersionProbeTests : IDisposable
 
         var result = await _probe.CheckAsync(server, _root);
 
-        Assert.Equal(new PunishVersionResult(status, "7.0.0", version), result);
+        Assert.Equal(new PunishVersionResult(status, "7.0.0", version) { RecordSource = PunishRecordSource.OfficialBundleAndPack }, result);
         Assert.Equal(before, Snapshot());
         Assert.Single(_handler.Requests);
     }
@@ -289,7 +289,8 @@ public sealed class PunishVersionProbeTests : IDisposable
 
         var result = await _probe.CheckAsync(GameServerType.Official, _root);
 
-        Assert.Equal(new PunishVersionResult(PunishVersionStatus.UpdateAvailable, "7.10.0", "7.9.0"), result);
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.UpdateAvailable, "7.10.0", "7.9.0")
+            { RecordSource = PunishRecordSource.OfficialBundle }, result);
     }
 
     [Fact]
@@ -300,11 +301,99 @@ public sealed class PunishVersionProbeTests : IDisposable
         _handler.Respond = _ => Ok(Index.Replace("7.0.0", "7.1.0", StringComparison.Ordinal));
         var tw = await _probe.CheckAsync(GameServerType.Tw, _root);
 
-        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0"), global);
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
+            { RecordSource = PunishRecordSource.OfficialBundle }, global);
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.1.0"), tw);
         Assert.Collection(_handler.Requests,
             r => Assert.EndsWith("/G143/en/index.json", r.Url, StringComparison.Ordinal),
             r => Assert.EndsWith("/G279/tw/index.json", r.Url, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("appId")]
+    [InlineData("escaped")]
+    [InlineData("state")]
+    [InlineData("bundle")]
+    [InlineData("pack")]
+    [InlineData("marker")]
+    public async Task DuplicateChannelOrVersion_IsNotEvidenceEvenWhenLastValueMatches(string sample)
+    {
+        var config = sample switch
+        {
+            "appId" => Record().Replace("\"appId\":", "\"appId\":\"50015\",\"appId\":", StringComparison.Ordinal),
+            "escaped" => Record().Insert(1, "\"app\\u0049d\":\"10011\","),
+            "state" => Record().Insert(1, "\"state\":\"moving\","),
+            "bundle" => Record().Replace("\"default\":", "\"default\":null,\"default\":", StringComparison.Ordinal),
+            "pack" => Record().Replace("\"resourcePacks\":", "\"resourcePacks\":[\"other\"],\"resourcePacks\":", StringComparison.Ordinal),
+            _ => Record(),
+        };
+        Install(config, sample == "marker" ? """{"packName":"default","version":"6.9.0","version":"7.0.0"}""" : null);
+        var before = Snapshot();
+        var result = await _probe.CheckAsync(GameServerType.Official, _root);
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"), result);
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargeRecords_AreBoundedWithoutRejectingOrdinaryExtensions(bool marker)
+    {
+        var json = Record().Insert(1, "\"extra\":{\"future\":true},");
+        const string pack = """{"packName":"default","version":"7.0.0","extra":"future"}""";
+        Install(json, pack);
+        var ordinary = await _probe.CheckAsync(GameServerType.Official, _root);
+        Assert.Equal(PunishRecordSource.OfficialBundleAndPack, ordinary.RecordSource);
+        var large = new string(' ', 1024 * 1024);
+        Install(marker ? json : json + large, marker ? pack + large : pack);
+        var result = await _probe.CheckAsync(GameServerType.Official, _root);
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"), result);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LinkedInstallOrMarkerDirectory_DoesNotSupplyVersionEvidence(bool marker)
+    {
+        var external = Directory.CreateDirectory(Path.Combine(_root, "external")).FullName;
+        File.WriteAllText(Path.Combine(external, "PGR.exe"), "inert");
+        File.WriteAllText(Path.Combine(external, "launcherDownloadConfig.json"), Record());
+        Assert.Equal(PunishVersionStatus.Current, (await _probe.CheckAsync(GameServerType.Official, external)).Status);
+        var link = await PunishTestLink.CreateAsync(_root);
+        if (marker)
+        {
+            Install(Record());
+            Assert.Equal(PunishVersionStatus.Current, (await _probe.CheckAsync(GameServerType.Official, _root)).Status);
+            File.WriteAllText(Path.Combine(external, "default.json"), """{"packName":"default","version":"7.0.0"}""");
+            Directory.Move(link, Path.Combine(_root, "launcherDownloadConfig"));
+        }
+        var result = await _probe.CheckAsync(GameServerType.Official, marker ? _root : link);
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"), result);
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("mixed")]
+    [InlineData("staging")]
+    [InlineData("pack-file")]
+    public async Task VersionCheck_RejectsUnusableRootsJustLikeUpdatePreview(string sample)
+    {
+        Install(Record());
+        var root = _root;
+        if (sample == "empty") File.WriteAllText(Path.Combine(root, "PGR.exe"), "");
+        if (sample == "mixed") File.WriteAllText(Path.Combine(root, "Wuthering Waves.exe"), "other");
+        if (sample == "pack-file") File.WriteAllText(Path.Combine(root, "launcherDownloadConfig"), "not a folder");
+        if (sample == "staging")
+        {
+            root = Directory.CreateDirectory(Path.Combine(root, ".McKuro-PGR", "files")).FullName;
+            File.WriteAllText(Path.Combine(root, "PGR.exe"), "inert");
+            File.WriteAllText(Path.Combine(root, "launcherDownloadConfig.json"), Record());
+        }
+        var before = Snapshot();
+        var result = await _probe.CheckAsync(GameServerType.Official, root);
+        Assert.Equal(PunishVersionStatus.Unknown, result.Status);
+        Assert.Null(result.InstalledVersion);
+        Assert.Equal(before, Snapshot());
     }
 
     [Fact]
