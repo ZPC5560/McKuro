@@ -41,8 +41,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             Profile.ServerType = _channels[value];
             _settings.Save();
             OnPropertyChanged();
-            OnPropertyChanged(nameof(GameRootDir));
-            OnPropertyChanged(nameof(ShowInstall));
+            NotifyDirectoryChanged();
             _ = CheckAsync();
         }
     }
@@ -53,6 +52,16 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [ObservableProperty] private bool _isChecking;
 
     private PunishRecordSource _recordSource;
+    // 另存完成后关联的仍是原目录，提示要保留到本次副本结果被清除。
+    public bool ShowLocateNotice => ShowInstall || _copyState != CopyState.None || _recordSource == PunishRecordSource.McKuroReceipt;
+
+    private void NotifyDirectoryChanged()
+    {
+        OnPropertyChanged(nameof(GameRootDir));
+        OnPropertyChanged(nameof(ShowInstall));
+        OnPropertyChanged(nameof(ShowLocateNotice));
+    }
+
     public string RecordSourceText => _recordSource switch
     {
         PunishRecordSource.OfficialBundle => LanguageService.Get("Launcher.Punish.BundleSource"),
@@ -66,6 +75,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         LocalVersion = version ?? "—";
         _recordSource = source;
         OnPropertyChanged(nameof(RecordSourceText));
+        OnPropertyChanged(nameof(ShowLocateNotice));
     }
 
     public override void SetPageActive(bool active)
@@ -89,8 +99,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         var returning = !_active;
         SetPageActive(true);
         OnPropertyChanged(nameof(ChannelIndex));
-        OnPropertyChanged(nameof(GameRootDir));
-        OnPropertyChanged(nameof(ShowInstall));
+        NotifyDirectoryChanged();
         if (IsInstalling)
         {
             OnPropertyChanged(nameof(IsInstalling));
@@ -138,8 +147,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         ++_selectionGeneration;
         Profile.GameRootDir = root;
         _settings.Save();
-        OnPropertyChanged(nameof(GameRootDir));
-        OnPropertyChanged(nameof(ShowInstall));
+        NotifyDirectoryChanged();
         _ = CheckAsync();
     }
 

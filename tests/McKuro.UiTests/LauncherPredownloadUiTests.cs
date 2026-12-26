@@ -416,10 +416,11 @@ public sealed class LauncherPredownloadUiTests
         internal Button Confirm => View.FindControl<Button>("PunishConfirmCopyButton")!;
         internal TextBlock Summary => View.FindControl<TextBlock>("PunishCopyPlan")!;
 
-        internal CopyUi(bool corruptOutput = false, bool withInstaller = true, long extraSize = 5, bool receipt = false)
+        internal CopyUi(bool corruptOutput = false, bool withInstaller = true, long extraSize = 5, bool receipt = false,
+            string language = "zh-Hans")
         {
             AppServices.Initialize(_temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
-            LanguageService.Load("zh-Hans");
+            LanguageService.Load(language);
             Root = CreatePunishInstallation(_temp, "4.9.0", receipt);
             Parent = _temp.CreateSubdirectory("empty");
             var settings = new SettingsService(_temp.CreateSubdirectory("profile").FullName,
@@ -485,6 +486,32 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
+    private static IEnumerable<string> LocateNotices(LauncherView view) =>
+        view.FindControl<ScrollViewer>("PunishSurface")!.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")
+            .Where(s => s.Contains("可能要求修复", StringComparison.Ordinal) || s.Contains("may ask you to repair", StringComparison.Ordinal));
+
+    [AvaloniaFact]
+    public async Task PunishReceipt_LocateNoticeFollowsRecordSourceWithoutInstaller()
+    {
+        var language = LanguageService.Current;
+        try
+        {
+            await using var ui = new CopyUi(withInstaller: false, receipt: true, language: "en-US");
+            await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
+            Assert.Contains("Kuro launcher", Assert.Single(LocateNotices(ui.View)), StringComparison.Ordinal);
+            Assert.Equal("4.9.0", ui.Page.LocalVersion);
+            AddOfficialRecords(ui.Root, "4.9.0");
+            await ui.Page.CheckCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(LocateNotices(ui.View));
+            Assert.Equal("4.9.0", ui.Page.LocalVersion);
+            Assert.Equal(0, ui.Handler.ManifestCount);
+            Assert.Equal(0, ui.Handler.AssetCount);
+        }
+        finally { LanguageService.Load(language); }
+    }
+
     [AvaloniaFact]
     public async Task PunishCopy_RecordSourceChangeClearsStaleEstimateAndRequiresNewCheck()
     {
@@ -493,6 +520,7 @@ public sealed class LauncherPredownloadUiTests
         var source = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
         Assert.True(source.IsEffectivelyVisible);
         Assert.Equal("来源：McKuro 安装回执", source.Text);
+        Assert.Single(LocateNotices(ui.View)); // 回执与另存两个原因只提示一次。
         AddOfficialRecords(ui.Root, "4.9.0");
         await ui.PrepareAsync();
         Assert.False(ui.Page.ShowUpdatePreview || ui.Page.CanConfirmCopy || ui.Confirm.IsEffectivelyVisible);
@@ -506,6 +534,7 @@ public sealed class LauncherPredownloadUiTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("来源：库洛安装记录与分包记录", source.Text);
         Assert.True(source.IsEffectivelyVisible && ui.Page.ShowUpdatePreview);
+        Assert.Empty(LocateNotices(ui.View));
         Assert.False(ui.Page.CanConfirmCopy);
         File.WriteAllText(Path.Combine(ui.Root, "launcherDownloadConfig/default.json"), """{"packName":"default","version":"4.8.0"}""");
         await ui.Page.CheckCommand.ExecuteAsync(null);
@@ -560,6 +589,8 @@ public sealed class LauncherPredownloadUiTests
         var channel = ui.View.FindControl<ComboBox>("PunishChannelPicker")!;
         var cancel = ui.View.FindControl<Button>("PunishCancelPreviewButton")!;
         var progress = ui.View.FindControl<ProgressBar>("PunishCopyProgress")!;
+        await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
+        Assert.Empty(LocateNotices(ui.View));
         await ui.PreviewAsync();
         Assert.Equal(0, ui.Picks);
         Assert.Equal("另存新版…", ui.Prepare.Content);
@@ -567,6 +598,7 @@ public sealed class LauncherPredownloadUiTests
         await ui.PrepareAsync();
         Assert.True(ui.Confirm.IsEffectivelyVisible && ui.Confirm.IsEffectivelyEnabled, ui.Summary.Text);
         Assert.Equal("确认生成副本", ui.Confirm.Content);
+        Assert.Contains("库洛启动器", Assert.Single(LocateNotices(ui.View)), StringComparison.Ordinal);
         Assert.Contains($"4.9.0 → 7.0.0 · 预计下载 {ui.Handler.Archive.Length + 5} B", ui.Summary.Text, StringComparison.Ordinal);
         Assert.Contains("完整新版及缓存还需", ui.Summary.Text, StringComparison.Ordinal);
         // 副本预算包含文件系统预留量，不能沿用仅几百字节的原地估算。
@@ -626,6 +658,7 @@ public sealed class LauncherPredownloadUiTests
         ui.Launcher.OnNavigatedTo();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(LanguageService.Format("Launcher.Punish.CopyComplete", ui.Target), ui.View.FindControl<TextBlock>("PunishStatus")!.Text);
+        Assert.Single(LocateNotices(ui.View)); // 原目录仍关联，提示针对刚生成的副本。
         Assert.False(ui.Prepare.IsEffectivelyVisible || ui.Confirm.IsEffectivelyVisible || progress.IsEffectivelyVisible);
         Assert.Equal(1, ui.Handler.ArchiveCount);
         Assert.Equal(0, ui.Handler.OriginalCount);
@@ -716,6 +749,7 @@ public sealed class LauncherPredownloadUiTests
     {
         await using var ui = new CopyUi(withInstaller: false);
         await ui.PreviewAsync();
+        Assert.Empty(LocateNotices(ui.View));
         Assert.False(ui.Prepare.IsEffectivelyVisible || ui.Confirm.IsEffectivelyVisible);
         await ui.Page.PrepareCopyCommand.ExecuteAsync(null);
         await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
@@ -828,6 +862,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(confirm.IsEffectivelyVisible, page.InstallSummary);
             var target = Path.Combine(parent.FullName, "PGR-10012");
             Assert.Contains(target, view.FindControl<TextBlock>("PunishPlan")!.Text, StringComparison.Ordinal);
+            Assert.Contains("库洛启动器", Assert.Single(LocateNotices(view)), StringComparison.Ordinal);
             Assert.Empty(parent.EnumerateFileSystemInfos());
             Assert.Equal(0, handler.DownloadCount);
             channel.SelectedIndex = 1;
@@ -870,6 +905,7 @@ public sealed class LauncherPredownloadUiTests
             await page.CheckCommand.ExecuteAsync(null);
             Assert.Equal("7.0.0", page.LocalVersion);
             Assert.Equal("来源：McKuro 安装回执", record.Text);
+            Assert.Single(LocateNotices(view));
             channel.SelectedIndex = 1;
             Assert.Empty(page.GameRootDir);
             Assert.False(record.IsEffectivelyVisible);

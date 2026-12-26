@@ -21,6 +21,7 @@ public sealed partial class PunishLauncherViewModel
         _copyState = state;
         OnPropertyChanged(nameof(ShowCopy));
         OnPropertyChanged(nameof(CanConfirmCopy));
+        OnPropertyChanged(nameof(ShowLocateNotice));
         OnPropertyChanged(nameof(ShowUpdatePreview));
     }
 

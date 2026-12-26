@@ -848,6 +848,8 @@
                     <Button x:Name="PunishCheckButton" Grid.Column="1" Classes="primary" Content="{loc:Localize Key=Common.CheckUpdate}"
                             IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
                 </Grid>
+                <TextBlock Text="{loc:Localize Key=Launcher.Punish.LocateNotice}" IsVisible="{Binding Punish.ShowLocateNotice}"
+                           TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" FontSize="13" />
                 <Grid IsVisible="{Binding Punish.ShowUpdatePreview}" ColumnDefinitions="*,Auto" ColumnSpacing="16"
                       RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.PreviewHint}" TextWrapping="Wrap"

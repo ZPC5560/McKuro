@@ -140,8 +140,7 @@ public sealed partial class PunishLauncherViewModel
             {
                 ++_selectionGeneration;
                 Profile.GameRootDir = plan.FinalRoot;
-                OnPropertyChanged(nameof(GameRootDir));
-                OnPropertyChanged(nameof(ShowInstall));
+                NotifyDirectoryChanged();
                 ServerVersion = plan.Version;
                 SetLocalVersion(plan.Version, PunishRecordSource.McKuroReceipt);
                 Status = LanguageService.Get("Launcher.Punish.Complete");
