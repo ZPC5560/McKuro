@@ -22,6 +22,8 @@ public interface IKuroClient
 
     // ---- 角色与签到 ----
     Task<GamerRoil?> GetGamerAsync(KuroAccount account, int gameId, CancellationToken ct = default);
+    Task<IReadOnlyList<GameRoilDataItem>?> GetPunishCommandersAsync(KuroAccount account, CancellationToken ct = default);
+    Task<PunishDailyData?> GetPunishDailyAsync(KuroAccount account, GameRoilDataItem role, CancellationToken ct = default);
     Task<SignInResult?> SignInAsync(KuroAccount account, GameRoilDataItem item, CancellationToken ct = default);
     Task<SignInInfo?> GetSignInDataAsync(KuroAccount account, GameRoilDataItem item, CancellationToken ct = default);
     Task<SignRecordInfo?> GetSignRecordAsync(KuroAccount account, GameRoilDataItem item, CancellationToken ct = default);

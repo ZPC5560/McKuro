@@ -15,6 +15,7 @@ public sealed partial class KuroClient
             GetDeviceHeader(account),
             new Dictionary<string, string> { { "gameId", gameId.ToString() } });
         using var response = await _inner.SendAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
         var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         return JsonSerializer.Deserialize(json, KuroJsonContext.Default.GamerRoil);
     }

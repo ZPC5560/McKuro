@@ -279,6 +279,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     /// 只显示静态首帧/占位,省掉一路解码器内存与 GPU 占用。
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlaySkillDemo))]
     private bool _skillDemoVideoEnabled = true;
 
     /// <summary>选中演示项变化:切换播放视频 + 刷新技能节点的选中高亮。</summary>
@@ -655,10 +656,48 @@ public sealed partial class RolesViewModel : ViewModelBase
 
     private bool _hasLoadedOnce;
     private bool _needsReload;
+    private bool _pageActive;
+    private int _gameIndex;
+    public PunishRolesViewModel Punish { get; }
+    public IReadOnlyList<string> GameNames { get; } =
+        [LanguageService.Get("Nav.Launcher"), LanguageService.Get("Launcher.Punish.Name")];
+    public bool IsPunishSelected => GameIndex == 1;
+    public bool PlaySkillDemo => !IsPunishSelected && SkillDemoVideoEnabled;
 
-    public RolesViewModel(IMessenger? messenger = null)
+    public int GameIndex
     {
-        _messenger = messenger ?? WeakReferenceMessenger.Default;
+        get => _gameIndex;
+        set
+        {
+            if (value is not (0 or 1) || !SetProperty(ref _gameIndex, value)) return;
+            OnPropertyChanged(nameof(IsPunishSelected));
+            OnPropertyChanged(nameof(PlaySkillDemo));
+            if (IsPunishSelected)
+            {
+                CancelRoleSync();
+                _detailFetchCts?.Cancel();
+                Punish.SetPageActive(_pageActive);
+            }
+            else
+            {
+                Punish.SetPageActive(false);
+                if (_pageActive) OnNavigatedTo();
+            }
+        }
+    }
+
+    public override void SetPageActive(bool active)
+    {
+        _pageActive = active;
+        Punish.SetPageActive(active && IsPunishSelected);
+    }
+
+    public RolesViewModel(IMessenger? messenger = null) : this(messenger ?? WeakReferenceMessenger.Default, null) { }
+
+    internal RolesViewModel(IMessenger messenger, PunishRolesViewModel? punish)
+    {
+        _messenger = messenger;
+        Punish = punish ?? new PunishRolesViewModel(AppServices.Kuro, () => AppServices.KuroAccounts.Current, AppServices.Wiki, messenger);
         TokenText = AppServices.Settings.Current.KujiequToken;
         RoleIdText = AppServices.Settings.Current.RoleId;
         SkillDemoVideoEnabled = AppServices.Settings.Current.RoleSkillDemoEnabled;
@@ -677,9 +716,11 @@ public sealed partial class RolesViewModel : ViewModelBase
         {
             // 账号可能已切换:作废在途的角色列表同步(其结果属于旧账号,M31)
             recipient.CancelRoleSync();
+            recipient.Punish.ResetAccount();
+            recipient._detailFetchCts?.Cancel();
             recipient.TokenText = AppServices.Settings.Current.KujiequToken;
             recipient.RoleIdText = AppServices.Settings.Current.RoleId;
-            if (recipient._hasLoadedOnce)
+            if (recipient._hasLoadedOnce && !recipient.IsPunishSelected)
             {
                 recipient.LoadFromLocal();
             }
@@ -890,6 +931,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        if (IsPunishSelected) return;
         if (!_hasLoadedOnce || _needsReload)
         {
             _hasLoadedOnce = true;
@@ -1684,7 +1726,7 @@ public sealed partial class RolesViewModel : ViewModelBase
             // ObservableCollection(BuildSkillCards/RebuildAttributeItems 等),必须回 UI 线程。
             var result = await AppServices.Roles.LoadRoleDetailAsync(
                 TokenText, RoleIdText, role.Role?.RoleId ?? 0, cts.Token);
-            if (!ReferenceEquals(role, SelectedRole))
+            if (cts.IsCancellationRequested || !ReferenceEquals(role, SelectedRole))
             {
                 return; // 已切到其他角色,丢弃过期结果
             }
@@ -2019,7 +2061,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadFromKujiequAsync()
     {
-        if (IsBusy)
+        if (IsPunishSelected || IsBusy)
         {
             return;
         }
@@ -2218,6 +2260,8 @@ public sealed partial class RolesViewModel : ViewModelBase
         }
         else
         {
+            // 切号后新账号没有本地缓存时，也必须丢弃先前的鸣潮详情和筛选结果。
+            if (HasRoles) ApplyRoles(new RoleDataLoadResult { Source = RoleDataSource.None });
             StatusText = result.Message ?? LanguageService.Format("Roles.CacheUnavailableShort");
         }
     }

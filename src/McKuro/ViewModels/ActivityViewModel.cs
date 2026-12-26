@@ -46,6 +46,8 @@ public sealed partial class ActivityGanttItem : ObservableObject
     public string? ImageUrl { get; init; }
     /// <summary>是否临期(距结束 ≤3 天,进行中);临期且未忽略时标题标红提醒。</summary>
     public required bool IsExpiringSoon { get; init; }
+    /// <summary>只有鸣潮活动接入了后台提醒和忽略名单。</summary>
+    public bool CanIgnore { get; init; }
     /// <summary>临期标题文本(标题 + 剩余时间,标红显示;非临期与 Title 相同)。</summary>
     public required string AlertTitle { get; init; }
 
@@ -86,25 +88,61 @@ public sealed class GanttTick
 public sealed class ActivityPoolItem
 {
     public required string Name { get; init; }
-    public required string Category { get; init; }     // 角色 / 武器
+    public required string Category { get; init; }
     public required string CountdownText { get; init; } // 剩余时间
     public required string TimeRangeText { get; init; }
     public required DateTime End { get; init; }
     public string? ImageUrl { get; init; }
-    /// <summary>卡池全部内容图(5★/4★ 角色武器,对齐 Haiyu 显示 4 张)。</summary>
+    public string Description { get; init; } = "";
+    public bool IsPunish { get; init; }
+    /// <summary>所有内容图；只有鸣潮的首图、后续图分别代表 5★、4★。</summary>
     public List<string> Images { get; init; } = [];
-    /// <summary>卡池 4★ 内容图(首张 5★ 大图之后的内容,如 4★ 角色/武器小图)。</summary>
-    public List<string> FourStarImages => Images.Skip(1).ToList();
-    /// <summary>是否有 4★ 内容(首图之后还有图)。</summary>
-    public bool HasFourStar => Images.Count > 1;
+    public IEnumerable<string> ExtraImages => Images.Skip(1);
+    public bool HasExtraImages => Images.Count > 1;
+    public bool HasFourStar => !IsPunish && HasExtraImages;
+    public List<string> FourStarImages => HasFourStar ? ExtraImages.ToList() : [];
 }
 
 /// <summary>
-/// 活动页:鸣潮当前版本活动甘特图展示 + 换取活动(卡池)倒计时。
-/// 数据源 = 库街区 wiki 接口(hot-content-side 版本活动 / events-side 卡池),参考 Haiyu WavesWikiViewModel。
+/// 活动页:库街区版本活动甘特图、鸣潮换取活动或战双研发池与周期挑战。
 /// </summary>
 public sealed partial class ActivityViewModel : ViewModelBase
 {
+    private int _gameIndex;
+    private CancellationTokenSource? _pending;
+
+    public IReadOnlyList<string> GameNames { get; } =
+        [LanguageService.Get("Nav.Launcher"), LanguageService.Get("Launcher.Punish.Name")];
+    public bool IsPunishSelected => GameIndex == 1;
+    public string PoolTitle => LanguageService.Get(IsPunishSelected ? "Activity.Punish.PoolTitle" : "Activity.PoolTitle");
+    public string PoolDescription => LanguageService.Get(IsPunishSelected ? "Activity.Punish.ServerTime" : "Activity.PoolDesc");
+
+    public int GameIndex
+    {
+        get => _gameIndex;
+        set
+        {
+            if (value is not (0 or 1) || value == _gameIndex) return;
+            _gameIndex = value;
+            var previous = _pending;
+            _pending = null;
+            previous?.Cancel();
+            HasData = false;
+            VersionActivities.Clear();
+            PoolActivities.Clear();
+            WeeklyActivities.Clear();
+            GanttTicks.Clear();
+            GanttLoadedOnDate = null;
+            GanttDataReady = false;
+            OnPropertyChanged(nameof(GanttDataReady));
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsPunishSelected));
+            OnPropertyChanged(nameof(PoolTitle));
+            OnPropertyChanged(nameof(PoolDescription));
+            _ = RefreshCommand.ExecuteAsync(null);
+        }
+    }
+
     [ObservableProperty]
     private string _statusText = "";
 
@@ -119,6 +157,9 @@ public sealed partial class ActivityViewModel : ViewModelBase
 
     /// <summary>换取活动(卡池,带倒计时)。</summary>
     public ObservableCollection<ActivityPoolItem> PoolActivities { get; } = [];
+
+    /// <summary>战双周期挑战和当期纷争战区。</summary>
+    public ObservableCollection<ActivityPoolItem> WeeklyActivities { get; } = [];
 
     /// <summary>甘特图时间轴窗口(活动范围 + 固定右侧前瞻;视口初始滚动到"今天"居中)。</summary>
     public DateTime GanttStart { get; private set; }
@@ -245,15 +286,18 @@ public sealed partial class ActivityViewModel : ViewModelBase
     private readonly WikiClient? _wiki;
     private readonly ISettingsService? _settings;
     private ISettingsService Settings => _settings ?? AppServices.Settings;
+    private readonly Func<DateTime> _now = static () => DateTime.Now;
+    internal DateTime CalendarNow => IsPunishSelected ? ReminderWindows.ToServerTime(_now()) : _now();
 
     public ActivityViewModel()
     {
     }
 
-    internal ActivityViewModel(WikiClient wiki, ISettingsService settings)
+    internal ActivityViewModel(WikiClient wiki, ISettingsService settings, Func<DateTime>? now = null)
     {
         _wiki = wiki;
         _settings = settings;
+        if (now is not null) _now = now;
     }
 
     public override void OnNavigatedTo()
@@ -270,57 +314,66 @@ public sealed partial class ActivityViewModel : ViewModelBase
 
     private async Task LoadAsync()
     {
-        if (IsBusy)
+        if (_pending is not null)
         {
             return;
         }
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        _pending = request;
+        var punish = IsPunishSelected;
         _hasLoadedOnce = true;
         IsBusy = true;
         StatusText = LanguageService.Get("Activity.Loading");
         System.Console.Error.WriteLine("MCKURO-GANTT load begin");
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var page = await (_wiki ?? AppServices.Wiki).GetActivityPageAsync(WikiType.Waves, cts.Token);
-            if (page is not { } activityPage)
+            var wiki = _wiki ?? AppServices.Wiki;
+            var now = CalendarNow;
+            var candidates = new List<(string Title, DateTime Start, DateTime End, string? ImageUrl)>();
+            List<EventContentSide> eventsList = [];
+            PunishActivityPage? punishPage = null;
+            if (punish)
             {
-                StatusText = LanguageService.Get("Activity.LoadFailed");
-                return;
+                punishPage = await wiki.GetPunishActivityPageAsync(now, request.Token);
+                if (_pending != request) return;
+                if (punishPage is null)
+                {
+                    StatusText = LanguageService.Get("Activity.LoadFailed");
+                    return;
+                }
+                foreach (var item in punishPage.VersionActivities)
+                    candidates.Add((item.Title, item.Start, item.End, item.Images.Count > 0 ? item.Images[0] : null));
+            }
+            else
+            {
+                var page = await wiki.GetActivityPageAsync(WikiType.Waves, request.Token);
+                if (_pending != request) return;
+                if (page is not { } activityPage)
+                {
+                    StatusText = LanguageService.Get("Activity.LoadFailed");
+                    return;
+                }
+                now = CalendarNow;
+                eventsList = activityPage.Pools;
+                foreach (var hot in activityPage.VersionActivities.Where(h => h.CountDown?.DateRange is { Count: 2 }))
+                {
+                    if (!TryParseRange(hot.CountDown!.DateRange!, out var start, out var end) || end < now) continue;
+                    candidates.Add((hot.Title ?? LanguageService.Format("Activity.FallbackTitle"), start, end, hot.ContentUrl));
+                }
             }
 
+            // 战双图片由视图按需加载，日历不额外等待一轮取色下载。鸣潮保留原取色行为。
+            var colors = punish ? null : await Task.WhenAll(candidates.Select(c => LoadActivityColorAsync(c.ImageUrl, request.Token)));
+            if (_pending != request) return; // 切换回来也不复用上一轮请求。
             VersionActivities.Clear();
             PoolActivities.Clear();
-
-            var now = DateTime.Now;
-            // 版本活动先收集到本地:甘特图时间轴由活动数据驱动(起点=最早活动开始=新版开服,终点=最晚活动结束),
-            // 需先知道全部活动的起止范围,才能计算每条甘特条的定位。
-            var rawHots = new List<(string Title, DateTime Start, DateTime End, Avalonia.Media.IBrush Brush, bool IsOngoing, double Progress, string? ImageUrl)>();
-
-            // 1. 版本活动(hot-content-side)
-            var candidates = new List<(string Title, DateTime Start, DateTime End, string? ImageUrl)>();
-            foreach (var hot in activityPage.VersionActivities.Where(h => h.CountDown?.DateRange is { Count: 2 }))
-            {
-                if (!TryParseRange(hot.CountDown!.DateRange!, out var start, out var end) || end < now)
-                {
-                    continue;
-                }
-                candidates.Add((hot.Title ?? LanguageService.Format("Activity.FallbackTitle"), start, end, hot.ContentUrl));
-            }
-            // 各图并行下载 + 取色(每张图单独超时)，回到 UI 线程后再创建 Brush。
-            var colors = await Task.WhenAll(candidates.Select(c => LoadActivityColorAsync(c.ImageUrl)));
-            for (var i = 0; i < candidates.Count; i++)
-            {
-                var (title, start, end, imageUrl) = candidates[i];
-                double progress = now <= start ? 0 : now >= end ? 100
-                    : (now - start).TotalSeconds / (end - start).TotalSeconds * 100;
-                rawHots.Add((title, start, end, new Avalonia.Media.SolidColorBrush(colors[i]), end >= now, progress, imageUrl));
-            }
+            WeeklyActivities.Clear();
 
             // 甘特图时间轴:活动范围 + 固定右侧前瞻(不镜像历史,见 ComputeWindow/LookaheadDays)
-            if (rawHots.Count > 0)
+            if (candidates.Count > 0)
             {
                 (GanttStart, GanttEnd) = ComputeWindow(
-                    rawHots.Min(a => a.Start), rawHots.Max(a => a.End), now);
+                    candidates.Min(a => a.Start), candidates.Max(a => a.End), now);
             }
             else
             {
@@ -343,19 +396,23 @@ public sealed partial class ActivityViewModel : ViewModelBase
             GanttTodayLabel = LanguageService.Format("Activity.Today", now.ToString("MM-dd"));
             OnPropertyChanged(nameof(GanttTodayLabel));
 
-            foreach (var item in rawHots)
+            for (var i = 0; i < candidates.Count; i++)
             {
+                var item = candidates[i];
+                var isOngoing = (!punish || item.Start <= now) && item.End >= now;
+                double progress = now <= item.Start ? 0 : now >= item.End ? 100
+                    : (now - item.Start).TotalSeconds / (item.End - item.Start).TotalSeconds * 100;
                 // 甘特条像素定位:全部按 pxPerDay 折算(pxPerDay 已含最低宽度补偿)
                 var (barLeft, doneW, remainLeft, remainW, todayX) = ComputeBarPixels(
                     item.Start, item.End, now, GanttStart, pxPerDay);
-                var expiringSoon = item.IsOngoing && ActivityReminderPolicy.IsExpiring(item.End, now, ActivityReminderPolicy.ExpiringWindow);
+                var expiringSoon = isOngoing && ActivityReminderPolicy.IsExpiring(item.End, now, ActivityReminderPolicy.ExpiringWindow);
                 System.Console.Error.WriteLine(
                     $"MCKURO-GANTT item {item.Title}: barLeft={barLeft:F0} barW={remainLeft + remainW - barLeft:F0} " +
                     $"doneW={doneW:F0} todayX={todayX:F0}");
                 VersionActivities.Add(new ActivityGanttItem
                 {
                     Title = item.Title,
-                    Key = ActivityReminderPolicy.VersionKey(item.Title, item.Start, item.End),
+                    Key = (punish ? "punish:" : "") + ActivityReminderPolicy.VersionKey(item.Title, item.Start, item.End),
                     TimeRangeText = $"{item.Start:MM-dd} ~ {item.End:MM-dd}",
                     Start = item.Start,
                     End = item.End,
@@ -369,11 +426,12 @@ public sealed partial class ActivityViewModel : ViewModelBase
                     LabelLeftPx = Math.Max(barLeft + 2, remainLeft + remainW - 34),
                     HasDone = doneW > 0.5,
                     HasRemain = remainW > 0.5,
-                    IsOngoing = item.IsOngoing,
-                    BarBrush = item.Brush,
-                    ProgressPercent = item.Progress,
+                    IsOngoing = isOngoing,
+                    BarBrush = new Avalonia.Media.SolidColorBrush(colors?[i] ?? Avalonia.Media.Color.Parse("#BB4957")),
+                    ProgressPercent = progress,
                     ImageUrl = item.ImageUrl,
                     IsExpiringSoon = expiringSoon,
+                    CanIgnore = !punish && expiringSoon,
                     AlertTitle = expiringSoon ? LanguageService.Format("Activity.AlertRemaining", item.Title, FormatRemaining(item.End - now)) : item.Title,
                 });
             }
@@ -395,60 +453,76 @@ public sealed partial class ActivityViewModel : ViewModelBase
                 $"MCKURO-GANTT axis: start={GanttStart:yyyy-MM-dd} end={GanttEnd:yyyy-MM-dd} " +
                 $"spanDays={spanDays:F1} pxPerDay={pxPerDay:F1} width={GanttTimelineWidth:F0} " +
                 $"ticks={string.Join(' ', GanttTicks.Select(t => $"{t.Text}@{t.LeftPx:F0}"))}");
-            GanttLoaded?.Invoke();
-
-            // 恢复已忽略的临期提醒。只读不写:此前这里会把名单里"当前页没看见"的 Key 直接剪掉,
-            // 而接口偶发少返回一条、或某次只加载了版本活动没加载到卡池,就会永久丢掉用户的忽略记录 ——
-            // 表现正是"忽略了,重开软件又弹"。过期记录改由 PruneExpiredIgnoreList 按 Key 自带的结束时刻清理。
-            var ignoredIds = Settings.Current.IgnoredEndingActivityIds ?? [];
-            foreach (var gantt in VersionActivities)
+            if (punishPage is not null)
             {
-                gantt.IsIgnored = ActivityReminderPolicy.IsIgnored(ignoredIds, gantt.Key);
+                foreach (var pool in punishPage.Pools) PoolActivities.Add(PunishCard(pool, now, isPool: true));
+                foreach (var challenge in punishPage.Weeklies) WeeklyActivities.Add(PunishCard(challenge, now, isPool: false));
+            }
+            else
+            {
+                // 仅鸣潮读取或清理提醒设置。接口可能临时缺项，不按本次可见条目裁剪忽略记录。
+                var ignoredIds = Settings.Current.IgnoredEndingActivityIds ?? [];
+                foreach (var gantt in VersionActivities)
+                    gantt.IsIgnored = ActivityReminderPolicy.IsIgnored(ignoredIds, gantt.Key);
+                AddWavesPools(eventsList, now);
+                PruneExpiredIgnoreList(now);
             }
 
-            // 2. 换取活动(events-side:角色池 / 武器池,每个 events-side 一个池)
-            //    只做倒计时展示,不参与临期提醒(见 ActivityPoolItem 说明)
-            var eventsList = activityPage.Pools;
-            for (int poolIdx = 0; poolIdx < eventsList.Count; poolIdx++)
-            {
-                var category = poolIdx == 0 ? LanguageService.Format("Activity.CatRole") : poolIdx == 1 ? LanguageService.Format("Activity.CatWeapon") : LanguageService.Format("Activity.CatPool", poolIdx + 1);
-                var events = eventsList[poolIdx];
-                if (events?.Tabs is null)
-                {
-                    continue;
-                }
-                foreach (var tab in events.Tabs)
-                {
-                    if (tab.CountDown?.DateRange is not { Count: 2 } range
-                        || !TryParseRange(range, out var start, out var end) || end < now)
-                    {
-                        continue;
-                    }
-                    PoolActivities.Add(new ActivityPoolItem
-                    {
-                        Name = tab.Name ?? LanguageService.Format("Activity.PoolFallback"),
-                        Category = category,
-                        CountdownText = FormatCountdown(end - now),
-                        TimeRangeText = $"{start:MM-dd} {start:HH:mm} ~ {end:MM-dd} {end:HH:mm}",
-                        End = end,
-                        ImageUrl = tab.Images?.FirstOrDefault()?.Image,
-                        Images = tab.Images?.Select(i => i.Image).Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!).ToList() ?? [],
-                    });
-                }
-            }
-
-            HasData = VersionActivities.Count > 0 || PoolActivities.Count > 0;
+            HasData = VersionActivities.Count > 0 || PoolActivities.Count > 0 || WeeklyActivities.Count > 0;
             StatusText = HasData ? "" : LanguageService.Get("Activity.Empty");
-            PruneExpiredIgnoreList(now);
+            GanttLoaded?.Invoke();
         }
         catch (Exception ex)
         {
+            if (_pending != request) return;
             StatusText = LanguageService.Get("Activity.LoadFailed");
             System.Console.Error.WriteLine($"MCKURO-GANTT load failed: {ex.Message}");
         }
         finally
         {
-            IsBusy = false;
+            if (_pending == request)
+            {
+                _pending = null;
+                IsBusy = false;
+            }
+        }
+    }
+
+    private static ActivityPoolItem PunishCard(PunishActivity item, DateTime now, bool isPool) => new()
+    {
+        IsPunish = true,
+        Name = item.Title,
+        Category = isPool && item.Group.Length == 0 ? LanguageService.Get("Activity.Punish.PoolTitle") : item.Group,
+        Description = item.Description,
+        CountdownText = item.Start > now ? LanguageService.Format("Activity.Punish.StartsIn", FormatRemaining(item.Start - now))
+            : FormatCountdown(item.End - now),
+        TimeRangeText = $"{item.Start:MM-dd HH:mm} ~ {item.End:MM-dd HH:mm}",
+        End = item.End,
+        ImageUrl = item.Images.Count > 0 ? item.Images[0] : null,
+        Images = [.. item.Images],
+    };
+
+    private void AddWavesPools(List<EventContentSide> eventsList, DateTime now)
+    {
+        for (var poolIdx = 0; poolIdx < eventsList.Count; poolIdx++)
+        {
+            var category = poolIdx == 0 ? LanguageService.Format("Activity.CatRole") : poolIdx == 1 ? LanguageService.Format("Activity.CatWeapon") : LanguageService.Format("Activity.CatPool", poolIdx + 1);
+            if (eventsList[poolIdx]?.Tabs is not { } tabs) continue;
+            foreach (var tab in tabs)
+            {
+                if (tab.CountDown?.DateRange is not { Count: 2 } range
+                    || !TryParseRange(range, out var start, out var end) || end < now) continue;
+                PoolActivities.Add(new ActivityPoolItem
+                {
+                    Name = tab.Name ?? LanguageService.Format("Activity.PoolFallback"),
+                    Category = category,
+                    CountdownText = FormatCountdown(end - now),
+                    TimeRangeText = $"{start:MM-dd} {start:HH:mm} ~ {end:MM-dd} {end:HH:mm}",
+                    End = end,
+                    ImageUrl = tab.Images?.FirstOrDefault()?.Image,
+                    Images = tab.Images?.Select(i => i.Image).Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!).ToList() ?? [],
+                });
+            }
         }
     }
 
@@ -462,7 +536,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
     /// 取出现次数前 5 候选色中「最鲜明」的颜色(高饱和主题色优先,避免大面积暗灰背景色)。
     /// 只返回 <see cref="Avalonia.Media.Color"/>(值类型,线程无关);Brush 由调用方在 UI 线程创建。
     /// 解码与取色在线程池执行:按 64px 宽解码(不解码全尺寸)且用完立即释放原生位图。</summary>
-    private static async Task<Avalonia.Media.Color> LoadActivityColorAsync(string? url)
+    private static async Task<Avalonia.Media.Color> LoadActivityColorAsync(string? url, CancellationToken ct)
     {
         var fallbackColor = Avalonia.Media.Color.Parse("#f8f05c");
         if (string.IsNullOrWhiteSpace(url))
@@ -471,7 +545,8 @@ public sealed partial class ActivityViewModel : ViewModelBase
         }
         try
         {
-            using var cts = new CancellationTokenSource(ActivityColorTimeout);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(ActivityColorTimeout);
             using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
             req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
             using var resp = await AppServices.Http.SendAsync(req, cts.Token).ConfigureAwait(false);
@@ -535,7 +610,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleActivityIgnore(ActivityGanttItem? item)
     {
-        if (item is null)
+        if (IsPunishSelected || item is null || !VersionActivities.Contains(item))
         {
             return;
         }

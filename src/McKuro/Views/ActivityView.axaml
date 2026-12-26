@@ -9,9 +9,65 @@
              mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
              x:Class="McKuro.Views.ActivityView"
              x:DataType="vm:ActivityViewModel">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ActivityCard" x:DataType="vm:ActivityPoolItem">
+            <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}"
+                    Padding="12" Margin="0,0,10,10" MinWidth="240" MaxWidth="270" VerticalAlignment="Top">
+                <StackPanel Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Border Width="44" Height="44" CornerRadius="6" ClipToBounds="True"
+                                IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                Background="{DynamicResource SemiColorBg2}">
+                            <controls:AsyncImage ImageUrl="{Binding ImageUrl}" DecodeWidth="96"
+                                                 Width="44" Height="44" Stretch="UniformToFill" />
+                        </Border>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" ToolTip.Tip="{Binding Name}"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="180" />
+                            <Border CornerRadius="4" Padding="5,1" HorizontalAlignment="Left"
+                                    IsVisible="{Binding Category, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Background="{DynamicResource SemiColorPrimary}">
+                                <TextBlock Text="{Binding Category}" FontSize="10" Foreground="White"
+                                           MaxWidth="164" TextTrimming="CharacterEllipsis" />
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Spacing="4" IsVisible="{Binding HasExtraImages}">
+                        <TextBlock Text="{loc:Localize Key=Activity.FourStar}" FontSize="10" IsVisible="{Binding HasFourStar}"
+                                   Foreground="{DynamicResource SemiColorText3}" />
+                        <ItemsControl ItemsSource="{Binding ExtraImages}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Border Width="40" Height="40" CornerRadius="6" ClipToBounds="True"
+                                            Background="{DynamicResource SemiColorBg2}">
+                                        <controls:AsyncImage ImageUrl="{Binding}" DecodeWidth="96"
+                                                             Width="40" Height="40" Stretch="UniformToFill" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SemiColorText2}"
+                               IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding CountdownText}" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource SemiColorPrimary}" />
+                        <TextBlock Text="{Binding TimeRangeText}" FontSize="11"
+                                   Foreground="{DynamicResource SemiColorText3}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
     <Grid RowDefinitions="Auto,*" Margin="20,16,20,16">
         <!-- 标题 -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,12">
             <StackPanel Spacing="2">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <ic:FluentIcon Icon="CalendarStar" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
@@ -20,89 +76,54 @@
                 <TextBlock Text="{Binding StatusText}" FontSize="12" IsVisible="{Binding HasData}"
                            Foreground="{DynamicResource SemiColorText2}" />
             </StackPanel>
-            <Button Grid.Column="1" Content="{loc:Localize Key=Common.Refresh}" Classes="primary" VerticalAlignment="Center"
+            <ComboBox x:Name="ActivityGamePicker" Grid.Column="1" MinWidth="160" VerticalAlignment="Center"
+                      AutomationProperties.Name="{loc:Localize Key=Launcher.GamePicker}" ItemsSource="{Binding GameNames}"
+                      SelectedIndex="{Binding GameIndex, Mode=TwoWay}" />
+            <Button Grid.Column="2" Content="{loc:Localize Key=Common.Refresh}" Classes="primary" VerticalAlignment="Center"
                     Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsBusy}" />
         </Grid>
 
         <ScrollViewer Grid.Row="1">
             <StackPanel Spacing="16" IsVisible="{Binding HasData}">
-                <!-- ② 换取活动(卡池)倒计时 -->
-                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <!-- 换取活动或研发池倒计时 -->
+                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18" IsVisible="{Binding PoolActivities.Count}">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <ic:FluentIcon Icon="TicketDiagonal" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
-                                <TextBlock Text="{loc:Localize Key=Activity.PoolTitle}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding PoolTitle}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="{loc:Localize Key=Activity.PoolDesc}" FontSize="11"
+                            <TextBlock Text="{Binding PoolDescription}" FontSize="11"
                                        Foreground="{DynamicResource SemiColorText3}" VerticalAlignment="Center" />
                         </StackPanel>
-                        <ItemsControl ItemsSource="{Binding PoolActivities}">
+                        <ItemsControl ItemsSource="{Binding PoolActivities}" ItemTemplate="{StaticResource ActivityCard}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ActivityPoolItem">
-                                    <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}"
-                                            Padding="12" Margin="0,0,10,10" MinWidth="240">
-                                        <StackPanel Spacing="8">
-                                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                                <Border Width="44" Height="44" CornerRadius="6" ClipToBounds="True"
-                                                        Background="{DynamicResource SemiColorBg2}">
-                                                    <controls:AsyncImage ImageUrl="{Binding ImageUrl}"
-                                                                         Width="44" Height="44" Stretch="UniformToFill" />
-                                                </Border>
-                                                <StackPanel Spacing="2" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold"
-                                                               TextTrimming="CharacterEllipsis" MaxWidth="180" />
-                                                    <Border CornerRadius="4" Padding="5,1"
-                                                            Background="{DynamicResource SemiColorPrimary}"
-                                                            HorizontalAlignment="Left">
-                                                        <TextBlock Text="{Binding Category}" FontSize="10"
-                                                                   Foreground="White" />
-                                                    </Border>
-                                                </StackPanel>
-                                            </StackPanel>
-                                            <!-- 4★ 角色/武器换取信息(首张 5★ 大图之后的内容小图,对齐 Haiyu 显示 4 张) -->
-                                            <StackPanel Spacing="4" IsVisible="{Binding HasFourStar}">
-                                                <TextBlock Text="{loc:Localize Key=Activity.FourStar}" FontSize="10"
-                                                           Foreground="{DynamicResource SemiColorText3}" />
-                                                <ItemsControl ItemsSource="{Binding FourStarImages}">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <StackPanel Orientation="Horizontal" Spacing="6" />
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate x:DataType="x:String">
-                                                            <Border Width="40" Height="40" CornerRadius="6" ClipToBounds="True"
-                                                                    Background="{DynamicResource SemiColorBg2}">
-                                                                <controls:AsyncImage ImageUrl="{Binding}"
-                                                                                     Width="40" Height="40" Stretch="UniformToFill" />
-                                                            </Border>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </StackPanel>
-                                            <!-- 倒计时:卡池不参与临期提醒,故这里没有忽略按钮 -->
-                                            <StackPanel Spacing="2">
-                                                <TextBlock Text="{Binding CountdownText}" FontSize="13" FontWeight="Bold"
-                                                           Foreground="{DynamicResource SemiColorPrimary}" />
-                                                <TextBlock Text="{Binding TimeRangeText}" FontSize="11"
-                                                           Foreground="{DynamicResource SemiColorText3}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
                 </Border>
 
-                <!-- ① 版本活动甘特图 -->
-                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18" IsVisible="{Binding WeeklyActivities.Count}">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ic:FluentIcon Icon="CalendarStar" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
+                            <TextBlock Text="{loc:Localize Key=Activity.Punish.WeeklyTitle}" FontSize="16" FontWeight="Bold" />
+                            <TextBlock Text="{loc:Localize Key=Activity.Punish.ServerTime}" FontSize="11"
+                                       Foreground="{DynamicResource SemiColorText3}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding WeeklyActivities}" ItemTemplate="{StaticResource ActivityCard}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- 版本活动甘特图 -->
+                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18" IsVisible="{Binding VersionActivities.Count}">
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -134,7 +155,7 @@
                                                         <controls:AsyncImage ImageUrl="{Binding ImageUrl}"
                                                                              Width="40" Height="40" Stretch="UniformToFill" />
                                                     </Border>
-                                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" ToolTip.Tip="{Binding AlertTitle}">
                                                         <Panel>
                                                             <!-- 临期(≤3天)且未忽略:标题标红并附带剩余时间 -->
                                                             <TextBlock Text="{Binding AlertTitle}" FontSize="13" FontWeight="Bold"
@@ -151,7 +172,7 @@
                                                     <!-- 忽略/取消忽略:仅临期活动显示 -->
                                                     <Button Grid.Column="2" VerticalAlignment="Center" Padding="6,2" FontSize="10"
                                                             Content="{Binding IgnoreButtonText}"
-                                                            IsVisible="{Binding IsExpiringSoon}"
+                                                            IsVisible="{Binding CanIgnore}"
                                                             Command="{Binding $parent[ItemsControl].((vm:ActivityViewModel)DataContext).ToggleActivityIgnoreCommand}"
                                                             CommandParameter="{Binding}" />
                                                 </Grid>

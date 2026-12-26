@@ -433,6 +433,15 @@ public static class AppServices
             logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<GachaIconCatalogService>()));
 
         // ---- 库街区 ----
+        // 固定 API 端点不跟随跳转，不带跨账号 Cookie；登录头只放在单次私有请求上。
+        services.AddSingleton(_ => new CommunityHttpClient(new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            Proxy = systemProxy,
+            AllowAutoRedirect = false,
+            UseCookies = false,
+        }) { Timeout = TimeSpan.FromSeconds(60) });
         services.AddSingleton<KujiequApiClient>();
         services.AddSingleton<LocalRoleDataReader>();
         services.AddSingleton<IRoleDataService>(sp => new RoleDataService(
@@ -443,7 +452,7 @@ public static class AppServices
             sp.GetRequiredService<KuroAccountService>(),
             sp.GetRequiredService<ILoggerFactory>().CreateLogger<RoleDataService>()));
         services.AddSingleton<LauncherInfoService>();
-        services.AddSingleton<IKuroClient, KuroClient>();
+        services.AddSingleton<IKuroClient>(sp => new KuroClient(sp.GetRequiredService<CommunityHttpClient>()));
         services.AddSingleton<KuroAccountService>();
         services.AddSingleton<KuroSignService>(sp => new KuroSignService(
             (KuroClient)sp.GetRequiredService<IKuroClient>(),
@@ -468,7 +477,7 @@ public static class AppServices
             sp.GetRequiredService<ISettingsService>(),
             logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<GuideAchievementService>(),
             cache: sp.GetRequiredService<GuideCacheService>()));
-        services.AddSingleton<WikiClient>();
+        services.AddSingleton(sp => new WikiClient(sp.GetRequiredService<CommunityHttpClient>()));
         services.AddSingleton<RedemptionCodeService>(sp => new RedemptionCodeService(
             http: null,
             logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<RedemptionCodeService>()));
@@ -481,6 +490,8 @@ public static class AppServices
         // ---- 角色图标磁盘持久化缓存(库街区正常时缓存, mcguide 兜底时按名称复用) ----
         services.AddSingleton(sp => new IconDiskCacheService(cacheDir: Path.Combine(dataDir, "icon_cache")));
     }
+
+    private sealed class CommunityHttpClient(HttpMessageHandler handler) : HttpClient(handler);
 
     /// <summary>读取或生成稳定的设备 ID(云游戏 SDK 用)。</summary>
     private static string LoadOrCreateDeviceId(string appDataDir)

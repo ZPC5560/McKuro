@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:McKuro.ViewModels"
+             xmlns:views="using:McKuro.Views"
+             xmlns:loc="clr-namespace:McKuro.Services"
+             x:Class="McKuro.Views.PunishRolesView" x:DataType="vm:PunishRolesViewModel">
+    <TabControl x:Name="PunishTabs"
+                SelectedIndex="{Binding TabIndex, Mode=TwoWay}" Padding="0" Background="Transparent">
+        <TabItem Header="{loc:Localize Key=Punish.Commander}">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12" Margin="20,12,26,20">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <StackPanel VerticalAlignment="Center" Spacing="4">
+                            <TextBlock Text="{Binding AccountName}" FontSize="16" FontWeight="SemiBold"
+                                       IsVisible="{Binding LoggedIn}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="13"
+                                       IsVisible="{Binding HasStatus}" Foreground="{DynamicResource SemiColorText2}" />
+                        </StackPanel>
+                        <Button x:Name="AccountButton" Grid.Column="1" Command="{Binding OpenAccountCommand}"
+                                Content="{loc:Localize Key=Nav.Account}" VerticalAlignment="Center" />
+                        <Button x:Name="SyncCommanders" Grid.Column="2" Command="{Binding SyncCommand}"
+                                Content="{loc:Localize Key=Common.Sync}" IsVisible="{Binding LoggedIn}"
+                                IsEnabled="{Binding !IsBusy}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Border IsVisible="{Binding HasSelection}" Padding="14" CornerRadius="10"
+                            Background="{DynamicResource SemiColorBg2}">
+                        <StackPanel Spacing="16">
+                            <ComboBox x:Name="CommanderPicker" ItemsSource="{Binding Commanders}"
+                                      SelectedItem="{Binding Selected, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="{loc:Localize Key=Punish.Commander}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CommanderOption">
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="{loc:Localize Key=Punish.Level}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" />
+                                    <TextBlock Text="{Binding Selected.Level}" FontSize="20" FontWeight="SemiBold" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <TextBlock Text="{loc:Localize Key=Punish.Members}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" />
+                                    <TextBlock Text="{Binding Selected.Members}" FontSize="20" FontWeight="SemiBold" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock Text="{loc:Localize Key=Punish.Score}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" />
+                                    <TextBlock Text="{Binding Selected.Score}" FontSize="20" FontWeight="SemiBold" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" Spacing="4">
+                                    <TextBlock Text="{loc:Localize Key=Punish.Coatings}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" />
+                                    <TextBlock Text="{Binding Selected.Coatings}" FontSize="20" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding Progress}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CommanderMetric">
+                                <Border Padding="12,9" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="0,0,0,1">
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" TextAlignment="Right" FontWeight="SemiBold" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+        <TabItem Header="{loc:Localize Key=Punish.Catalogue.List}">
+            <Grid Margin="20,12,26,20"><views:PunishCatalogueView DataContext="{Binding Catalogue}" /></Grid>
+        </TabItem>
+    </TabControl>
+</UserControl>

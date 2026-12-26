@@ -19,10 +19,11 @@ public partial class ActivityView : UserControl
         DataContextChanged += (_, _) => HookViewModel();
         AttachedToVisualTree += (_, _) =>
         {
+            if (_vm is null) HookViewModel();
             // 挂树时布局还没跑,视口宽度/内容宽都还是 0,直接居中会被钳成 0;排到布局提交后再做
             PostCenterOnToday();
             // 跨天挂载:数据是旧日期时自动刷新(今日线/进度分界随 now 前移,过期即错位)
-            if (_vm?.GanttLoadedOnDate is { } loadedOn && loadedOn != DateTime.Today)
+            if (_vm?.GanttLoadedOnDate is { } loadedOn && loadedOn != _vm.CalendarNow.Date)
             {
                 _ = _vm.RefreshCommand.ExecuteAsync(null);
             }

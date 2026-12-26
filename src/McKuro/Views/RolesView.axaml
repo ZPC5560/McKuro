@@ -5,6 +5,7 @@
              xmlns:roles="using:McKuro.Core.Models.Roles"
              xmlns:guide="using:McKuro.Core.Models.Guide"
              xmlns:vm="using:McKuro.ViewModels"
+             xmlns:views="using:McKuro.Views"
              xmlns:controls="using:McKuro.Controls"
              xmlns:ic="using:FluentIcons.Avalonia"
              xmlns:loc="clr-namespace:McKuro.Services"
@@ -37,15 +38,15 @@
         <vm:UnlockToOpacityConverter x:Key="UnlockToOpacity" />
     </UserControl.Resources>
 
-    <Grid RowDefinitions="Auto,Auto,*">
+    <Grid RowDefinitions="Auto,*">
         <!-- 标题 -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,12,20,6">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="20,12,20,6" ColumnSpacing="8">
             <StackPanel Spacing="2">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <ic:FluentIcon Icon="Person" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
                     <TextBlock Text="{loc:Localize Key=Nav.Roles}" FontSize="24" FontWeight="Bold" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding !IsPunishSelected}">
                     <TextBlock Text="{Binding StatusText}"
                                FontSize="12"
                                Foreground="{DynamicResource SemiColorText2}" />
@@ -54,7 +55,11 @@
                                Foreground="{DynamicResource SemiColorPrimary}" />
                 </StackPanel>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <ComboBox x:Name="RolesGamePicker" Grid.Column="1" MinWidth="160" VerticalAlignment="Center"
+                      AutomationProperties.Name="{loc:Localize Key=Launcher.GamePicker}" ItemsSource="{Binding GameNames}"
+                      SelectedIndex="{Binding GameIndex, Mode=TwoWay}" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                        IsVisible="{Binding !IsPunishSelected}">
                 <!-- 分享:自动截取「概览→声骸」区间长图 → 预览 + 复制到剪贴板(图标同攻略站分享按钮) -->
                 <Button x:Name="ShareButton"
                         ToolTip.Tip="{loc:Localize Key=Roles.Share.Tip}"
@@ -71,8 +76,12 @@
             </StackPanel>
         </Grid>
 
+        <Grid Grid.Row="1" IsVisible="{Binding IsPunishSelected}">
+            <views:PunishRolesView DataContext="{Binding Punish}" />
+        </Grid>
+        <Grid Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding !IsPunishSelected}">
         <!-- 筛选栏:属性(多选,带属性图标) + 排序 -->
-        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" Margin="20,0,20,6" ColumnSpacing="8">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="20,0,20,6" ColumnSpacing="8">
             <!-- 属性多选下拉:Avalonia 无原生多选 ComboBox,用 Button + Flyout 承载复选框列表。
                  选中"全部属性"时清空其他选择;选中任一具体属性时自动取消"全部属性"。 -->
             <Button Width="150" HorizontalContentAlignment="Left" Padding="10,6">
@@ -117,7 +126,7 @@
         </Grid>
 
         <!-- 内容:角色列表 + 详情 -->
-        <Grid Grid.Row="2" ColumnDefinitions="300,*" ColumnSpacing="16" Margin="20,0,8,16"
+        <Grid Grid.Row="1" ColumnDefinitions="300,*" ColumnSpacing="16" Margin="20,0,8,16"
               IsVisible="{Binding HasRoles}">
             <!-- 角色网格 (WutheringWavesTool RoleCell 风格,支持属性筛选+排序) -->
             <ListBox Grid.Column="0"
@@ -728,7 +737,7 @@
                                                         x:Name="SkillDemoVideo"
                                                         VideoUrl="{Binding CurrentSkillDemoVideo}"
                                                         FallbackImageUrl="{Binding SelectedSkillDemo.IconUrl}"
-                                                        IsVideoEnabled="{Binding SkillDemoVideoEnabled}"
+                                                        IsVideoEnabled="{Binding PlaySkillDemo}"
                                                         Quality="Hd720"
                                                         IsMuted="True"
                                                         ShouldLoop="False"
@@ -1255,7 +1264,7 @@
         </Grid>
 
         <!-- 空状态 -->
-        <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"
+        <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"
                     IsVisible="{Binding !HasRoles}">
             <TextBlock Text="{loc:Localize Key=Roles.NoData}" FontSize="18" Foreground="{DynamicResource SemiColorText2}"
                        HorizontalAlignment="Center" />
@@ -1263,5 +1272,6 @@
                        FontSize="13" Foreground="{DynamicResource SemiColorText3}"
                        HorizontalAlignment="Center" />
         </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>

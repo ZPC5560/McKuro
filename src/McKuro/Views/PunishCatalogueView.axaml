@@ -1,0 +1,118 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:McKuro.Controls"
+             xmlns:ic="using:FluentIcons.Avalonia"
+             xmlns:loc="clr-namespace:McKuro.Services"
+             xmlns:vm="using:McKuro.ViewModels"
+             xmlns:wiki="using:McKuro.Core.Models.Wiki"
+             x:Class="McKuro.Views.PunishCatalogueView"
+             x:DataType="vm:PunishCatalogueViewModel">
+    <UserControl.Resources>
+        <vm:StringNotEmptyConverter x:Key="HasText" />
+        <DataTemplate x:Key="Portrait" x:DataType="wiki:PunishCatalogueEntry">
+            <Border Background="{DynamicResource SemiColorBg3}" CornerRadius="8" ClipToBounds="True">
+                <Grid>
+                    <controls:AsyncImage x:Name="Picture" ImageUrl="{Binding ImageUrl}" DecodeWidth="192"
+                                         Stretch="UniformToFill" />
+                    <ic:FluentIcon Icon="Person" IconVariant="Regular" IconSize="Size24"
+                                   Foreground="{DynamicResource SemiColorText2}" IsVisible="{Binding !#Picture.ImageLoaded}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Text="{loc:Localize Key=Punish.Catalogue.Notice}" Classes="label" TextWrapping="Wrap" />
+            <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="{DynamicResource SemiColorPrimary}"
+                       FontSize="13" IsVisible="{Binding HasEntries}" TextWrapping="Wrap" MaxWidth="260" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+            <TextBox x:Name="CharacterSearch" Text="{Binding SearchText, Mode=TwoWay}"
+                     PlaceholderText="{loc:Localize Key=Punish.Catalogue.Search}"
+                     AutomationProperties.Name="{loc:Localize Key=Punish.Catalogue.Search}" />
+            <ComboBox Grid.Column="1" x:Name="AttributeFilter" Width="134"
+                      ItemsSource="{Binding AttributeOptions}" SelectedItem="{Binding SelectedAttribute, Mode=TwoWay}"
+                      AutomationProperties.Name="{loc:Localize Key=Punish.Catalogue.Filter}" />
+            <Button Grid.Column="2" Content="{loc:Localize Key=Punish.Catalogue.Reset}" Command="{Binding ResetFiltersCommand}" />
+            <Button Grid.Column="3" Content="{loc:Localize Key=Common.Refresh}" Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding !IsBusy}" />
+        </Grid>
+
+        <TextBlock Grid.Row="2" Text="{Binding StatusText}" IsVisible="{Binding !HasEntries}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Grid Grid.Row="2" ColumnDefinitions="2*,3*" ColumnSpacing="16" IsVisible="{Binding HasEntries}">
+            <!-- 保持有界高度和 ListBox 默认虚拟化，按需解码可见头像。 -->
+            <ListBox x:Name="Characters" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
+                     AutomationProperties.Name="{loc:Localize Key=Punish.Catalogue.List}" Background="Transparent"
+                     BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="wiki:PunishCatalogueEntry">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" AutomationProperties.Name="{Binding Name}">
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Portrait}" Width="44" Height="44"
+                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding AttributeText}" Classes="label" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="{Binding Rank}" FontWeight="Bold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SemiColorPrimary}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Border Grid.Column="1" Background="{DynamicResource SemiColorBg2}" CornerRadius="12"
+                    Padding="16" IsVisible="{Binding HasSelection}">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="14">
+                        <ContentControl Content="{Binding SelectedEntry}" HorizontalContentAlignment="Stretch">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate x:DataType="wiki:PunishCatalogueEntry">
+                                    <StackPanel Spacing="16">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Portrait}"
+                                                            Width="88" Height="88" HorizontalContentAlignment="Stretch"
+                                                            VerticalContentAlignment="Stretch" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                                                <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Category}" Classes="label" TextWrapping="Wrap"
+                                                           AutomationProperties.Name="{loc:Localize Key=Punish.Catalogue.Category}" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                                              ColumnSpacing="20" RowSpacing="10">
+                                            <TextBlock Classes="label" Text="{loc:Localize Key=Punish.Catalogue.Rank}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Rank}" FontWeight="SemiBold" />
+                                            <TextBlock Grid.Row="1" Classes="label" Text="{loc:Localize Key=Punish.Catalogue.Attribute}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AttributeText}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="2" Classes="label" Text="{loc:Localize Key=Punish.Catalogue.FrameType}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FrameType}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="3" Classes="label" Text="{loc:Localize Key=Punish.Catalogue.Effect}"
+                                                       IsVisible="{Binding Effect, Converter={StaticResource HasText}}" />
+                                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Effect}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding Effect, Converter={StaticResource HasText}}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                        <Button Content="{loc:Localize Key=Punish.Catalogue.Open}" Click="OnOpenDetail" />
+                        <TextBlock IsVisible="{Binding OpenFailed}" Text="{loc:Localize Key=Status.OpenWebFailed}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

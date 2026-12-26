@@ -4,7 +4,7 @@ using McKuro.Core.Models.Wiki;
 namespace McKuro.Core.Services.Wiki;
 
 /// <summary>图鉴 (wiki) 客户端:拉取库街区图鉴首页数据与官方资讯。</summary>
-public sealed class WikiClient
+public sealed partial class WikiClient
 {
     private const string HomePageUrl = "https://api.kurobbs.com/wiki/core/homepage/getPage";
 
@@ -18,19 +18,25 @@ public sealed class WikiClient
         _http = http;
     }
 
+    // 首页请求相同，但两款游戏的模块和标识符类型不同，按用途分别解析。
+    private async Task<string> RequestHomePageAsync(WikiType type, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, HomePageUrl);
+        request.Headers.TryAddWithoutValidation("wiki_type", ((int)type).ToString());
+        request.Headers.TryAddWithoutValidation("User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+        request.Content = new StringContent("", System.Text.Encoding.UTF8, "application/x-www-form-urlencoded");
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>获取图鉴首页。</summary>
     public async Task<WikiHomeModel?> GetHomePageAsync(WikiType type, CancellationToken ct = default)
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, HomePageUrl);
-            request.Headers.TryAddWithoutValidation("wiki_type", ((int)type).ToString());
-            request.Headers.TryAddWithoutValidation("User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
-            request.Content = new StringContent("", System.Text.Encoding.UTF8, "application/x-www-form-urlencoded");
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var json = await RequestHomePageAsync(type, ct).ConfigureAwait(false);
             return JsonSerializer.Deserialize(json, WikiJsonContext.Default.WikiHomeModel);
         }
         catch (Exception)

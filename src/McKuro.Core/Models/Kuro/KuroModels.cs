@@ -64,28 +64,32 @@ public sealed class GamerRoil
     public List<GameRoilDataItem>? Data { get; set; }
 
     [JsonPropertyName("success")]
-    public bool Success { get; set; }
+    public bool? Success { get; set; }
 }
 
 /// <summary>游戏角色条目。</summary>
 public sealed class GameRoilDataItem
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(KuroScalarConverter))]
     public string? Id { get; set; }
 
     [JsonPropertyName("userId")]
+    [JsonConverter(typeof(KuroScalarConverter))]
     public string? UserId { get; set; }
 
     [JsonPropertyName("gameId")]
     public int GameId { get; set; }
 
     [JsonPropertyName("serverId")]
+    [JsonConverter(typeof(KuroScalarConverter))]
     public string? ServerId { get; set; }
 
     [JsonPropertyName("serverName")]
     public string? ServerName { get; set; }
 
     [JsonPropertyName("roleId")]
+    [JsonConverter(typeof(KuroScalarConverter))]
     public string? RoleId { get; set; }
 
     [JsonPropertyName("roleName")]
@@ -98,13 +102,19 @@ public sealed class GameRoilDataItem
     public string? GameHeadUrl { get; set; }
 
     [JsonPropertyName("gameLevel")]
+    [JsonConverter(typeof(KuroScalarConverter))]
     public string? GameLevel { get; set; }
 
     [JsonPropertyName("roleScore")]
+    [JsonConverter(typeof(KuroScalarConverter))]
     public string? RoleScore { get; set; }
 
     [JsonPropertyName("roleNum")]
-    public int RoleNum { get; set; }
+    public int? RoleNum { get; set; }
+
+    [JsonPropertyName("fashionCollectionPercent")]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public decimal? FashionCollectionPercent { get; set; }
 
     [JsonPropertyName("headPhotoUrl")]
     public string? HeadPhotoUrl { get; set; }
@@ -739,6 +749,7 @@ public sealed class AccountMine
 }
 
 [JsonSerializable(typeof(GamerRoil))]
+[JsonSerializable(typeof(KuroClientReturnCode<PunishDailyData>))]
 [JsonSerializable(typeof(GameRoilDataItem))]
 [JsonSerializable(typeof(List<GameRoilDataItem>))]
 [JsonSerializable(typeof(SignInResult))]
