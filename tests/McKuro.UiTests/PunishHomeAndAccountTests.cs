@@ -84,7 +84,10 @@ public sealed class PunishHomeAndAccountTests
                 Assert.False(vm.IsLaunchPlayer);
                 Assert.Contains("190 / 240", vm.DailyItems.Select(i => i.ValueText));
                 Assert.Contains("600 / 600", vm.DailyItems.Select(i => i.ValueText));
-                Assert.Contains("今日已签到", vm.DailyItems.Select(i => i.ValueText));
+                // 官方小组件样式：已签到以右上角圆圈勾角标呈现（BadgeKind=check），不再单独占位一张签到卡；图标均为本地官方素材
+                Assert.Equal("check", vm.DailyItems[0].BadgeKind);
+                Assert.All(vm.DailyItems, item => Assert.NotNull(item.ImageUrl));
+                Assert.True(System.IO.File.Exists(vm.DailyItems[0].ImageUrl));
                 Assert.True(vm.HasHomeAccountChoice);
 
                 // 切换到信标服同 roleId 的指挥官：必须按 serverId 精确请求与落盘，且不碰鸣潮 HomeBoundAccountId / RoleId。

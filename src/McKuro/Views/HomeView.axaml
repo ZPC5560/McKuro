@@ -198,18 +198,36 @@
                                         <Border MinHeight="106" Margin="0,0,12,12" CornerRadius="12"
                                                 Background="{DynamicResource McKuroGlassFill}" BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
                                                 Padding="12,10" ClipToBounds="True">
-                                            <StackPanel Spacing="5">
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <!-- 官方图标(有 URL 时优先显示),否则 Fluent 图标兜底 -->
-                                                    <controls:AsyncImage ImageUrl="{Binding ImageUrl}"
-                                                                         Width="22" Height="22"
-                                                                         Stretch="Uniform"
-                                                                         IsVisible="{Binding ImageUrl, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-                                                    <ic:FluentIcon Icon="{Binding Icon}" IconVariant="Regular" IconSize="Size20"
-                                                                   IsVisible="{Binding ImageUrl, Converter={x:Static conv:StringConverters.IsNullOrEmpty}}" />
+                                            <Grid RowDefinitions="Auto" ClipToBounds="False">
+                                                <!-- 右上角状态角标（与官方小组件一致：未解锁小锁 / 已签到圆圈勾） -->
+                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,2,0"
+                                                        IsVisible="{Binding HasLockBadge}" ZIndex="1">
+                                                    <ic:FluentIcon Icon="LockClosed" IconVariant="Filled" IconSize="Size12"
+                                                                   Foreground="{DynamicResource SemiColorText2}" />
+                                                </Border>
+                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0" Width="20" Height="20"
+                                                        CornerRadius="10" Background="{DynamicResource SemiColorBg2}"
+                                                        BorderBrush="{DynamicResource McKuroAccent}" BorderThickness="1.2"
+                                                        IsVisible="{Binding HasCheckBadge}" ZIndex="1">
+                                                    <ic:FluentIcon Icon="Checkmark" IconVariant="Filled" IconSize="Size12"
+                                                                   Foreground="{DynamicResource McKuroAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <StackPanel Spacing="5">
+                                                    <!-- 官方玩法图标（使用官方原版图标素材，35x35 与官方小组件比例一致） -->
+                                                    <Grid Height="36" HorizontalAlignment="Stretch">
+                                                        <controls:AsyncImage ImageUrl="{Binding ImageUrl}"
+                                                                             Width="34" Height="34"
+                                                                             Stretch="Uniform"
+                                                                             HorizontalAlignment="Left"
+                                                                             VerticalAlignment="Center"
+                                                                             DecodeWidth="96"
+                                                                             IsVisible="{Binding ImageUrl, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                                                        <ic:FluentIcon Icon="{Binding Icon}" IconVariant="Regular" IconSize="Size24"
+                                                                       VerticalAlignment="Center"
+                                                                       IsVisible="{Binding ImageUrl, Converter={x:Static conv:StringConverters.IsNullOrEmpty}}" />
+                                                    </Grid>
                                                     <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold"
-                                                               Foreground="{DynamicResource McKuroTextOnWallpaper}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
+                                                               Foreground="{DynamicResource McKuroTextOnWallpaper}" TextTrimming="CharacterEllipsis" />
                                                  <TextBlock Text="{Binding ValueText}" FontSize="18" FontWeight="Bold" Margin="0,2,0,0"
                                                             Foreground="{DynamicResource McKuroMetricText}" />
                                                 <!-- 进度条:与所有卡片同高(5),保持可视化一致 -->
@@ -227,7 +245,8 @@
                                                 <TextBlock Text="{Binding SubText}" FontSize="11"
                                                            Foreground="{DynamicResource McKuroTextMuted}" TextTrimming="CharacterEllipsis"
                                                            IsVisible="{Binding SubText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-                                            </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

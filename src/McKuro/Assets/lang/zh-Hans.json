@@ -1288,5 +1288,7 @@
   "Launcher.Punish.WavesLabel": "鸣潮",
   "Launcher.GameSwitch.ToWaves": "切换到鸣潮",
   "Launcher.GameSwitch.ToPunish": "切换到战双帕弥什",
-  "Launcher.GameSwitch.Busy": "当前有下载或安装任务进行中，暂时无法切换游戏。"
+  "Launcher.GameSwitch.Busy": "当前有下载或安装任务进行中，暂时无法切换游戏。",
+  "Punish.WeeklyCycleFallback": "周期挑战",
+  "Punish.FullLabel": "已满"
 }

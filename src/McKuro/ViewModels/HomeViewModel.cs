@@ -34,6 +34,17 @@ public sealed class DailyItem : System.ComponentModel.INotifyPropertyChanged
     /// <summary>每点恢复秒数(体力/结晶单质均为 360 = 6 分钟/点;0 = 不恢复,不显示倒计时)。</summary>
     public int RecoverSecondsPerPoint { get; init; }
 
+    /// <summary>右上角状态角标类型："" = 无角标；"lock" = 未解锁小锁（与官方小组件一致）；"check" = 已签到圆圈勾（与官方小组件一致）。</summary>
+    public string BadgeKind { get; init; } = "";
+    public bool HasLockBadge => BadgeKind == "lock";
+    public bool HasCheckBadge => BadgeKind == "check";
+    public DailyItem WithBadge(string kind) => new()
+    {
+        Icon = Icon, ImageUrl = ImageUrl, Name = Name, ValueText = ValueText, SubText = SubText,
+        Cur = Cur, Total = Total, RecoverSecondsPerPoint = RecoverSecondsPerPoint, Gate = Gate,
+        FullAtUnixSeconds = FullAtUnixSeconds, LoadedAt = LoadedAt, BadgeKind = kind,
+    };
+
     /// <summary>服务端直接给出的回满/刷新 Unix 秒时间戳（战双用）；非空时优先于按速率估算。</summary>
     public long? FullAtUnixSeconds { get; init; }
 
@@ -1311,113 +1322,114 @@ public sealed partial class HomeViewModel : ViewModelBase
         _autoShownRole = (RoleNameText, data.RoleId);
     }
 
+    /// <summary>战双官方小组件图标目录（Assets/pgr/*.png，已拷入输出目录）。</summary>
+    private static string PgrIcon(string fileName)
+        => Path.Combine(AppContext.BaseDirectory, "Assets", "pgr", fileName);
+
     private void ApplyPunishWidgetCards(PunishDailyData daily)
     {
         DailyItems.Clear();
-        AddPunishItem(daily.Serum, Icon.Flash, LanguageService.Get("Punish.Serum"), allowRecoverEstimate: true);
-        AddPunishItem(daily.Activity, Icon.Fire, LanguageService.Get("Punish.Active"), allowRecoverEstimate: false);
-        AddPunishItem(daily.Dorm, Icon.Home, LanguageService.Get("Punish.Dorm"), allowRecoverEstimate: false);
-        // 每日补给签到状态
-        if (daily.HasSignIn is { } signed)
+        // 与官方小组件一致的固定图标，即使接口返回的 actionData.name 为空或挑战名为未解锁占位，也按玩法类别归一图标。
+        AddPunishItem(daily.Serum, LanguageService.Get("Punish.Serum"), "actionIcon.png",
+            totalFallback: 0, badgeKind: "", useKuroUrlFirst: false);
+        if (daily.HasSignIn is true)
         {
-            DailyItems.Add(new DailyItem
-            {
-                Icon = Icon.CalendarCheckmark,
-                Name = LanguageService.Get("Punish.Supply"),
-                ValueText = LanguageService.Get(signed ? "Sign.TodaySigned" : "Sign.TodayNotSigned"),
-                SubText = daily.SignInText,
-                Cur = signed ? 1 : 0,
-                Total = 1,
-            });
+            // 官方小组件右上角圆圈勾表示每日补给已领取：挂在血清卡右上角或首卡右上角
+            DailyItems[0] = DailyItems[0].WithBadge("check");
         }
+        if (daily.Activity is not null)
+            AddPunishItem(daily.Activity, LanguageService.Get("Punish.Active"), "activeIcon.png", totalFallback: 100);
+        if (daily.Dorm is not null)
+            AddPunishItem(daily.Dorm, LanguageService.Get("Punish.Dorm"), "dormIcon.png");
         if (daily.Challenges is { Count: > 0 })
         {
             foreach (var c in daily.Challenges)
             {
-                if (c is null || string.IsNullOrWhiteSpace(c.Name)) continue;
-                AddPunishItem(c, Icon.Trophy, c.Name!, allowRecoverEstimate: false);
+                if (c is null) continue;
+                var name = !string.IsNullOrWhiteSpace(c.Name) ? c.Name! : LanguageService.Get("Punish.WeeklyCycleFallback");
+                AddPunishItem(c, name, ResolvePunishIconFile(name), badgeKind: c.Status == 1 ? "lock" : "", useKuroUrlFirst: false);
             }
         }
     }
 
-    private void AddPunishItem(PunishProgress? item, Icon icon, string fallbackName, bool allowRecoverEstimate)
+    /// <summary>按战双玩法名称映射官方小组件对应图标文件（囚笼骷髅头、战区旗帜、历战手机、矿区蓝晶、宿舍箱）。</summary>
+    internal static string ResolvePunishIconFile(string name)
+    {
+        if (name.Contains("囚笼", StringComparison.Ordinal) || name.Contains("boss", StringComparison.OrdinalIgnoreCase)) return "bossIcon.png";
+        if (name.Contains("战区", StringComparison.Ordinal) || name.Contains("纷争", StringComparison.Ordinal)) return "arenaIcon.png";
+        if (name.Contains("历战", StringComparison.Ordinal) || name.Contains("映射", StringComparison.Ordinal)) return "transfiniteIcon.png";
+        if (name.Contains("诺曼", StringComparison.Ordinal) || name.Contains("矿区", StringComparison.Ordinal) || name.Contains("复兴", StringComparison.Ordinal)) return "strongHoldIcon.png";
+        if (name.Contains("宿舍", StringComparison.Ordinal) || name.Contains("委托", StringComparison.Ordinal)) return "dormIcon.png";
+        if (name.Contains("活跃", StringComparison.Ordinal)) return "activeIcon.png";
+        return "bossIcon.png";
+    }
+
+    private void AddPunishItem(PunishProgress? item, string fallbackName, string iconFile,
+        int totalFallback = 0, string badgeKind = "", bool useKuroUrlFirst = true)
     {
         if (item is null) return;
         var cur = item.Current ?? 0;
-        var total = item.Total ?? 0;
+        var total = item.Total > 0 ? item.Total.Value : totalFallback;
         var value = item.Display ?? item.Value ?? (item.Current is { } c ? c.ToString() : "—");
         long? fullAt = item.RefreshTimeStamp is > 0 ? item.RefreshTimeStamp : null;
-        // 血清仅在未超自然上限且确实未满时按接口 refreshTimeStamp 倒计时；无时间戳不杜撰速率。
+        // 官方图标优先用接口给的官方 URL，无 URL 或需固定官方素材时用本地官方图标（同套素材离线一致）。
+        var kuroUrl = useKuroUrlFirst && item.ImageUrl is { Length: > 0 } url
+            && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? url : null;
         DailyItems.Add(new DailyItem
         {
-            Icon = icon,
-            ImageUrl = item.ImageUrl is { Length: > 0 } url && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? url : null,
+            Icon = Icon.Flash,
+            ImageUrl = kuroUrl ?? PgrIcon(iconFile),
             Name = string.IsNullOrWhiteSpace(item.Name) ? fallbackName : item.Name!,
             ValueText = value,
             Cur = Math.Max(0, cur),
             Total = total,
             SubText = item.Unit is { Length: > 0 } unit && !value.Contains(unit, StringComparison.Ordinal) ? unit : null,
+            BadgeKind = badgeKind,
             FullAtUnixSeconds = total > 0 && cur < total ? fullAt : null,
         });
     }
 
+    /// <summary>
+    /// 与官方库街区小组件布局一致：血清 + 固定四项（每日活跃、幻痛囚笼、纷争战区、宿舍委托）+ 其余已解锁玩法，
+    /// 未解锁的玩法也展示其官方图标并带右上角小锁角标（而不是把未解锁项整项隐藏），与截图2的官方排版对应。
+    /// </summary>
     private void ApplyPunishLocalCards(LocalPunishRoleData data)
     {
         DailyItems.Clear();
         long? serumFull = data.ActionPointNextExpiredMs > 0 ? data.ActionPointNextExpiredMs / 1000 : null;
         DailyItems.Add(new DailyItem
         {
+            ImageUrl = PgrIcon("actionIcon.png"),
             Icon = Icon.Flash,
             Name = LanguageService.Get("Punish.Serum"),
-            ValueText = $"{data.ActionPoint}/{data.ActionPointTotal}",
+            ValueText = data.ActionPoint >= data.ActionPointTotal ? $"{data.ActionPoint}/{data.ActionPointTotal}" : $"{data.ActionPoint}/{data.ActionPointTotal}",
+            SubText = data.ActionPoint >= data.ActionPointTotal ? LanguageService.Get("Punish.FullLabel") : null,
             Cur = data.ActionPoint,
             Total = data.ActionPointTotal,
             FullAtUnixSeconds = data.ActionPoint < data.ActionPointTotal ? serumFull : null,
         });
-        if (data.ActivenessUnlocked || data.ActivenessTotal > 0)
+        AddLocalCycleCard("activeIcon.png", LanguageService.Get("Punish.Active"), data.ActivenessUnlocked,
+            data.Activeness, data.ActivenessTotal > 0 ? data.ActivenessTotal : 100, showProgressTotal: data.ActivenessTotal > 0 || data.ActivenessUnlocked);
+        AddLocalCycleCard("bossIcon.png", LanguageService.Get("Punish.BossSingle"), data.BossSingleUnlocked,
+            data.BossSingleRewardCount, data.BossSingleRewardCountTotal, showProgressTotal: data.BossSingleRewardCountTotal > 0);
+        AddLocalCycleCard("arenaIcon.png", LanguageService.Get("Punish.Arena"), data.ArenaUnlocked,
+            data.ArenaRewardCount, data.ArenaRewardCountTotal, showProgressTotal: data.ArenaRewardCountTotal > 0);
+        AddLocalCycleCard("dormIcon.png", LanguageService.Get("Punish.Dorm"), data.DormQuestUnlocked,
+            data.DormQuestAchievedCount, 0, showProgressTotal: false);
+    }
+
+    private void AddLocalCycleCard(string iconFile, string name, bool unlocked, int cur, int total, bool showProgressTotal)
+    {
+        DailyItems.Add(new DailyItem
         {
-            DailyItems.Add(new DailyItem
-            {
-                Icon = Icon.Fire,
-                Name = LanguageService.Get("Punish.Active"),
-                ValueText = $"{data.Activeness}/{data.ActivenessTotal}",
-                Cur = data.Activeness,
-                Total = data.ActivenessTotal,
-            });
-        }
-        if (data.DormQuestUnlocked || data.DormQuestAchievedCount > 0)
-        {
-            DailyItems.Add(new DailyItem
-            {
-                Icon = Icon.Home,
-                Name = LanguageService.Get("Punish.Dorm"),
-                ValueText = data.DormQuestAchievedCount.ToString(),
-                Cur = 0,
-                Total = 0,
-            });
-        }
-        if (data.BossSingleUnlocked || data.BossSingleRewardCountTotal > 0)
-        {
-            DailyItems.Add(new DailyItem
-            {
-                Icon = Icon.TargetArrow,
-                Name = LanguageService.Get("Punish.BossSingle"),
-                ValueText = $"{data.BossSingleRewardCount}/{data.BossSingleRewardCountTotal}",
-                Cur = data.BossSingleRewardCount,
-                Total = data.BossSingleRewardCountTotal,
-            });
-        }
-        if (data.ArenaUnlocked || data.ArenaRewardCountTotal > 0)
-        {
-            DailyItems.Add(new DailyItem
-            {
-                Icon = Icon.Trophy,
-                Name = LanguageService.Get("Punish.Arena"),
-                ValueText = $"{data.ArenaRewardCount}/{data.ArenaRewardCountTotal}",
-                Cur = data.ArenaRewardCount,
-                Total = data.ArenaRewardCountTotal,
-            });
-        }
+            ImageUrl = PgrIcon(iconFile),
+            Icon = Icon.Flash,
+            Name = name,
+            ValueText = unlocked ? (total > 0 ? $"{cur}/{total}" : $"{cur}") : "—",
+            Cur = unlocked ? cur : 0,
+            Total = unlocked && showProgressTotal ? total : 0,
+            BadgeKind = unlocked ? "" : "lock",
+        });
     }
 
     private async Task ResolvePunishAvatarAsync(string? roleId, string? serverIdHint, GameRoilDataItem? known = null)

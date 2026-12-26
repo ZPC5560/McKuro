@@ -134,6 +134,7 @@
     <None Include="Assets\attr\*.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- 每日数据官方图标(波片/结晶单质/活跃度/战令/战歌同奏,参照 Haiyu Assets/GameAssets/Waves 与 Java 版 WutheringWavesTool) -->
     <None Include="Assets\waves\*.png" CopyToOutputDirectory="PreserveNewest" />
+<None Include="Assets\pgr\*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Windows 差分工具(hpatchz.exe 及许可声明):仅 Windows 构建拷贝 -->

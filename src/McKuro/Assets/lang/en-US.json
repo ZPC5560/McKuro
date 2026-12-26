@@ -1288,5 +1288,7 @@
   "Launcher.Punish.WavesLabel": "Wuthering Waves",
   "Launcher.GameSwitch.ToWaves": "Switch to Wuthering Waves",
   "Launcher.GameSwitch.ToPunish": "Switch to Punishing Gray Raven",
-  "Launcher.GameSwitch.Busy": "Cannot switch games while a download or install task is running."
+  "Launcher.GameSwitch.Busy": "Cannot switch games while a download or install task is running.",
+  "Punish.WeeklyCycleFallback": "Cycle Challenge",
+  "Punish.FullLabel": "Full"
 }
