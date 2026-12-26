@@ -270,11 +270,40 @@ public sealed class ReminderScheduler : IDisposable
                     NavigationKeys.Activity);
             }
         }
+
+        // 战双版本活动临期提醒（独立 Key 前缀 pgr-act:，不碰鸣潮忽略名单；研发池不提醒）。
+        try
+        {
+            var pServerNow = ReminderWindows.ToServerTime(now);
+            var pPage = await AppServices.Wiki.GetPunishActivityPageAsync(now, ct).ConfigureAwait(false);
+            if (pPage is not null)
+            {
+                foreach (var item in pPage.VersionActivities)
+                {
+                    if (item.Start > pServerNow || !ActivityReminderPolicy.IsExpiring(item.End, pServerNow, ExpiringWindow)) continue;
+                    var pKey = ActivityReminderPolicy.VersionKey("pgr:" + item.Title, item.Start, item.End);
+                    AppServices.Reminders.Raise(
+                        $"pgr-act:{pKey}",
+                        NotificationKind.ActivityEnding,
+                        LanguageService.Format("Notif.PunishActivityTitle"),
+                        LanguageService.Format("Notif.ActivityMessage",
+                            item.Title, ActivityViewModel.FormatRemaining(item.End - pServerNow), item.End.ToString("MM-dd")),
+                        NavigationKeys.Activity);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { Log()?.LogDebug(ex, "战双活动临期提醒检查失败"); }
     }
 
     /// <summary>每日进度:活跃度 19 点后为 0 / 战歌同奏(周本)最后一天仍有剩余(本地 SDK 数据优先,省接口)。</summary>
     private static async Task CheckDailyProgressAsync(CancellationToken ct)
     {
+        if (AppServices.Settings.Current.SelectedGame == 1)
+        {
+            await CheckPunishDailyProgressAsync(ct).ConfigureAwait(false);
+            return;
+        }
         var requestedAt = DateTime.Now;
         var settings = AppServices.Settings.Current;
         var boundKey = settings.HomeBoundAccountId;
@@ -325,6 +354,32 @@ public sealed class ReminderScheduler : IDisposable
                 NotificationKind.WeeklyBoss,
                 LanguageService.Format("Notif.WeeklyTitle"),
                 LanguageService.Format("Notif.WeeklyMessage", remaining),
+                NavigationKeys.Home);
+        }
+    }
+
+    private static async Task CheckPunishDailyProgressAsync(CancellationToken ct)
+    {
+        var requestedAt = DateTime.Now;
+        var settings = AppServices.Settings.Current;
+        if (!settings.NotifLivenessEnabled || !ReminderWindows.IsLivenessReminderTime(requestedAt)) return;
+        var account = AppServices.KuroAccounts.Current;
+        if (account is null) return;
+        var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
+        var selected = AppServices.PunishCommanders.SelectedFrom(commanders);
+        if (selected is null) return;
+        var daily = await AppServices.Kuro.GetPunishDailyAsync(account, selected, ct).ConfigureAwait(false);
+        var now = DateTime.Now;
+        if (daily is null || !settings.NotifLivenessEnabled || !ReminderWindows.IsLivenessReminderTime(now)
+            || ReminderWindows.DayKey(requestedAt) != ReminderWindows.DayKey(now)) return;
+        if (daily.Activity?.Current is <= 0)
+        {
+            var limit = daily.Activity.Total > 0 ? daily.Activity.Total.Value : 100;
+            AppServices.Reminders.Raise(
+                $"progress:pgr-liveness:{selected.ServerId}:{selected.RoleId}:{ReminderWindows.DayKey(now)}",
+                NotificationKind.DailyLiveness,
+                LanguageService.Format("Notif.PunishLivenessTitle"),
+                LanguageService.Format("Notif.LivenessMessage", limit),
                 NavigationKeys.Home);
         }
     }

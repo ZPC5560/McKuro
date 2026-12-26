@@ -247,7 +247,7 @@ public sealed class LauncherPredownloadUiTests
         try
         {
             window.Show();
-            var game = view.FindControl<ComboBox>("LauncherGamePicker")!;
+            var game = new GameSwitchProbe(vm);
             var preview = view.FindControl<Button>("PunishPreviewButton")!;
             var cancel = view.FindControl<Button>("PunishCancelPreviewButton")!;
             var summary = view.FindControl<TextBlock>("PunishPreviewSummary")!;
@@ -451,7 +451,7 @@ public sealed class LauncherPredownloadUiTests
             View = new LauncherView { DataContext = Launcher };
             Window = new Window { Width = 820, Height = 900, Content = View };
             Window.Show();
-            View.FindControl<ComboBox>("LauncherGamePicker")!.SelectedIndex = 1;
+            Launcher.ApplyStandaloneGameForTest(1);
         }
 
         internal async Task PreviewAsync()
@@ -585,7 +585,7 @@ public sealed class LauncherPredownloadUiTests
         var original = Directory.GetFiles(ui.Root, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
         var entries = Directory.GetFileSystemEntries(ui.Root, "*", SearchOption.AllDirectories).Order().ToArray();
         var settings = File.ReadAllBytes(ui.SettingsPath);
-        var game = ui.View.FindControl<ComboBox>("LauncherGamePicker")!;
+        var game = new GameSwitchProbe(ui.Launcher);
         var channel = ui.View.FindControl<ComboBox>("PunishChannelPicker")!;
         var cancel = ui.View.FindControl<Button>("PunishCancelPreviewButton")!;
         var progress = ui.View.FindControl<ProgressBar>("PunishCopyProgress")!;
@@ -630,7 +630,7 @@ public sealed class LauncherPredownloadUiTests
         Assert.False(game.IsEffectivelyEnabled);
         Assert.False(channel.IsEffectivelyEnabled);
         Assert.False(ui.View.FindControl<Button>("PunishCheckButton")!.IsEffectivelyEnabled);
-        ui.Launcher.GameIndex = 0;
+        ui.Launcher.ApplyStandaloneGameForTest(0);
         ui.Page.ChannelIndex = 1;
         ui.Page.ClearDirectoryCommand.Execute(null);
         Assert.Equal(1, ui.Launcher.GameIndex);
@@ -901,7 +901,7 @@ public sealed class LauncherPredownloadUiTests
             var prepare = view.FindControl<Button>("PunishPrepareButton")!;
             var confirm = view.FindControl<Button>("PunishConfirmButton")!;
             var summary = view.FindControl<TextBlock>("PunishPlan")!;
-            view.FindControl<ComboBox>("LauncherGamePicker")!.SelectedIndex = 1;
+            vm.ApplyStandaloneGameForTest(1);
             await WaitUntilAsync(() => page.CanCheck);
             Assert.False(confirm.IsEffectivelyVisible);
             Assert.Equal(0, handler.ZipChecks);
@@ -1026,7 +1026,7 @@ public sealed class LauncherPredownloadUiTests
         try
         {
             window.Show();
-            var game = view.FindControl<ComboBox>("LauncherGamePicker")!;
+            var game = new GameSwitchProbe(vm);
             var channel = view.FindControl<ComboBox>("PunishChannelPicker")!;
             var prepare = view.FindControl<Button>("PunishPrepareButton")!;
             var confirm = view.FindControl<Button>("PunishConfirmButton")!;
@@ -1057,7 +1057,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.False(game.IsEffectivelyEnabled);
             Assert.False(channel.IsEffectivelyEnabled);
             Assert.False(Directory.Exists(target));
-            vm.GameIndex = 0;
+            vm.ApplyStandaloneGameForTest(0);
             page.ChannelIndex = 1;
             Assert.Equal(1, vm.GameIndex);
             Assert.Equal(0, page.ChannelIndex);
@@ -1120,7 +1120,7 @@ public sealed class LauncherPredownloadUiTests
         try
         {
             window.Show();
-            var game = view.FindControl<ComboBox>("LauncherGamePicker")!;
+            var game = new GameSwitchProbe(vm);
             var channel = view.FindControl<ComboBox>("PunishChannelPicker")!;
             var waves = view.FindControl<Grid>("WavesSurface")!;
             var punish = view.FindControl<ScrollViewer>("PunishSurface")!;
@@ -1131,7 +1131,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.Empty(handler.Requests);
             vm.IsDownloading = true;
             Assert.False(game.IsEffectivelyEnabled);
-            vm.GameIndex = 1;
+            vm.ApplyStandaloneGameForTest(1);
             Assert.False(vm.IsPunishSelected);
             vm.IsDownloading = false;
 
@@ -1226,9 +1226,9 @@ public sealed class LauncherPredownloadUiTests
             vm.ConfirmPredownloadSpecAsync = _ => confirm.Task;
             var pending = vm.PreDownloadCommand.ExecuteAsync(null);
             Assert.False(pending.IsCompleted);
-            vm.GameIndex = 1;
+            vm.ApplyStandaloneGameForTest(1);
             Assert.True(page.IsChecking);
-            vm.GameIndex = 0;
+            vm.ApplyStandaloneGameForTest(0);
             Assert.True(handler.FirstToken.IsCancellationRequested);
             Assert.False(page.IsChecking);
             handler.DelayedResponse.SetResult();
@@ -1521,5 +1521,11 @@ public sealed class LauncherPredownloadUiTests
             await Task.Delay(15);
         }
         Assert.Fail("条件在 10 秒内未满足");
+    }
+
+    private sealed class GameSwitchProbe(LauncherViewModel vm)
+    {
+        public int SelectedIndex { get => vm.GameIndex; set => vm.ApplyStandaloneGameForTest(value); }
+        public bool IsEffectivelyEnabled => !vm.IsOperationRunning;
     }
 }

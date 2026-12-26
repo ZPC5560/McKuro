@@ -72,6 +72,7 @@
                 <Grid ColumnDefinitions="0.85*,1.15*" ColumnSpacing="24">
                     <!-- ─── 左:欢迎标题区(splash-left) ─── -->
                     <StackPanel Grid.Column="0" MaxWidth="420" VerticalAlignment="Center" Spacing="0">
+
                         <!-- 签名行 -->
                          <TextBlock Text="{loc:Localize Key=Home.Brand}" FontSize="12" FontWeight="Light"
                                     LetterSpacing="2" TextWrapping="Wrap" Foreground="{DynamicResource McKuroTextMuted}" />
@@ -171,8 +172,21 @@
                                 </Grid>
                             </Border>
 
-                            <TextBlock Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
-                                       Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                            <Border CornerRadius="12" Background="{DynamicResource McKuroGlassFill}" Padding="14,12"
+                                    IsVisible="{Binding ShowPunishLoginPrompt}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{loc:Localize Key=Home.Punish.NotBoundHint}" TextWrapping="Wrap" FontSize="12"
+                                               Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                                    <Button Content="{loc:Localize Key=Account.KuroLoginBtn}" Classes="mcChrome" HorizontalAlignment="Left"
+                                            Command="{Binding OpenAccountPageCommand}" />
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
+                                           Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                                <Button Content="{loc:Localize Key=Common.Refresh}" Classes="mcChrome" FontSize="12" Padding="8,2"
+                                        IsEnabled="{Binding !IsBusy}" Command="{Binding RefreshDailyCommand}" />
+                            </StackPanel>
                             <ItemsControl ItemsSource="{Binding DailyItems}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>

@@ -77,6 +77,9 @@ public static class AppServices
     public static TowerService Tower => Services.GetRequiredService<TowerService>();
     public static DailyDataService DailyData => Services.GetRequiredService<DailyDataService>();
     public static LocalGameDailyDataService LocalDaily => Services.GetRequiredService<LocalGameDailyDataService>();
+    public static LocalPunishDailyService LocalPunishDaily => Services.GetRequiredService<LocalPunishDailyService>();
+    public static PunishCommanderService PunishCommanders => Services.GetRequiredService<PunishCommanderService>();
+    public static PunishPlayTimeService PunishPlayTime => Services.GetRequiredService<PunishPlayTimeService>();
     public static IKuroClient Kuro => Services.GetRequiredService<IKuroClient>();
     public static KuroAccountService KuroAccounts => Services.GetRequiredService<KuroAccountService>();
     public static KuroSignService KuroSign => Services.GetRequiredService<KuroSignService>();
@@ -100,6 +103,8 @@ public static class AppServices
     /// 全局单例:LauncherViewModel 订阅状态驱动启动按钮文案,游戏结束动作(保持原样/显示主窗口/退出)也由该事件驱动。
     /// </summary>
     public static GameProcessMonitor GameMonitor { get; } = new();
+    /// <summary>战双进程会话监控（PGR.exe，独立于鸣潮 GameMonitor，避免互相抢占状态）。</summary>
+    public static GameProcessMonitor PunishMonitor { get; } = new();
 
     /// <summary>
     /// 稳定的设备 ID(持久化到 device-id.txt,跨启动不变)。
@@ -240,6 +245,7 @@ public static class AppServices
         try
         {
             GameMonitor.Dispose();
+            PunishMonitor.Dispose();
         }
         catch (Exception)
         {
@@ -389,6 +395,15 @@ public static class AppServices
         services.AddSingleton<LocalGameDailyDataService>(sp => new LocalGameDailyDataService(
             sp.GetRequiredService<HttpClient>(),
             logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalGameDailyDataService>()));
+        services.AddSingleton<LocalPunishDailyService>(sp => new LocalPunishDailyService(
+            sp.GetRequiredService<HttpClient>(),
+            sp.GetRequiredService<ISettingsService>(),
+            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalPunishDailyService>()));
+        services.AddSingleton<PunishCommanderService>();
+        services.AddSingleton<PunishPlayTimeService>(sp => new PunishPlayTimeService(
+            sp.GetRequiredService<AppDatabase>(),
+            sp.GetRequiredService<ISettingsService>(),
+            () => sp.GetRequiredService<GameInstanceSet>().Punish.Paths.GameRootDir));
 
         // ---- 游戏启动器(鸣潮) ----
         services.AddSingleton(sp => sp.GetRequiredService<GameInstanceSet>().Waves.Loader);

@@ -123,6 +123,8 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets\app.ico" />
     <AvaloniaResource Include="Assets\shorekeeper_icon.png" />
+<AvaloniaResource Include="Assets\waves_game_icon.png" />
+<AvaloniaResource Include="Assets\pgr_icon.png" />
   </ItemGroup>
 
   <!-- 极验滑块页 + 本地脚本 + 属性图标:发布到输出目录 -->

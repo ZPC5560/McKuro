@@ -657,32 +657,26 @@ public sealed partial class RolesViewModel : ViewModelBase
     private bool _hasLoadedOnce;
     private bool _needsReload;
     private bool _pageActive;
-    private int _gameIndex;
     public PunishRolesViewModel Punish { get; }
-    public IReadOnlyList<string> GameNames { get; } =
-        [LanguageService.Get("Nav.Launcher"), LanguageService.Get("Launcher.Punish.Name")];
-    public bool IsPunishSelected => GameIndex == 1;
+    public bool IsPunishSelected { get; private set; }
     public bool PlaySkillDemo => !IsPunishSelected && SkillDemoVideoEnabled;
 
-    public int GameIndex
+    internal void ApplyGlobalGame(bool punish)
     {
-        get => _gameIndex;
-        set
+        if (IsPunishSelected == punish) return;
+        IsPunishSelected = punish;
+        OnPropertyChanged(nameof(IsPunishSelected));
+        OnPropertyChanged(nameof(PlaySkillDemo));
+        if (IsPunishSelected)
         {
-            if (value is not (0 or 1) || !SetProperty(ref _gameIndex, value)) return;
-            OnPropertyChanged(nameof(IsPunishSelected));
-            OnPropertyChanged(nameof(PlaySkillDemo));
-            if (IsPunishSelected)
-            {
-                CancelRoleSync();
-                _detailFetchCts?.Cancel();
-                Punish.SetPageActive(_pageActive);
-            }
-            else
-            {
-                Punish.SetPageActive(false);
-                if (_pageActive) OnNavigatedTo();
-            }
+            CancelRoleSync();
+            _detailFetchCts?.Cancel();
+            Punish.SetPageActive(_pageActive);
+        }
+        else
+        {
+            Punish.SetPageActive(false);
+            if (_pageActive) OnNavigatedTo();
         }
     }
 
@@ -697,6 +691,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     internal RolesViewModel(IMessenger messenger, PunishRolesViewModel? punish)
     {
         _messenger = messenger;
+        IsPunishSelected = AppServices.Settings.Current.SelectedGame == 1;
         Punish = punish ?? new PunishRolesViewModel(AppServices.Kuro, () => AppServices.KuroAccounts.Current, AppServices.Wiki, messenger);
         TokenText = AppServices.Settings.Current.KujiequToken;
         RoleIdText = AppServices.Settings.Current.RoleId;
@@ -931,6 +926,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        ApplyGlobalGame(AppServices.Settings.Current.SelectedGame == 1);
         if (IsPunishSelected) return;
         if (!_hasLoadedOnce || _needsReload)
         {

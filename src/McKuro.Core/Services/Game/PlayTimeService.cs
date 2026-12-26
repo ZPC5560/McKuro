@@ -327,11 +327,11 @@ public sealed partial class PlayTimeService
                 cmd.Transaction = tx;
                 cmd.CommandText =
                     """
-                    INSERT INTO game_time (role_id, game_date, start_time, end_time, duration_sec)
-                    SELECT $role, $date, $start, $end, $dur
+                    INSERT INTO game_time (game, role_id, game_date, start_time, end_time, duration_sec)
+                    SELECT 'waves', $role, $date, $start, $end, $dur
                     WHERE NOT EXISTS (
                         SELECT 1 FROM game_time
-                        WHERE role_id=$role AND game_date=$date AND start_time=$start AND end_time=$end
+                        WHERE game='waves' AND role_id=$role AND game_date=$date AND start_time=$start AND end_time=$end
                     )
                     """;
                 cmd.Parameters.AddWithValue("$role", r.RoleId);
@@ -364,7 +364,7 @@ public sealed partial class PlayTimeService
             var bySession = new Dictionary<string, PlayTimeRecord>(StringComparer.Ordinal);
             using (var cmd = _db.Connection.CreateCommand())
             {
-                cmd.CommandText = "SELECT role_id, game_date, start_time, end_time, duration_sec FROM game_time";
+                cmd.CommandText = "SELECT role_id, game_date, start_time, end_time, duration_sec FROM game_time WHERE game='waves'";
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
@@ -382,8 +382,20 @@ public sealed partial class PlayTimeService
                     }
                 }
             }
-            var rows = bySession.Values.ToList();
+            return Aggregate(bySession.Values, today);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "聚合游玩时长失败");
+        }
+        return analysis;
+    }
 
+    /// <summary>把去重后的会话记录聚合为总/今日/近 7 天分布（鸣潮与战双共用，调用方须先按游戏过滤）。</summary>
+    public static PlayTimeAnalysis Aggregate(IEnumerable<PlayTimeRecord> source, DateTime today)
+    {
+        var analysis = new PlayTimeAnalysis();
+        var rows = source.ToList();
             // 总时长 + 记录天数
             analysis.TotalSeconds = rows.Sum(r => r.DurationSec);
             analysis.RecordDays = rows.Select(r => r.GameDate).Where(d => d.Length > 0).Distinct().Count();
@@ -423,13 +435,8 @@ public sealed partial class PlayTimeService
                     .Where(r => r.StartTime > DateTime.MinValue && r.EndTime > r.StartTime)
                     .OrderBy(r => r.StartTime)
                     .ToList();
-                analysis.Last7DaysSessions[i] = MergeSessions(ordered);
+                analysis.Last7DaysSessions[i] = MergeSessions(ordered, 60);
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "聚合游玩时长失败");
-        }
         return analysis;
     }
 
@@ -638,7 +645,7 @@ public sealed partial class PlayTimeService
     }
 
     /// <summary>把一天内相邻会话合并为时段(参考睡眠检测:间隔 ≤ 60 分钟视为同一时段)。</summary>
-    internal static List<PlayTimeSession> MergeSessions(List<PlayTimeRecord> sessions)
+    internal static List<PlayTimeSession> MergeSessions(List<PlayTimeRecord> sessions, double gapMinutes = 60)
     {
         var result = new List<PlayTimeSession>();
         if (sessions.Count == 0)
@@ -649,7 +656,7 @@ public sealed partial class PlayTimeService
         var currentEnd = sessions[0].EndTime;
         foreach (var s in sessions.Skip(1))
         {
-            if ((s.StartTime - currentEnd).TotalMinutes <= 60)
+            if ((s.StartTime - currentEnd).TotalMinutes <= gapMinutes)
             {
                 // 相邻会话:合并(取更晚的结束)
                 if (s.EndTime > currentEnd)

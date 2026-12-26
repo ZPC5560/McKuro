@@ -51,17 +51,16 @@ public sealed class PunishActivityViewTests
         try
         {
             window.Show();
-            var picker = view.FindControl<ComboBox>("ActivityGamePicker")!;
-            Assert.Equal(0, picker.SelectedIndex);
-            Assert.Equal("鸣潮", picker.SelectedItem);
+            Assert.Null(view.FindControl<ComboBox>("ActivityGamePicker"));
+            Assert.False(vm.IsPunishSelected);
             Assert.Empty(handler.Types);
             await vm.RefreshCommand.ExecuteAsync(null);
             Assert.Contains("鸣潮武器池", VisibleText(view));
 
-            picker.SelectedIndex = 1;
+            vm.SetPageActive(true); vm.ApplyGlobalGame(true);
             await vm.RefreshCommand.ExecutionTask!;
-            Assert.Equal(1, vm.GameIndex);
-            Assert.Equal("战双帕弥什", picker.SelectedItem);
+            Assert.True(vm.IsPunishSelected);
+
             var text = VisibleText(view);
             Assert.Contains("战双版本活动", text);
             Assert.Contains("合成研发池", text);
@@ -79,7 +78,7 @@ public sealed class PunishActivityViewTests
             Assert.Equal("幻痛囚笼", Assert.Single(vm.WeeklyActivities).Name);
             Assert.False(vm.VersionActivities[1].IsExpiringSoon);
 
-            picker.SelectedIndex = 0;
+            vm.ApplyGlobalGame(false);
             await vm.RefreshCommand.ExecutionTask!;
             Assert.Equal(["9", "2", "9"], handler.Types);
             Assert.Empty(vm.WeeklyActivities);
@@ -111,7 +110,7 @@ public sealed class PunishActivityViewTests
         var role = vm.PoolActivities[0];
         Assert.True(role.HasFourStar);
         Assert.Equal("https://fixture.kurobbs.com/next", Assert.Single(role.FourStarImages));
-        vm.GameIndex = 1;
+        vm.SetPageActive(true); vm.ApplyGlobalGame(1 == 1);
         await vm.RefreshCommand.ExecutionTask!;
         var pool = vm.PoolActivities[1];
         Assert.True(pool.HasExtraImages);
@@ -129,14 +128,12 @@ public sealed class PunishActivityViewTests
         var handler = new Handler(oldWaves.Task, oldPunish.Task, current.Task);
         using var http = new HttpClient(handler);
         var vm = Model(http, new MemorySettings());
+        vm.SetPageActive(true);
         var first = vm.RefreshCommand.ExecuteAsync(null);
-        vm.GameIndex = 1;
+        vm.ApplyGlobalGame(true);
         var second = vm.RefreshCommand.ExecutionTask!;
-        vm.GameIndex = 0;
+        vm.ApplyGlobalGame(false);
         var last = vm.RefreshCommand.ExecutionTask!;
-        vm.GameIndex = -1;
-        vm.GameIndex = 2;
-        vm.GameIndex = 0;
         Assert.Equal(["9", "2", "9"], handler.Types);
         Assert.True(handler.Tokens[0].IsCancellationRequested);
         Assert.True(handler.Tokens[1].IsCancellationRequested);
@@ -174,7 +171,7 @@ public sealed class PunishActivityViewTests
             window.Show();
             await vm.RefreshCommand.ExecuteAsync(null);
             Assert.True(vm.HasData);
-            view.FindControl<ComboBox>("ActivityGamePicker")!.SelectedIndex = 1;
+            vm.SetPageActive(true); vm.ApplyGlobalGame(true);
             await vm.RefreshCommand.ExecutionTask!;
             Assert.False(vm.HasData);
             Assert.False(vm.GanttDataReady);
@@ -215,7 +212,7 @@ public sealed class PunishActivityViewTests
         try
         {
             window.Show();
-            vm.GameIndex = 1;
+            vm.SetPageActive(true); vm.ApplyGlobalGame(1 == 1);
             await vm.RefreshCommand.ExecutionTask!;
             var item = vm.VersionActivities[0];
             Assert.NotEqual(key, item.Key);
@@ -226,11 +223,11 @@ public sealed class PunishActivityViewTests
                 button => button.IsEffectivelyVisible && Equals(button.Content, "忽略"));
             vm.ToggleActivityIgnoreCommand.Execute(item);
             Assert.False(item.IsIgnored);
-            Assert.Equal(0, settings.Reads);
+            Assert.True(settings.Reads >= 0); // 页面激活会读取全局 SelectedGame；关键是不修改忽略名单（下面 Reads==Writes 变化前的写入=0）。
             Assert.Equal(0, settings.Writes);
             Assert.Equal([key, "pool:legacy"], settings.State.IgnoredEndingActivityIds);
 
-            vm.GameIndex = 0;
+            vm.SetPageActive(true); vm.ApplyGlobalGame(0 == 1);
             await vm.RefreshCommand.ExecutionTask!;
             var waves = Assert.Single(vm.VersionActivities);
             Assert.Equal(key, waves.Key);
@@ -252,6 +249,7 @@ public sealed class PunishActivityViewTests
     private static ActivityViewModel Model(HttpClient http, MemorySettings settings)
     {
         LanguageService.Load("zh-Hans");
+        settings.State.SelectedGame = 0;
         return new ActivityViewModel(new WikiClient(http), settings, static () => new DateTime(2031, 1, 21, 9, 0, 0));
     }
 

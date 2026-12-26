@@ -109,6 +109,12 @@ public sealed class GameSessionEndedMessage : ValueChangedMessage<GameSessionEnd
 /// <summary>
 /// Live2D 设置变更消息(设置页开关/导入/参数调整后发送,主页接收并即时更新/卸载模型)。
 /// </summary>
+/// <summary>全局当前游戏变更（主窗口顶部唯一入口切换时发送；只切换页面显示与数据上下文，不重定向 DI 中绑定鸣潮的服务）。</summary>
+public sealed class CurrentGameChangedMessage : ValueChangedMessage<KuroGame>
+{
+    public CurrentGameChangedMessage(KuroGame game) : base(game) { }
+}
+
 public sealed class Live2DSettingsChangedMessage : ValueChangedMessage<bool>
 {
     public Live2DSettingsChangedMessage(bool enabled) : base(enabled)

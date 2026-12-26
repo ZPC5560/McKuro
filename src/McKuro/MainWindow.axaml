@@ -149,6 +149,33 @@
             <Setter Property="Stroke" Value="White" />
         </Style>
         <!-- 更新弹窗语言切换按钮:显式区分选中态,避免 Semi 默认 primary 按钮无实底填充 -->
+        <!-- 左侧游戏切换图标（参考库洛官方启动器左栏：竖排游戏图标，当前游戏带高亮框，点击一键全局切换） -->
+        <Style Selector="Button.gameSwitchBtn">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.gameSwitchBtn Border.gameIconFrame">
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="ClipToBounds" Value="True" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Opacity" Value="0.62" />
+        </Style>
+        <Style Selector="Button.gameSwitchBtn:pointerover Border.gameIconFrame">
+            <Setter Property="Opacity" Value="0.92" />
+            <Setter Property="BorderBrush" Value="#66FFFFFF" />
+        </Style>
+        <Style Selector="Button.gameSwitchBtn.active Border.gameIconFrame">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource McKuroAccent}" />
+        </Style>
         <Style Selector="Button.updateLangTab">
             <Setter Property="Background" Value="{DynamicResource SemiColorBg2}" />
             <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
@@ -249,6 +276,26 @@
                     </Border.RenderTransform>
                 </Border>
                 <DockPanel>
+                    <!-- 全局唯一游戏切换入口（参考官方启动器左栏图标切换）：鸣潮 / 战双图标常驻顶部，一键全局切换所有已适配页面 -->
+                    <StackPanel DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="0,10,0,4" Spacing="0">
+                        <Button x:Name="GameSwitchWavesButton" Classes="gameSwitchBtn" Classes.active="{Binding IsWavesGameSelected}"
+                                Command="{Binding SwitchGameCommand}" CommandParameter="Waves"
+                                ToolTip.Tip="{loc:Localize Key=Launcher.GameSwitch.ToWaves}"
+                                AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToWaves}">
+                            <Border Classes="gameIconFrame" Width="34" Height="34">
+                                <Image Source="avares://McKuro/Assets/waves_game_icon.png" Stretch="UniformToFill" />
+                            </Border>
+                        </Button>
+                        <Button x:Name="GameSwitchPunishButton" Classes="gameSwitchBtn" Classes.active="{Binding IsPunishGameSelected}"
+                                Command="{Binding SwitchGameCommand}" CommandParameter="Punish"
+                                ToolTip.Tip="{loc:Localize Key=Launcher.GameSwitch.ToPunish}"
+                                AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}">
+                            <Border Classes="gameIconFrame" Width="34" Height="34">
+                                <Image Source="avares://McKuro/Assets/pgr_icon.png" Stretch="UniformToFill" />
+                            </Border>
+                        </Button>
+                        <Border Width="32" Height="1" Background="{DynamicResource SemiColorBorder}" Margin="0,2,0,8" Opacity="0.6" />
+                    </StackPanel>
                     <!-- 顶部账号头像:登录后显示库街区真实头像(磁盘缓存),未登录/无缓存显示守岸人默认图标。
                          同时是「临时固定导航栏」的开关:点击固定(不再自动收起),再次点击取消固定。
                          固定状态只在本次运行内有效,不写配置。 -->

@@ -21,6 +21,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     internal PunishLauncherViewModel(ISettingsService settings, PunishVersionProbe probe, PunishFullInstaller? installer = null)
     {
+        AppServices.PunishMonitor.SessionEnded += OnPunishMonitorSessionEnded;
         _settings = settings;
         _probe = probe;
         _installer = installer;
@@ -40,6 +41,15 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 }
                 r.SetDirectory(m.Value);
             });
+        });
+    }
+
+    private void OnPunishMonitorSessionEnded(GameSessionEndReason reason)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            IsPunishLaunching = false;
+            if (Status == LanguageService.Get("Launcher.Punish.Launching")) _ = CheckAsync();
         });
     }
 
@@ -67,6 +77,47 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private bool _isChecking;
 
+    public bool CanLaunchPunish => !IsInstalling && !IsChecking && ChannelIndex >= 0 && !string.IsNullOrWhiteSpace(GameRootDir);
+    [ObservableProperty] private bool _isPunishLaunching;
+
+    [RelayCommand]
+    private void LaunchPunish()
+    {
+        if (IsInstalling) return;
+        var root = GameRootDir;
+        var exe = string.IsNullOrWhiteSpace(root) ? null : Path.Combine(root, "PGR.exe");
+        if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+        {
+            Status = LanguageService.Get("Launcher.Punish.LaunchMissing");
+            return;
+        }
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exe,
+                WorkingDirectory = root!,
+                UseShellExecute = true,
+            };
+            // 仅当自定义 exe 名指向 PGR.exe 自身时才允许附加启动参数，避免把参数传给错误的程序。
+            var customExe = Profile.StartGameExeName?.Trim();
+            var args = Profile.StartGameArguments?.Trim();
+            if (!string.IsNullOrEmpty(args)
+                && (string.IsNullOrWhiteSpace(customExe) || string.Equals(customExe, "PGR.exe", StringComparison.OrdinalIgnoreCase)))
+                psi.Arguments = args;
+            System.Diagnostics.Process.Start(psi);
+            Status = LanguageService.Get("Launcher.Punish.Launching");
+            AppServices.PunishMonitor.BeginLaunch(["PGR"]);
+            IsPunishLaunching = true;
+            AppServices.PunishPlayTime.Start();
+        }
+        catch (Exception ex)
+        {
+            Status = LanguageService.Format("Launcher.Punish.LaunchFailed", ex.Message);
+        }
+    }
+
+
     private PunishRecordSource _recordSource;
     // 另存完成后关联的仍是原目录，提示要保留到本次副本结果被清除。
     public bool ShowLocateNotice => ShowInstall || _copyState != CopyState.None || _recordSource == PunishRecordSource.McKuroReceipt;
@@ -74,6 +125,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     private void NotifyDirectoryChanged()
     {
         OnPropertyChanged(nameof(GameRootDir));
+        OnPropertyChanged(nameof(CanLaunchPunish));
         OnPropertyChanged(nameof(ShowInstall));
         OnPropertyChanged(nameof(ShowLocateNotice));
     }
@@ -218,6 +270,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             {
                 _updateTarget = (server, root);
                 OnPropertyChanged(nameof(ShowUpdatePreview));
+            OnPropertyChanged(nameof(CanLaunchPunish));
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -232,6 +285,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             {
                 _pending = null;
                 IsChecking = false;
+                OnPropertyChanged(nameof(CanLaunchPunish));
             }
         }
     }

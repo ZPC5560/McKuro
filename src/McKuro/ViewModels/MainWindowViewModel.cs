@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using FluentIcons.Common;
+using McKuro.Core.Services.Game;
 using McKuro.Services;
 
 namespace McKuro.ViewModels;
@@ -113,6 +114,93 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>当前堆叠的提醒卡片(右上角,新的在下)。</summary>
     public System.Collections.ObjectModel.ObservableCollection<ReminderCardItem> ReminderCards { get; } = [];
+
+    // ---------- 全局唯一游戏切换入口（左侧导航栏顶部双游戏图标，对齐库洛官方启动器左栏切换方式） ----------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPunishGameSelected), nameof(IsWavesGameSelected), nameof(CurrentGameLabel))]
+    private int _selectedGameIndex;
+
+    public bool IsPunishGameSelected => SelectedGameIndex == 1;
+    public bool IsWavesGameSelected => SelectedGameIndex == 0;
+    public string CurrentGameLabel => LanguageService.Get(IsPunishGameSelected ? "Launcher.Punish.Name" : "Launcher.Punish.WavesLabel");
+
+    public IRelayCommand<string> SwitchGameCommand { get; private set; } = null!;
+    public IRelayCommand SwitchGameToggleCommand { get; private set; } = null!;
+
+    private readonly LauncherViewModel _launcher;
+
+    private void InitializeGlobalGameSwitching()
+    {
+        var initial = AppServices.Settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+        _initializingGame = true;
+        try { SelectedGameIndex = (int)initial; }
+        finally { _initializingGame = false; }
+        _launcher.InitializeGlobalGame(false);
+        ApplyGameToAllPages(initial, initialActiveOnly: true);
+
+        SwitchGameCommand = new CommunityToolkit.Mvvm.Input.RelayCommand<string>(key =>
+            SwitchGlobalGame(string.Equals(key, "Punish", StringComparison.OrdinalIgnoreCase) ? KuroGame.Punish : KuroGame.Waves));
+        SwitchGameToggleCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(() =>
+            SwitchGlobalGame(IsPunishGameSelected ? KuroGame.Waves : KuroGame.Punish));
+
+        _messenger.Register<MainWindowViewModel, CurrentGameChangedMessage>(this, (r, m) =>
+        {
+            if (m.Value is KuroGame.Punish or KuroGame.Waves) r.SwitchGlobalGame(m.Value);
+        });
+    }
+
+    partial void OnSelectedGameIndexChanged(int value)
+    {
+        if (!_initializingGame && value is 0 or 1)
+            SwitchGlobalGame(value == 1 ? KuroGame.Punish : KuroGame.Waves);
+    }
+
+    private bool _initializingGame;
+
+    public void SwitchGlobalGame(KuroGame game)
+    {
+        var targetIndex = game == KuroGame.Punish ? 1 : 0;
+        if (targetIndex == SelectedGameIndex && _launcher.SelectedGlobalGame == game) return;
+        if (!_launcher.CanChangeGameNow)
+        {
+            SelectedGameIndex = _launcher.GameIndex;
+            ShowToast(LanguageService.Get("Launcher.GameSwitch.Busy"));
+            return;
+        }
+        var changed = SelectedGameIndex != targetIndex || _launcher.SelectedGlobalGame != game;
+        SelectedGameIndex = targetIndex;
+        AppServices.Settings.Current.SelectedGame = targetIndex;
+        AppServices.Settings.Save();
+        ApplyGameToAllPages(game, initialActiveOnly: false);
+        if (changed)
+            System.Console.Error.WriteLine($"MCKURO-GAME switched -> {(game == KuroGame.Punish ? "Punish" : "Waves")}");
+    }
+
+    private void ApplyGameToAllPages(KuroGame game, bool initialActiveOnly)
+    {
+        // 启动首次初始化：_launcher.InitializeGlobalGame 已静默同步标志，各页仅更新显示状态，
+        // 后续 NavigateTo → OnNavigatedTo 再触发当前页加载；运行期切换则走 ApplyGlobalGame。
+        if (initialActiveOnly) { ApplyGameToPagesOnly(game); return; }
+        _launcher.ApplyGlobalGame(game);
+        ApplyGameToPagesOnly(game);
+    }
+
+    private void ApplyGameToPagesOnly(KuroGame game)
+    {
+        var punish = game == KuroGame.Punish;
+        foreach (var nav in NavigationItems)
+        {
+            switch (nav.ViewModel)
+            {
+                case HomeViewModel home: home.ApplyGlobalGame((int)game); break;
+                case AccountViewModel account: account.ApplyGlobalGame(punish); break;
+                case ActivityViewModel activity: activity.ApplyGlobalGame(punish); break;
+                case PlayTimeViewModel playTime: playTime.ApplyGlobalGame(punish); break;
+                case RolesViewModel roles: roles.ApplyGlobalGame(punish); break;
+            }
+        }
+    }
 
     /// <summary>悬浮提醒是否可见:有卡片且当前页不是设置页(设置页承载提醒开关配置,不叠加遮挡)。</summary>
     public bool IsReminderOverlayVisible => ReminderCards.Count > 0 && CurrentPage is not SettingsViewModel;
@@ -256,7 +344,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
 
         var home = new HomeViewModel();
-        var launcher = new LauncherViewModel();
+        var launcher = _launcher = new LauncherViewModel();
         var gacha = new GachaViewModel();
         var roles = new RolesViewModel(_messenger);
         var sign = new SignViewModel();
@@ -293,6 +381,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ? NavigationKeys.Launcher
             : NavigationKeys.Home;
         _selectedNavigationItem = _navByKey.GetValueOrDefault(startKey) ?? NavigationItems[0];
+        InitializeGlobalGameSwitching();
         NavigateTo(_selectedNavigationItem);
 
         _messenger.Register<MainWindowViewModel, NavigationRequestedMessage>(this, (recipient, message) =>
@@ -439,6 +528,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public void NavigateTo(NavigationItem item)
     {
+        // 先同步各页当前全局游戏（不触发网络请求，页面随后 OnNavigatedTo 再按新游戏加载）。
+        SyncPageGamesBeforeNavigation(item);
         CurrentPage?.SetPageActive(false);
         foreach (var nav in NavigationItems)
         {
@@ -462,6 +553,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         CurrentPage?.OnNavigatedTo();
     }
 
+    private void SyncPageGamesBeforeNavigation(NavigationItem target)
+    {
+        var punish = AppServices.Settings.Current.SelectedGame == 1;
+        if (ReferenceEquals(CurrentPage, target.ViewModel)) return;
+        // 对离开页把游戏对齐到它即将展示的模式；活动/角色等在 SetPageActive(true) 或 OnNavigatedTo 内已有对齐逻辑，
+        // 这里不重复触发加载，只确保非可见页不会残留另一游戏的内容。
+        switch (target.ViewModel)
+        {
+            case HomeViewModel home: home.ApplyGlobalGame(punish ? 1 : 0); break;
+            case AccountViewModel account: account.ApplyGlobalGame(punish); break;
+            case PlayTimeViewModel pt: pt.ApplyGlobalGame(punish); break;
+            case RolesViewModel roles: roles.ApplyGlobalGame(punish); break;
+        }
+    }
+
     /// <summary>
     /// 通过字符串 key 导航(供提醒卡片「前往」等消息接收)。
     /// <para>
@@ -471,6 +577,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public void NavigateToKey(string key)
     {
+        // 从战双提醒卡跳主页时自动切到战双；从鸣潮提醒卡跳深塔/海墟时切回鸣潮。
+        if (string.Equals(key, NavigationKeys.Tower, StringComparison.Ordinal) || key.StartsWith("Tower#", StringComparison.Ordinal))
+            SwitchGlobalGame(KuroGame.Waves);
         var (pageKey, tabIndex) = NavigationKeys.ParseTowerTab(key);
         if (!_navByKey.TryGetValue(pageKey, out var nav))
         {

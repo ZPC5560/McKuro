@@ -147,6 +147,7 @@ public sealed class AppDatabase : IDisposable
 
             CREATE TABLE IF NOT EXISTS game_time (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game TEXT NOT NULL DEFAULT 'waves',
                 role_id TEXT NOT NULL DEFAULT '',
                 game_date TEXT NOT NULL,
                 start_time TEXT NOT NULL,
@@ -249,6 +250,14 @@ public sealed class AppDatabase : IDisposable
             c.Transaction = tx;
             c.CommandText = sql;
             c.ExecuteNonQuery();
+        }
+
+        // game_time 按游戏隔离:旧行默认归属鸣潮('waves'),战双记录写 'punish'。
+        if (!HasColumn("game_time", "game"))
+        {
+            using var tx = _connection.BeginTransaction();
+            Run(tx, "ALTER TABLE game_time ADD COLUMN game TEXT NOT NULL DEFAULT 'waves'");
+            tx.Commit();
         }
 
         // guide_cache 结构迁移:旧结构(单列主键 card_role_id + 共用 update_time)整表重建。

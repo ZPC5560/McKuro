@@ -54,13 +54,15 @@ public sealed class PunishRolesViewTests
         {
             window.Show();
             vm.SetPageActive(true);
-            var game = view.FindControl<ComboBox>("RolesGamePicker")!;
-            Assert.Equal("鸣潮", game.SelectedItem);
+            Assert.False(vm.IsPunishSelected);
             var share = view.FindControl<Button>("ShareButton")!;
             Assert.True(share.IsEffectivelyVisible);
-            game.SelectedIndex = 1;
+            Assert.True(view.FindControl<ComboBox>("RolesGamePicker") is null);
+            AppServices.Settings.Current.SelectedGame = 1;
+            vm.ApplyGlobalGame(true);
+            Dispatcher.UIThread.RunJobs();
             var texts = Visible(view);
-            Assert.Equal("战双帕弥什", game.SelectedItem);
+            Assert.True(vm.IsPunishSelected);
             Assert.DoesNotContain("暂无角色数据", texts);
             Assert.Contains("未登录库街区", texts);
             Assert.False(share.IsEffectivelyVisible);
@@ -75,16 +77,18 @@ public sealed class PunishRolesViewTests
             await page.Catalogue.RefreshCommand.ExecutionTask!;
             Assert.Contains("库街区暂无角色图鉴条目。", Visible(view));
             Assert.Equal(("/wiki/core/catalogue/item/getPage", false), Assert.Single(requests.Calls));
-            game.SelectedIndex = 0;
+            AppServices.Settings.Current.SelectedGame = 0;
+            vm.ApplyGlobalGame(false);
+            Assert.False(vm.IsPunishSelected);
             Assert.Contains("暂无角色数据", Visible(view));
             Assert.True(share.IsEffectivelyVisible);
             Assert.False(child.IsEffectivelyVisible);
-            Assert.False(page.Catalogue.RefreshCommand.CanExecute(null));
-            Assert.Equal(oldRoleId, AppServices.Settings.Current.RoleId);
+            Assert.False(page.Catalogue.RefreshCommand.CanExecute(null));            Assert.Equal(oldRoleId, AppServices.Settings.Current.RoleId);
         }
         finally
         {
             vm.SetPageActive(false);
+            AppServices.Settings.Current.SelectedGame = 0;
             window.Close();
         }
     }
@@ -133,6 +137,7 @@ public sealed class PunishRolesViewTests
         finally
         {
             vm.SetPageActive(false);
+            AppServices.Settings.Current.SelectedGame = 0;
             window.Close();
         }
     }
@@ -140,6 +145,8 @@ public sealed class PunishRolesViewTests
     [AvaloniaFact]
     public async Task LateDaily_SwitchServerThenLeavePage_CannotOverwriteOrRestorePrivateData()
     {
+        var tempDir = Directory.CreateTempSubdirectory("mckuro-pgr-roles-g-");
+        AppServices.Initialize(tempDir.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         LanguageService.Load("zh-Hans");
         var old = Deferred();
         var next = Deferred();
@@ -148,6 +155,7 @@ public sealed class PunishRolesViewTests
         using var http = new HttpClient(requests);
         var account = Account();
         var vm = Create(http, () => account);
+        AppServices.Settings.Current.SelectedGame = 1;
         vm.SetPageActive(true);
         vm.SyncCommand.Execute(null);
         var first = vm.CurrentLoad;
@@ -173,6 +181,7 @@ public sealed class PunishRolesViewTests
         Assert.Null(vm.Selected);
         Assert.Empty(vm.Progress);
         Assert.Empty(vm.AccountName);
+        AppServices.Settings.Current.SelectedGame = 0;
     }
 
     [AvaloniaFact]

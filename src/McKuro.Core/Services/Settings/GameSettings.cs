@@ -13,6 +13,9 @@ public class GameSettings
     public string ResourceLevel { get; set; } = "";
     public string StartGameArguments { get; set; } = "";
     public string StartGameExeName { get; set; } = "";
+
+    /// <summary>PC 启动器 SDK 本地凭证所属包 ID（如战双官服 A1393）；空 = 按渠道预设。</summary>
+    public string SdkPkgId { get; set; } = "";
 }
 
 /// <summary>战双保留上次选择的渠道,各渠道独立安装,不借用其他渠道的目录。</summary>

@@ -57,7 +57,7 @@ public partial class AccountSwitchWindow : Window
     /// <param name="selectedKey">要标记为选中的绑定键;为空时回落到 VM 的持久化绑定值。</param>
     private void BindSelection(HomeViewModel vm, string? selectedKey = null)
     {
-        var key = selectedKey ?? vm.HomeBoundAccountId;
+        var key = selectedKey ?? vm.CurrentHomeBoundKey;
         _selection = new AccountSwitchSelection(vm.HomeAccountOptions, key);
         DataContext = _selection;
         EmptyText.IsVisible = !_selection.HasChoice;

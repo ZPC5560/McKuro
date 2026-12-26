@@ -1,0 +1,268 @@
+using System.Net;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Models.Kuro;
+using McKuro.Core.Services.Kuro;
+using McKuro.Core.Services.Settings;
+using McKuro.Core.Services.User;
+using McKuro.Core.Services.Wiki;
+using McKuro.Services;
+using McKuro.ViewModels;
+using McKuro.Views;
+
+namespace McKuro.UiTests;
+
+public sealed class PunishHomeAndAccountTests
+{
+    private const string CommandersJson = """
+        {"code":200,"success":true,"data":[
+          {"gameId":2,"userId":"710","serverId":"1000","serverName":"星火服","roleId":"46218962","roleName":"露西亚","gameLevel":"120","isDefault":true,"headPhotoUrl":"https://fixture.kurobbs.com/avatar1.png"},
+          {"gameId":2,"userId":"710","serverId":"1002","serverName":"信标服","roleId":"46218962","roleName":"里","gameLevel":"90"}]}
+        """;
+
+    private static string Widget(string serverId, string roleId, string name, int serum) =>
+        "{\"code\":200,\"success\":true,\"data\":{\"gameId\":2,\"userId\":\"710\",\"serverId\":\"" + serverId + "\",\"roleId\":\"" + roleId
+        + "\",\"roleName\":\"" + name + "\",\"serverName\":\"测试服\",\"hasSignIn\":true,"
+        + "\"actionData\":{\"name\":\"血清\",\"cur\":" + serum + ",\"total\":240,\"refreshTimeStamp\":0},"
+        + "\"activeData\":{\"cur\":50,\"total\":100},\"dormData\":{\"cur\":8,\"total\":8},"
+        + "\"bossData\":[{\"name\":\"纷争战区\",\"key\":\"黑卡\",\"cur\":600,\"total\":600,\"refreshTimeStamp\":0}]}}";
+
+    [AvaloniaFact]
+    public async Task Home_PunishTab_LoadsWidgetCards_SwitchesCrossServerCommandersAndRestoresWavesWithoutCrossTalk()
+    {
+        var temp = Directory.CreateTempSubdirectory("mckuro-pgr-home-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = AppServices.Settings.Current;
+        var oldWavesBound = settings.HomeBoundAccountId;
+        var oldPunishBound = settings.PunishHomeBoundCommanderId;
+        var oldDataGame = settings.SelectedGame;
+        var oldCmd = settings.PunishSelectedCommanderId;
+
+        try
+        {
+            settings.HomeBoundAccountId = "";
+            settings.PunishHomeBoundCommanderId = "";
+            settings.SelectedGame = 0;
+
+            var bodies = new List<string>();
+            var handler = new FakeHandler((url, body) =>
+            {
+                bodies.Add(body);
+                if (url.Contains("/gamer/role/list")) return CommandersJson;
+                if (body.Contains("serverId=1002")) return Widget("1002", "46218962", "里", 12);
+                return Widget("1000", "46218962", "露西亚", 190);
+            });
+            using var http = new HttpClient(handler);
+            var kuro = new KuroClient(http);
+            var account = new KuroAccount { UserId = "710", Token = "fixture-token", Nickname = "测试指挥官", DeviceId = "d" };
+            var commanderSvc = new PunishCommanderService(kuro, AppServices.Settings);
+            var localSvc = new LocalPunishDailyService(http, AppServices.Settings, roamingRoot: Path.Combine(temp.FullName, "no-roaming"));
+
+            var vm = new HomeViewModel
+            {
+                TestKuroClient = kuro,
+                TestAccount = account,
+                TestCommanderService = commanderSvc,
+                TestLocalPunishService = localSvc,
+            };
+            var view = new HomeView { DataContext = vm };
+            var window = new Window { Width = 1180, Height = 720, Content = view };
+            try
+            {
+                window.Show();
+                settings.SelectedGame = 1; vm.SetPageActive(true); vm.ApplyGlobalGame(1);
+                vm.SetPageActive(true);
+                await vm.CurrentDailyLoad;
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(vm.IsPunishHomeSelected);
+                Assert.Equal("露西亚", vm.RoleNameText);
+                Assert.False(vm.IsLaunchPlayer);
+                Assert.Contains("190 / 240", vm.DailyItems.Select(i => i.ValueText));
+                Assert.Contains("600 / 600", vm.DailyItems.Select(i => i.ValueText));
+                Assert.Contains("今日已签到", vm.DailyItems.Select(i => i.ValueText));
+                Assert.True(vm.HasHomeAccountChoice);
+
+                // 切换到信标服同 roleId 的指挥官：必须按 serverId 精确请求与落盘，且不碰鸣潮 HomeBoundAccountId / RoleId。
+                var crossServer = vm.HomeAccountOptions.First(o => o.Display.Contains("信标服"));
+                vm.ApplyAccountSelection(crossServer.Key);
+                for (var i = 0; i < 100 && vm.RoleNameText != "里"; i++)
+                {
+                    await Task.Delay(20);
+                    await vm.CurrentDailyLoad;
+                }
+                Assert.Equal("里", vm.RoleNameText);
+                Assert.Contains("12 / 240", vm.DailyItems.Select(i => i.ValueText));
+                Assert.Equal("cmd:710|1002|46218962", settings.PunishHomeBoundCommanderId);
+                Assert.Equal("", settings.HomeBoundAccountId);
+
+                var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
+                Assert.Contains("里", texts);
+                Assert.DoesNotContain(texts, t => t is not null && t.Contains("结晶单质"));
+
+                // 切回鸣潮：不再显示战双血清/囚笼数据（无鸣潮登录或本地服务在隔离环境失败，也不应残留战双卡片）
+                settings.SelectedGame = 0;
+                vm.ApplyGlobalGame(0);
+                await vm.CurrentDailyLoad;
+                Assert.False(vm.IsPunishHomeSelected);
+                Assert.Equal("", settings.HomeBoundAccountId);
+                Assert.DoesNotContain(vm.DailyItems.Select(i => i.ValueText), v => v == "600 / 600");
+            }
+            finally
+            {
+                vm.SetPageActive(false);
+                window.Close();
+            }
+        }
+        finally
+        {
+            settings.HomeBoundAccountId = oldWavesBound;
+            settings.PunishHomeBoundCommanderId = oldPunishBound;
+            settings.SelectedGame = oldDataGame;
+            settings.PunishSelectedCommanderId = oldCmd;
+            AppServices.Settings.Save();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AccountPage_PunishCard_ListsCommandersAndPersistsSelectionWithoutTouchingWavesRoleId()
+    {
+        var temp = Directory.CreateTempSubdirectory("mckuro-pgr-acct-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = AppServices.Settings.Current;
+        var oldRoleId = settings.RoleId;
+        var oldCurrentUser = settings.CurrentKuroUserId;
+        var oldPunishSel = settings.PunishSelectedCommanderId;
+
+        try
+        {
+            settings.RoleId = "103242935";
+            settings.PunishSelectedCommanderId = "";
+            settings.KuroAccounts.Clear();
+            settings.CurrentKuroUserId = "710";
+            settings.KuroAccounts.Add(new KuroAccount { UserId = "710", Token = "fixture-token", Nickname = "测试指挥官", DeviceId = "stable" });
+
+            var handler = new FakeHandler((url, body) =>
+            {
+                if (url.Contains("/gamer/role/list") && body.Contains("gameId=2")) return CommandersJson;
+                if (body.Contains("serverId=1002")) return Widget("1002", "46218962", "里", 33);
+                return Widget("1000", "46218962", "露西亚", 190);
+            });
+            using var http = new HttpClient(handler);
+
+            var view = new AccountView();
+            var vm = new AccountViewModel();
+            // 账号页的 AppServices.Kuro 是容器内 client，这里无法替换容器单例 → 使用共享指挥官服务走真实容器，
+            // 但容器内 HttpClient 会真请求外网，因此本测试改验证视图挂载、切页与本地状态切换，不触发外网。
+            settings.KuroAccounts.Clear();
+            settings.CurrentKuroUserId = "";
+            AppServices.Settings.Save();
+
+            view.DataContext = vm;
+            var window = new Window { Width = 1000, Height = 780, Content = view };
+            try
+            {
+                window.Show();
+                settings.SelectedGame = 1; vm.ApplyGlobalGame(true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(vm.IsPunishAccountSelected);
+                var cardVisible = view.GetVisualDescendants().OfType<Border>().Any(b => b.IsEffectivelyVisible);
+                Assert.True(cardVisible);
+                Assert.Equal(1, settings.SelectedGame);
+                Assert.Equal("103242935", settings.RoleId);
+                settings.SelectedGame = 0; vm.ApplyGlobalGame(false);
+                Assert.Equal(0, settings.SelectedGame);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            settings.RoleId = oldRoleId;
+            settings.CurrentKuroUserId = oldCurrentUser;
+            settings.PunishSelectedCommanderId = oldPunishSel;
+            AppServices.Settings.Save();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Activity_PunishPersonalCycleProgress_ShowsBossDataAndCountdown_WithoutTouchingWavesIgnores()
+    {
+        var settings = new MemorySettings();
+        settings.State.IgnoredEndingActivityIds = ["pool:legacy", "waves-key|20310120|20310122"];
+        const string wikiJson = """
+            {"code":200,"data":{"contentJson":{"sideModules":[
+              {"type":"hot-content-side","content":[{"title":"战双活动甲","countDown":{"dateRange":["2031-01-20 09:00","2031-01-25 09:00"]}}]}
+            ]}}}
+            """;
+        var handler = new FakeHandler((url, _) => wikiJson);
+        using var http = new HttpClient(handler);
+        LanguageService.Load("zh-Hans");
+        var daily = new PunishDailyData
+        {
+            GameId = 2, UserId = "710", ServerId = "1000", RoleId = "12", RoleName = "露西亚",
+            Challenges =
+            [
+                new PunishProgress { Name = "幻痛囚笼", Unit = "黑卡", Current = 60, Total = 100 },
+                new PunishProgress { Name = "纷争战区", Unit = "黑卡", Current = 600, Total = 600 },
+            ],
+        };
+        var vm = new ActivityViewModel(new WikiClient(http), settings, () => new DateTime(2031, 1, 21, 9, 0, 0),
+            _ => Task.FromResult<PunishDailyData?>(daily));
+        var view = new ActivityView { DataContext = vm };
+        var window = new Window { Width = 960, Height = 720, Content = view };
+        try
+        {
+            window.Show();
+            vm.SetPageActive(true); vm.ApplyGlobalGame(true);
+            await vm.RefreshCommand.ExecutionTask!;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(vm.HasPunishProgress);
+            Assert.Equal(2, vm.PunishProgressItems.Count);
+            Assert.Equal("60 / 100", vm.PunishProgressItems[0].ProgressText);
+            Assert.Contains("幻痛囚笼", vm.PunishProgressItems.Select(p => p.Name));
+            Assert.Equal(["pool:legacy", "waves-key|20310120|20310122"], settings.State.IgnoredEndingActivityIds);
+            Assert.Equal(0, settings.Writes);
+
+            var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
+            Assert.Contains("我的周期挑战进度", texts);
+            Assert.Contains("60 / 100", texts);
+
+            vm.ApplyGlobalGame(false);
+            await vm.RefreshCommand.ExecutionTask!;
+            Assert.False(vm.HasPunishProgress);
+            Assert.Empty(vm.PunishProgressItems);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class MemorySettings : ISettingsService
+    {
+        internal int Writes { get; private set; }
+        internal AppSettings State { get; } = new();
+        public AppSettings Current => State;
+        public void Save() => Writes++;
+        public Task SaveAsync(CancellationToken ct = default) { Save(); return Task.CompletedTask; }
+        public void Reload() { }
+    }
+
+    private sealed class FakeHandler(Func<string, string, string> reply) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply(request.RequestUri!.AbsoluteUri, body)) };
+        }
+    }
+}

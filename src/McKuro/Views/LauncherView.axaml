@@ -843,10 +843,13 @@
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
                     <TextBlock x:Name="PunishStatus" Text="{Binding Punish.Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                    <Button x:Name="PunishCheckButton" Grid.Column="1" Classes="primary" Content="{loc:Localize Key=Common.CheckUpdate}"
+                    <Button x:Name="PunishCheckButton" Grid.Column="1" Content="{loc:Localize Key=Common.CheckUpdate}"
                             IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
+                    <Button x:Name="PunishLaunchButton" Grid.Column="2" Classes="primary"
+                            Content="{loc:Localize Key=Launcher.Punish.Launch}"
+                            IsEnabled="{Binding Punish.CanLaunchPunish}" Command="{Binding Punish.LaunchPunishCommand}" />
                 </Grid>
                 <TextBlock Text="{loc:Localize Key=Launcher.Punish.LocateNotice}" IsVisible="{Binding Punish.ShowLocateNotice}"
                            TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" FontSize="13" />
@@ -898,10 +901,5 @@
             </StackPanel>
         </Border>
     </ScrollViewer>
-    <!-- 避开顶部自动隐藏操作栏和左侧的游戏菜单。 -->
-    <ComboBox x:Name="LauncherGamePicker" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,64,28,0"
-              AutomationProperties.Name="{loc:Localize Key=Launcher.GamePicker}" MinWidth="160"
-              IsEnabled="{Binding !IsOperationRunning}" ItemsSource="{Binding GameNames}"
-              SelectedIndex="{Binding GameIndex, Mode=TwoWay}" />
     </Panel>
 </UserControl>

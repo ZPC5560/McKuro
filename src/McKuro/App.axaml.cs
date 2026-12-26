@@ -166,6 +166,12 @@ public partial class App : Application
         _scheduler = new DailyTaskScheduler();
         _scheduler.Start();
 
+        // 战双游玩时长统计（进程会话计时，非冒烟模式下常驻；鸣潮仍走自己的日志解析链路）
+        if (Environment.GetEnvironmentVariable("McKuro_SMOKE") != "1")
+        {
+            AppServices.PunishPlayTime.Start();
+        }
+
         // 提醒调度(活动临期/登录状态/战歌同奏(周本)/每日活跃度/深塔赛季临期;
         // 冒烟模式不启动,保持无网络副作用)
         if (Environment.GetEnvironmentVariable("McKuro_SMOKE") != "1")
@@ -254,6 +260,23 @@ public partial class App : Application
                         ? vm.NavigationItems.FirstOrDefault(n => n.Key == navKey) ?? vm.NavigationItems[2]
                         : vm.NavigationItems[2];
                     vm.NavigateTo(target);
+
+                    // 战双数据页冒烟（McKuro_SMOKE_PGR=<Home|Account|PlayTime|Activity|Launcher>）：
+                    // 通过全局唯一入口 SwitchGlobalGame 切到战双再导航到对应页（真实生产路径，无页内旁路开关）。
+                    if (Environment.GetEnvironmentVariable("McKuro_SMOKE_PGR") is { Length: > 0 } pgrMode)
+                    {
+                        vm.SwitchGlobalGame(McKuro.Core.Services.Game.KuroGame.Punish);
+                        var pageKey = pgrMode switch
+                        {
+                            "Account" => NavigationKeys.Account,
+                            "PlayTime" => NavigationKeys.PlayTime,
+                            "Activity" => NavigationKeys.Activity,
+                            "Launcher" => NavigationKeys.Launcher,
+                            _ => NavigationKeys.Home,
+                        };
+                        var navItem = vm.NavigationItems.FirstOrDefault(n => n.Key == pageKey);
+                        if (navItem is not null) vm.NavigateTo(navItem);
+                    }
 
                     // 下载进度卡目视验证(McKuro_SMOKE_DL=normal|weak|stable):不触网,按固定节奏
                     // 灌假波形,用于验证速度曲线自适应放大、大字网速与环形进度排版。

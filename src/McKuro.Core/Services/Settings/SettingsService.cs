@@ -245,6 +245,21 @@ public sealed class AppSettings
     /// </summary>
     public string HomeBoundAccountId { get; set; } = "";
 
+    /// <summary>战双首页「今日数据」绑定的指挥官复合键（<c>库街区UID|serverId|roleId</c>；空 = 自动）。</summary>
+    public string PunishHomeBoundCommanderId { get; set; } = "";
+
+    /// <summary>战双选中的库街区指挥官（<c>库街区UID|serverId|roleId</c>，供账号页/角色页/周期进度共用）。</summary>
+    public string PunishSelectedCommanderId { get; set; } = "";
+
+    /// <summary>战双选中的本地启动器角色绑定键（<c>KR_Gxxx:PkgId:库街区UID|roleId|region</c>；空 = 未绑定本地凭证）。</summary>
+    public string PunishLocalBindKey { get; set; } = "";
+
+    /// <summary>战双游玩时长统计进程会话时归属的指挥官标签（<c>serverId:roleId</c>，空 = 本地未指定指挥官）。</summary>
+    public string PunishPlayTimeRoleKey { get; set; } = "";
+
+    /// <summary>全局当前游戏（0 = 鸣潮，1 = 战双；主窗口左侧游戏切换栏唯一入口读写，仅控制页面展示与数据上下文）。</summary>
+    public int SelectedGame { get; set; }
+
     /// <summary>稳定设备 ID(首次生成持久化,库街区 did 头需跨启动不变,否则触发极验风控)。</summary>
     [JsonConverter(typeof(ProtectedStringConverter))]
     public string StableDeviceId { get; set; } = "";

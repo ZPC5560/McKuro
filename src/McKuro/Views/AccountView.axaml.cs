@@ -22,6 +22,16 @@ public partial class AccountView : UserControl
         }
     }
 
+    private void OnPunishLocalPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: InterfaceAccountItem item }
+            && DataContext is AccountViewModel vm
+            && vm.PunishLocalItems.IndexOf(item) is { } index and >= 0)
+        {
+            vm.SelectPunishLocalAt(index);
+        }
+    }
+
     /// <summary>点击云鸣潮账号行:切换该接口的当前账号。</summary>
     private void OnCloudAccountPressed(object? sender, PointerPressedEventArgs e)
     {

@@ -387,6 +387,7 @@ public sealed partial class AccountViewModel : ViewModelBase
 
     public AccountViewModel()
     {
+        IsPunishAccountSelected = AppServices.Settings.Current.SelectedGame == 1;
         var s = AppServices.Settings.Current;
         RefreshAccounts();
         RefreshCloudState();
@@ -424,13 +425,186 @@ public sealed partial class AccountViewModel : ViewModelBase
     /// 若上一次校验仍在进行,则只做"当前账号已变"时的重跑(见 <see cref="ValidateSessionsAsync"/>)。
     /// </para>
     /// </summary>
+    public override void SetPageActive(bool active)
+    {
+        ApplyGlobalGame(AppServices.Settings.Current.SelectedGame == 1);
+    }
+
     public override void OnNavigatedTo()
     {
+        ApplyGlobalGame(AppServices.Settings.Current.SelectedGame == 1);
         if (!_localPlayersLoaded)
         {
             _ = RefreshGameRoleLabelsAsync();
         }
         _ = ValidateSessionsAsync();
+        _ = RefreshPunishAccountStateAsync();
+    }
+
+    // ---- 战双（PGR）账号与指挥官接入：与鸣潮角色 ID / 本地绑定完全隔离；由主窗口统一游戏栏切换 ----
+    public bool IsPunishAccountSelected { get; private set; }
+
+    internal void ApplyGlobalGame(bool punish)
+    {
+        if (IsPunishAccountSelected == punish) return;
+        IsPunishAccountSelected = punish;
+        OnPropertyChanged(nameof(IsPunishAccountSelected));
+        if (punish) _ = RefreshPunishAccountStateAsync(forceCommanders: true);
+    }
+
+    [ObservableProperty] private bool _isPunishBusy;
+    [ObservableProperty] private string _punishStatusText = "";
+    [ObservableProperty] private IReadOnlyList<CommanderOption> _punishCommanderOptions = [];
+    [ObservableProperty] private IReadOnlyList<CommanderMetric> _punishSummary = [];
+    [ObservableProperty] private ObservableCollection<InterfaceAccountItem> _punishLocalItems = new();
+
+    private CommanderOption? _pickedPunishCommander;
+    public CommanderOption? PickedPunishCommander
+    {
+        get => _pickedPunishCommander;
+        set
+        {
+            if (!SetProperty(ref _pickedPunishCommander, value) || value is null) return;
+            AppServices.PunishCommanders.Select(value.Role);
+            _ = LoadPunishDailySummaryAsync(value.Role);
+        }
+    }
+
+    public bool HasPunishCommanders => PunishCommanderOptions.Count > 0;
+    public bool HasPunishLocalItems => PunishLocalItems.Count > 0;
+
+    private int _punishLoadGeneration;
+
+    private async Task RefreshPunishAccountStateAsync(bool forceCommanders = false)
+    {
+        var gen = ++_punishLoadGeneration;
+        var account = AppServices.KuroAccounts.Current;
+        if (account is null)
+        {
+            PunishCommanderOptions = [];
+            PunishSummary = [];
+            PunishStatusText = LanguageService.Get("Roles.NotLoggedIn");
+            OnPropertyChanged(nameof(HasPunishCommanders));
+        }
+        else if (!IsPunishBusy)
+        {
+            IsPunishBusy = true;
+            try
+            {
+                var roles = await AppServices.PunishCommanders.GetCommandersAsync(account, forceCommanders);
+                if (gen != _punishLoadGeneration || AppServices.KuroAccounts.Current?.UserId != account.UserId) return;
+                if (roles is null)
+                {
+                    PunishStatusText = LanguageService.Get("Punish.Failed");
+                }
+                else
+                {
+                    PunishCommanderOptions = roles.Select(r => new CommanderOption(r)).ToArray();
+                    var selected = AppServices.PunishCommanders.SelectedFrom(roles);
+                    var option = PunishCommanderOptions.FirstOrDefault(o => ReferenceEquals(o.Role, selected)
+                        || (o.Role.ServerId == selected?.ServerId && o.Role.RoleId == selected?.RoleId));
+                    _pickedPunishCommander = option;
+                    OnPropertyChanged(nameof(PickedPunishCommander));
+                    PunishStatusText = roles.Count == 0 ? LanguageService.Get("Punish.Empty") : "";
+                    if (selected is not null) await LoadPunishDailySummaryAsync(selected, gen);
+                }
+            }
+            finally
+            {
+                if (gen == _punishLoadGeneration) IsPunishBusy = false;
+                OnPropertyChanged(nameof(HasPunishCommanders));
+            }
+        }
+        await RefreshPunishLocalItemsAsync();
+    }
+
+    private async Task LoadPunishDailySummaryAsync(GameRoilDataItem role, int? expectedGeneration = null)
+    {
+        var gen = expectedGeneration ?? _punishLoadGeneration;
+        var account = AppServices.KuroAccounts.Current;
+        if (account is null) return;
+        try
+        {
+            var daily = await AppServices.Kuro.GetPunishDailyAsync(account, role);
+            if (gen != _punishLoadGeneration || AppServices.KuroAccounts.Current?.UserId != account.UserId) return;
+            PunishSummary = BuildPunishSummary(daily);
+        }
+        catch (Exception)
+        {
+            if (gen == _punishLoadGeneration) PunishSummary = [];
+        }
+    }
+
+    internal static List<CommanderMetric> BuildPunishSummary(PunishDailyData? data)
+    {
+        var rows = new List<CommanderMetric>();
+        void Add(string key, PunishProgress? item)
+        {
+            if (item?.Display is { } value) rows.Add(new(LanguageService.Get(key), value));
+        }
+        Add("Punish.Serum", data?.Serum);
+        Add("Punish.Active", data?.Activity);
+        Add("Punish.Dorm", data?.Dorm);
+        if (data?.HasSignIn is { } signed)
+            rows.Add(new(LanguageService.Get("Punish.Supply"), LanguageService.Get(signed ? "Sign.TodaySigned" : "Sign.TodayNotSigned")));
+        foreach (var item in data?.Challenges ?? [])
+        {
+            if (item?.Display is { } value && !string.IsNullOrWhiteSpace(item.Name))
+                rows.Add(new(item.Name, value));
+        }
+        return rows;
+    }
+
+    [RelayCommand]
+    private async Task SyncPunishCommandersAsync()
+    {
+        AppServices.PunishCommanders.Invalidate();
+        AppServices.LocalPunishDaily.InvalidateCache();
+        await RefreshPunishAccountStateAsync(forceCommanders: true);
+    }
+
+    private async Task RefreshPunishLocalItemsAsync()
+    {
+        try
+        {
+            var players = await AppServices.LocalPunishDaily.GetPlayersCachedAsync();
+            var boundKey = AppServices.Settings.Current.PunishLocalBindKey;
+            PunishLocalItems = new ObservableCollection<InterfaceAccountItem>(players.Select(p => new InterfaceAccountItem
+            {
+                Display = LocalGameAccountLabel.Format(string.IsNullOrWhiteSpace(p.RoleName) ? p.RoleId : p.RoleName, p.RoleId),
+                SubText = $"{p.Region} · {p.Username}",
+                IsCurrent = p.BindKey == boundKey,
+                IsSelected = p.BindKey == boundKey,
+                State = p.BindKey == boundKey ? InterfaceLoginState.Ok : InterfaceLoginState.NotLoggedIn,
+            }));
+            OnPropertyChanged(nameof(HasPunishLocalItems));
+        }
+        catch
+        {
+            PunishLocalItems = new ObservableCollection<InterfaceAccountItem>();
+            OnPropertyChanged(nameof(HasPunishLocalItems));
+        }
+    }
+
+    /// <summary>点选战双本地启动器角色：持久化到战双专用绑定键，供首页本地数据链路精确取数。</summary>
+    public void SelectPunishLocalAt(int index)
+    {
+        if (index < 0 || index >= PunishLocalItems.Count) return;
+        // 通过重新枚举缓存匹配 BindKey（内存短缓存，不额外打接口）
+        _ = SelectPunishLocalCoreAsync(index);
+    }
+
+    private async Task SelectPunishLocalCoreAsync(int index)
+    {
+        var players = await AppServices.LocalPunishDaily.GetPlayersCachedAsync();
+        if (index < 0 || index >= players.Count) return;
+        var p = players[index];
+        AppServices.Settings.Current.PunishLocalBindKey = p.BindKey;
+        if (string.IsNullOrWhiteSpace(AppServices.Settings.Current.PunishPlayTimeRoleKey))
+            AppServices.Settings.Current.PunishPlayTimeRoleKey = $"{p.ServerId}:{p.RoleId}";
+        AppServices.Settings.Save();
+        await RefreshPunishLocalItemsAsync();
+        WeakReferenceMessenger.Default.Send(new ShowToastMessage(LanguageService.Format("Account.Switched", p.RoleName)));
     }
 
     private bool _sessionValidating;

@@ -878,6 +878,19 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        if (_pageVisible)
+        {
+            var desired = AppServices.Settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+            if (desired != _selectedGame)
+            {
+                ApplyGlobalGame(desired);
+                if (IsPunishSelected) return;
+            }
+        }
+        else
+        {
+            _pageVisible = true;
+        }
         if (IsPunishSelected)
         {
             Punish.OnNavigatedTo();

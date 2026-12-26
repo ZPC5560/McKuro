@@ -68,10 +68,41 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
 
     private bool _hasLoadedOnce;
     private bool _needsReload;
+    private bool _pageActive;
+    public bool IsPunishSelected { get; private set; }
+
+    public override void SetPageActive(bool active)
+    {
+        _pageActive = active;
+        ApplyGlobalGame(GlobalGameIndex == 1);
+    }
+
+    private static int GlobalGameIndex
+    {
+        get
+        {
+            try { return AppServices.Services is not null ? AppServices.Settings.Current.SelectedGame : 0; }
+            catch { return 0; }
+        }
+    }
+
+    internal void ApplyGlobalGame(bool punish)
+    {
+        if (IsPunishSelected == punish) return;
+        IsPunishSelected = punish;
+        OnPropertyChanged(nameof(IsPunishSelected));
+        OnPropertyChanged(nameof(SourceNoteText));
+        if (_pageActive) _ = ReloadForGameAsync();
+    }
+
+    public string SourceNoteText => LanguageService.Get(IsPunishSelected ? "PT.Punish.SourceNote" : "PT.Waves.SourceNote");
 
     public PlayTimeViewModel()
     {
-        // 游戏进程正常退出后重新解析日志(游玩期间产生的新时段要计入今日时长)
+        // 构造期不触碰 AppServices（非首页 VM 必须在 DI 未初始化时可无网络/无容器构造，见 NavigationActivationTests）；
+        // 当前游戏在进页 SetPageActive / OnNavigatedTo 时由全局游戏栏统一注入。
+        IsPunishSelected = false;
+        // 游戏进程正常退出后重新统计(游玩期间产生的新时段要计入今日时长)
         WeakReferenceMessenger.Default.Register<PlayTimeViewModel, GameSessionEndedMessage>(this,
             static (recipient, message) =>
             {
@@ -91,6 +122,8 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
 
     public override void OnNavigatedTo()
     {
+        ApplyGlobalGame(GlobalGameIndex == 1);
+        if (IsPunishSelected) AppServices.PunishPlayTime.Start();
         if (!_hasLoadedOnce)
         {
             _hasLoadedOnce = true;
@@ -103,6 +136,21 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
             _needsReload = false;
             _ = AnalyzeAsync();
         }
+        else
+        {
+            RefreshFromDb();
+        }
+    }
+
+    private async Task ReloadForGameAsync()
+    {
+        StatusText = "";
+        if (!_hasLoadedOnce)
+        {
+            _hasLoadedOnce = true;
+        }
+        RefreshFromDb();
+        await AnalyzeAsync();
     }
 
     /// <summary>重新解析游戏日志并刷新统计。</summary>
@@ -117,8 +165,19 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            await AppServices.PlayTime.AnalyzeLogAsync();
-            RefreshFromDb();
+            if (IsPunishSelected)
+            {
+                AppServices.PunishPlayTime.Start();
+                await Task.Run(() => AppServices.PunishPlayTime.ImportHistoricalLogs());
+                StatusText = "";
+                RefreshFromDb();
+            }
+            else
+            {
+                StatusText = "";
+                await AppServices.PlayTime.AnalyzeLogAsync();
+                RefreshFromDb();
+            }
         }
         catch (Exception ex)
         {
@@ -130,7 +189,9 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
         }
     }
 
-    private void RefreshFromDb() => ApplyAnalysis(AppServices.PlayTime.GetAnalysis());
+    private void RefreshFromDb() => ApplyAnalysis(IsPunishSelected
+        ? AppServices.PunishPlayTime.GetAnalysis()
+        : AppServices.PlayTime.GetAnalysis());
 
     internal void ApplyAnalysis(PlayTimeAnalysis a)
     {

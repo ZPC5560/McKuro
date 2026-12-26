@@ -27,6 +27,11 @@ public sealed class PunishDailyData
     [JsonPropertyName("serverId"), JsonConverter(typeof(KuroScalarConverter))] public string? ServerId { get; init; }
     [JsonPropertyName("roleId"), JsonConverter(typeof(KuroScalarConverter))] public string? RoleId { get; init; }
     [JsonPropertyName("hasSignIn")] public bool? HasSignIn { get; init; }
+    [JsonPropertyName("signInTxt")] public string? SignInText { get; init; }
+    [JsonPropertyName("serverName")] public string? ServerName { get; init; }
+    [JsonPropertyName("roleName")] public string? RoleName { get; init; }
+    [JsonPropertyName("serverTime")] public long? ServerTime { get; init; }
+    [JsonPropertyName("actionRecoverSwitch")] public bool? ActionRecoverSwitch { get; init; }
     [JsonPropertyName("actionData")] public PunishProgress? Serum { get; init; }
     [JsonPropertyName("dormData")] public PunishProgress? Dorm { get; init; }
     [JsonPropertyName("activeData")] public PunishProgress? Activity { get; init; }
@@ -40,6 +45,10 @@ public sealed class PunishProgress
     [JsonPropertyName("value")] public string? Value { get; init; }
     [JsonPropertyName("cur")] public int? Current { get; init; }
     [JsonPropertyName("total")] public int? Total { get; init; }
+    [JsonPropertyName("img")] public string? ImageUrl { get; init; }
+    [JsonPropertyName("status")] public int? Status { get; init; }
+    /// <summary>接口给定的血清回满或周期刷新时刻（Unix 秒；0/缺失表示无倒计时）。</summary>
+    [JsonPropertyName("refreshTimeStamp")] public long? RefreshTimeStamp { get; init; }
 
     // 未选区等状态会返回 0/0 和可读文案；血清可超过自然恢复上限。
     public string? Display => Current >= 0 && Total > 0 ? $"{Current} / {Total}"

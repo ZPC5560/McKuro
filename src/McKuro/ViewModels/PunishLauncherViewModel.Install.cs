@@ -32,6 +32,7 @@ public sealed partial class PunishLauncherViewModel
         OnPropertyChanged(nameof(ShowStop));
         OnPropertyChanged(nameof(CanCheck));
         OnPropertyChanged(nameof(CanConfirmCopy));
+        OnPropertyChanged(nameof(CanLaunchPunish));
     }
 
     private static async Task<string?> PickInstallFolderAsync()

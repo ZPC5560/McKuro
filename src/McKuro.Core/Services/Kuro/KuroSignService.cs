@@ -30,14 +30,14 @@ public sealed class KuroSignService
         _logger = logger ?? NullLogger<KuroSignService>.Instance;
     }
 
-    /// <summary>对单个账号执行全部游戏签到(鸣潮)。</summary>
+    /// <summary>对单个账号执行全部已支持游戏的签到(鸣潮 + 战双)。</summary>
     public async Task<SignResultSummary> SignAllGamesAsync(KuroAccount account, CancellationToken ct = default)
     {
         var success = 0;
         var failed = 0;
         var total = 0;
 
-        foreach (var gameId in new[] { (int)KuroGameType.Waves })
+        foreach (var gameId in new[] { (int)KuroGameType.Waves, (int)KuroGameType.Punish })
         {
             ct.ThrowIfCancellationRequested();
             GamerRoil? roles;
@@ -50,12 +50,13 @@ public sealed class KuroSignService
                 _logger.LogWarning(ex, "获取角色列表失败: gameId={GameId}", gameId);
                 continue;
             }
-            if (roles is not { Code: 200, Data: not null })
+            if (roles is not { Code: 200, Success: not false, Data: not null })
             {
                 continue;
             }
 
-            foreach (var role in roles.Data)
+            foreach (var role in roles.Data.Where(r => r.GameId == gameId && r.UserId == account.UserId
+                && !string.IsNullOrWhiteSpace(r.RoleId) && !string.IsNullOrWhiteSpace(r.ServerId)))
             {
                 ct.ThrowIfCancellationRequested();
                 try

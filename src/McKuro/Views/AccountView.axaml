@@ -76,7 +76,67 @@
                                    MaxWidth="320" TextTrimming="CharacterEllipsis" />
                     </Border>
                 </Grid>
+                <!-- 战双账号与指挥官入口切换（库街区账号体系共用，下方战双区独立显示指挥官/本地凭证） -->
             </Grid>
+
+            <!-- 战双指挥官与本地游戏角色绑定卡 -->
+            <Border Classes="ifaceCard" IsVisible="{Binding IsPunishAccountSelected}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Localize Key=Punish.AccountCardTitle}" FontSize="15" FontWeight="Bold" />
+                            <TextBlock Text="{loc:Localize Key=Punish.AccountCardDesc}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SemiColorText2}" />
+                        </StackPanel>
+                        <Button x:Name="PunishSyncAccountBtn" Grid.Column="1" Content="{loc:Localize Key=Common.Sync}"
+                                Classes="primary" VerticalAlignment="Center" IsEnabled="{Binding !IsPunishBusy}"
+                                Command="{Binding SyncPunishCommandersCommand}" />
+                    </Grid>
+                    <TextBlock Text="{Binding PunishStatusText}" FontSize="12" TextWrapping="Wrap"
+                               IsVisible="{Binding PunishStatusText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                               Foreground="{DynamicResource SemiColorText2}" />
+                    <ComboBox x:Name="PunishAccountCommanderPicker" ItemsSource="{Binding PunishCommanderOptions}"
+                              SelectedItem="{Binding PickedPunishCommander, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                              IsVisible="{Binding HasPunishCommanders}"
+                              AutomationProperties.Name="{loc:Localize Key=Punish.Commander}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CommanderOption">
+                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <ItemsControl ItemsSource="{Binding PunishSummary}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CommanderMetric">
+                                <Border Padding="10,7" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="0,0,0,1">
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <TextBlock Text="{Binding Label}" FontSize="12" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold"
+                                                   TextAlignment="Right" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Spacing="6" IsVisible="{Binding HasPunishLocalItems}">
+                        <TextBlock Text="{loc:Localize Key=Punish.LocalAccountsTitle}" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="{loc:Localize Key=Punish.LocalAccountsHint}" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SemiColorText3}" />
+                        <ItemsControl ItemsSource="{Binding PunishLocalItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:InterfaceAccountItem">
+                                    <Border Classes="acctRow" Classes.selected="{Binding IsSelected}" PointerPressed="OnPunishLocalPressed">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{Binding Display}" FontSize="13" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SubText}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
             <!-- 三个登录账号以列表样式纵向排列(每张卡片常显,不再堆叠切换):
                  标题行 = 图标 + 名称 + 状态点 + 登录入口/退出登录(常态化显示);
@@ -369,3 +429,4 @@
         </StackPanel>
     </ScrollViewer>
 </UserControl>
+

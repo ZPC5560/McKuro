@@ -130,10 +130,15 @@ public sealed partial class PunishRolesViewModel(
                 }
                 _owner = account;
                 Commanders = roles.Select(role => new CommanderOption(role)).ToArray();
-                selection = Commanders.FirstOrDefault(c => c.Role.RoleId == previous?.RoleId
-                    && c.Role.ServerId == previous?.ServerId) ?? Commanders[0];
+                var savedKey = McKuro.Services.AppServices.Settings.Current.PunishSelectedCommanderId;
+                selection = Commanders.FirstOrDefault(c => previous is not null && c.Role.RoleId == previous.RoleId
+                    && c.Role.ServerId == previous.ServerId)
+                    ?? Commanders.FirstOrDefault(c => PunishCommanderService.KeyOf(c.Role) == savedKey)
+                    ?? Commanders[0];
             }
             SetSelection(selection);
+            // 与账号页/首页共享当前选中的战双指挥官（不触碰鸣潮 settings.RoleId）。
+            AppServices.PunishCommanders.Select(selection.Role);
             var daily = await client.GetPunishDailyAsync(account, selection.Role, request.Token);
             if (!IsCurrent()) return;
             request.Token.ThrowIfCancellationRequested();

@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Wiki;
+using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Notification;
 using McKuro.Core.Services.Settings;
 using McKuro.Core.Services.Wiki;
@@ -94,6 +96,9 @@ public sealed class ActivityPoolItem
     public required DateTime End { get; init; }
     public string? ImageUrl { get; init; }
     public string Description { get; init; } = "";
+    /// <summary>个人周期挑战完成度文本（如 450 / 600），非空时在卡片显著位置展示。</summary>
+    public string ProgressText { get; init; } = "";
+    public bool HasProgress => ProgressText.Length > 0;
     public bool IsPunish { get; init; }
     /// <summary>所有内容图；只有鸣潮的首图、后续图分别代表 5★、4★。</summary>
     public List<string> Images { get; init; } = [];
@@ -108,39 +113,51 @@ public sealed class ActivityPoolItem
 /// </summary>
 public sealed partial class ActivityViewModel : ViewModelBase
 {
-    private int _gameIndex;
+    private bool _pageActive;
     private CancellationTokenSource? _pending;
 
-    public IReadOnlyList<string> GameNames { get; } =
-        [LanguageService.Get("Nav.Launcher"), LanguageService.Get("Launcher.Punish.Name")];
-    public bool IsPunishSelected => GameIndex == 1;
+    public bool IsPunishSelected { get; private set; }
     public string PoolTitle => LanguageService.Get(IsPunishSelected ? "Activity.Punish.PoolTitle" : "Activity.PoolTitle");
     public string PoolDescription => LanguageService.Get(IsPunishSelected ? "Activity.Punish.ServerTime" : "Activity.PoolDesc");
 
-    public int GameIndex
+    public override void SetPageActive(bool active)
     {
-        get => _gameIndex;
-        set
+        _pageActive = active;
+        if (!active)
         {
-            if (value is not (0 or 1) || value == _gameIndex) return;
-            _gameIndex = value;
-            var previous = _pending;
+            // 离开页面取消在途请求，防止迟到的响应在后台覆盖数据。
+            var p = _pending;
             _pending = null;
-            previous?.Cancel();
-            HasData = false;
-            VersionActivities.Clear();
-            PoolActivities.Clear();
-            WeeklyActivities.Clear();
-            GanttTicks.Clear();
-            GanttLoadedOnDate = null;
-            GanttDataReady = false;
-            OnPropertyChanged(nameof(GanttDataReady));
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsPunishSelected));
-            OnPropertyChanged(nameof(PoolTitle));
-            OnPropertyChanged(nameof(PoolDescription));
-            _ = RefreshCommand.ExecuteAsync(null);
+            p?.Cancel();
+            IsBusy = false;
+            return;
         }
+        ApplyGlobalGame(GlobalGameIndex == 1);
+        if (_pending is null && IsBusy) IsBusy = false;
+    }
+
+    internal void ApplyGlobalGame(bool punish)
+    {
+        if (IsPunishSelected == punish) return;
+        IsPunishSelected = punish;
+        var previous = _pending;
+        _pending = null;
+        previous?.Cancel();
+        HasData = false;
+        VersionActivities.Clear();
+        PoolActivities.Clear();
+        WeeklyActivities.Clear();
+        PunishProgressItems.Clear();
+        PunishProgressHint = "";
+        GanttTicks.Clear();
+        GanttLoadedOnDate = null;
+        GanttDataReady = false;
+        OnPropertyChanged(nameof(GanttDataReady));
+        OnPropertyChanged(nameof(IsPunishSelected));
+        OnPropertyChanged(nameof(PoolTitle));
+        OnPropertyChanged(nameof(PoolDescription));
+        // 仅在活动页当前可见时立即拉数据；隐藏页切页时再拉，避免后台做无意义网络请求。
+        if (_pageActive) _ = RefreshCommand.ExecuteAsync(null);
     }
 
     [ObservableProperty]
@@ -158,8 +175,15 @@ public sealed partial class ActivityViewModel : ViewModelBase
     /// <summary>换取活动(卡池,带倒计时)。</summary>
     public ObservableCollection<ActivityPoolItem> PoolActivities { get; } = [];
 
-    /// <summary>战双周期挑战和当期纷争战区。</summary>
+    /// <summary>战双周期挑战和当期纷争战区（Wiki 档期）。</summary>
     public ObservableCollection<ActivityPoolItem> WeeklyActivities { get; } = [];
+
+    /// <summary>战双已登录指挥官的个人周期挑战进度（来自小组件 bossData）。</summary>
+    public ObservableCollection<ActivityPoolItem> PunishProgressItems { get; } = [];
+    public bool HasPunishProgress => PunishProgressItems.Count > 0;
+
+    [ObservableProperty]
+    private string _punishProgressHint = "";
 
     /// <summary>甘特图时间轴窗口(活动范围 + 固定右侧前瞻;视口初始滚动到"今天"居中)。</summary>
     public DateTime GanttStart { get; private set; }
@@ -285,23 +309,44 @@ public sealed partial class ActivityViewModel : ViewModelBase
     private bool _hasLoadedOnce;
     private readonly WikiClient? _wiki;
     private readonly ISettingsService? _settings;
+    private readonly Func<CancellationToken, Task<PunishDailyData?>>? _punishProgressLoader;
     private ISettingsService Settings => _settings ?? AppServices.Settings;
+    private int GlobalGameIndex => _settings?.Current.SelectedGame ?? (IsServicesReady() ? AppServices.Settings.Current.SelectedGame : 0);
+    private static bool IsServicesReady() { try { return AppServices.Services is not null; } catch { return false; } }
     private readonly Func<DateTime> _now = static () => DateTime.Now;
     internal DateTime CalendarNow => IsPunishSelected ? ReminderWindows.ToServerTime(_now()) : _now();
 
     public ActivityViewModel()
+        : this(null, null, null, DefaultPunishProgressLoaderAsync)
     {
     }
 
-    internal ActivityViewModel(WikiClient wiki, ISettingsService settings, Func<DateTime>? now = null)
+    internal ActivityViewModel(WikiClient? wiki, ISettingsService? settings, Func<DateTime>? now = null,
+        Func<CancellationToken, Task<PunishDailyData?>>? punishProgressLoader = null)
     {
         _wiki = wiki;
         _settings = settings;
+        _punishProgressLoader = punishProgressLoader;
         if (now is not null) _now = now;
+        // 构造时对齐当前游戏（不触发请求；未初始化 DI 的纯单测上下文回落 0=鸣潮）。
+        IsPunishSelected = settings is not null ? settings.Current.SelectedGame == 1
+            : (IsServicesReady() && AppServices.Settings.Current.SelectedGame == 1);
+    }
+
+    /// <summary>生产路径个人周期进度：当前库街区账号的共享选中指挥官（或默认指挥官）。</summary>
+    private static async Task<PunishDailyData?> DefaultPunishProgressLoaderAsync(CancellationToken ct)
+    {
+        var account = AppServices.KuroAccounts.Current;
+        if (account is null) return null;
+        var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
+        var selected = AppServices.PunishCommanders.SelectedFrom(commanders);
+        if (selected is null) return null;
+        return await AppServices.Kuro.GetPunishDailyAsync(account, selected, ct).ConfigureAwait(false);
     }
 
     public override void OnNavigatedTo()
     {
+        ApplyGlobalGame(GlobalGameIndex == 1);
         if (!_hasLoadedOnce)
         {
             _hasLoadedOnce = true;
@@ -332,8 +377,11 @@ public sealed partial class ActivityViewModel : ViewModelBase
             var candidates = new List<(string Title, DateTime Start, DateTime End, string? ImageUrl)>();
             List<EventContentSide> eventsList = [];
             PunishActivityPage? punishPage = null;
+            PunishDailyData? punishProgress = null;
             if (punish)
             {
+                Task<PunishDailyData?>? progressTask = _punishProgressLoader is null
+                    ? null : _punishProgressLoader(request.Token);
                 punishPage = await wiki.GetPunishActivityPageAsync(now, request.Token);
                 if (_pending != request) return;
                 if (punishPage is null)
@@ -343,6 +391,13 @@ public sealed partial class ActivityViewModel : ViewModelBase
                 }
                 foreach (var item in punishPage.VersionActivities)
                     candidates.Add((item.Title, item.Start, item.End, item.Images.Count > 0 ? item.Images[0] : null));
+                if (progressTask is not null)
+                {
+                    try { punishProgress = await progressTask; }
+                    catch (OperationCanceledException) when (request.IsCancellationRequested) { throw; }
+                    catch { punishProgress = null; }
+                    if (_pending != request) return;
+                }
             }
             else
             {
@@ -368,6 +423,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
             VersionActivities.Clear();
             PoolActivities.Clear();
             WeeklyActivities.Clear();
+            PunishProgressItems.Clear();
 
             // 甘特图时间轴:活动范围 + 固定右侧前瞻(不镜像历史,见 ComputeWindow/LookaheadDays)
             if (candidates.Count > 0)
@@ -457,6 +513,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
             {
                 foreach (var pool in punishPage.Pools) PoolActivities.Add(PunishCard(pool, now, isPool: true));
                 foreach (var challenge in punishPage.Weeklies) WeeklyActivities.Add(PunishCard(challenge, now, isPool: false));
+                PopulatePunishPersonalProgress(punishProgress, now);
             }
             else
             {
@@ -468,7 +525,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
                 PruneExpiredIgnoreList(now);
             }
 
-            HasData = VersionActivities.Count > 0 || PoolActivities.Count > 0 || WeeklyActivities.Count > 0;
+            HasData = VersionActivities.Count > 0 || PoolActivities.Count > 0 || WeeklyActivities.Count > 0 || HasPunishProgress;
             StatusText = HasData ? "" : LanguageService.Get("Activity.Empty");
             GanttLoaded?.Invoke();
         }
@@ -486,6 +543,61 @@ public sealed partial class ActivityViewModel : ViewModelBase
                 IsBusy = false;
             }
         }
+    }
+
+    private void PopulatePunishPersonalProgress(PunishDailyData? daily, DateTime now)
+    {
+        if (_punishProgressLoader is not null && daily is null && IsPunishSelected)
+        {
+            PunishProgressHint = LanguageService.Get(AppServicesHasLogin() ? "Punish.ProgressSyncFailed" : "Punish.ProgressLoginHint");
+        }
+        else if (daily is null)
+        {
+            PunishProgressHint = "";
+        }
+        else
+        {
+            var name = string.IsNullOrWhiteSpace(daily.RoleName) ? daily.RoleId : daily.RoleName;
+            PunishProgressHint = string.IsNullOrWhiteSpace(name) ? "" : LanguageService.Format("Punish.ProgressOwner", name);
+        }
+        foreach (var item in daily?.Challenges ?? [])
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.Name)) continue;
+            var refresh = item.RefreshTimeStamp is > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(item.RefreshTimeStamp.Value).LocalDateTime
+                : ((DateTime?)null);
+            // refreshTimeStamp 是 Unix 秒（绝对时刻），直接转本地时间显示刷新倒计时；0/null 不显示倒计时。
+            var remainText = item.RefreshTimeStamp is > 0
+                ? CountdownFromNow(DateTimeOffset.FromUnixTimeSeconds(item.RefreshTimeStamp.Value).LocalDateTime, DateTime.Now)
+                : "";
+            var card = new ActivityPoolItem
+            {
+                IsPunish = true,
+                Name = item.Name!,
+                Category = item.Unit ?? "",
+                ProgressText = item.Display ?? item.Value ?? "",
+                Description = item.Status == 2 ? LanguageService.Get("Punish.StatusUnselected") : "",
+                CountdownText = string.IsNullOrEmpty(remainText) ? LanguageService.Get("Punish.CycleOngoing") : remainText,
+                TimeRangeText = "",
+                End = refresh ?? now,
+                ImageUrl = item.ImageUrl is { Length: > 0 } u && Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? u : null,
+            };
+            PunishProgressItems.Add(card);
+        }
+        OnPropertyChanged(nameof(HasPunishProgress));
+    }
+
+    private static bool AppServicesHasLogin()
+    {
+        try { return McKuro.Services.AppServices.KuroAccounts.Current is not null; }
+        catch { return false; }
+    }
+
+    private static string CountdownFromNow(DateTime endLocal, DateTime nowLocal)
+    {
+        var remain = endLocal - nowLocal;
+        if (remain <= TimeSpan.Zero) return LanguageService.Get("Punish.CycleOngoing");
+        return LanguageService.Format("Punish.ResetIn", FormatRemaining(remain));
     }
 
     private static ActivityPoolItem PunishCard(PunishActivity item, DateTime now, bool isPool) => new()
