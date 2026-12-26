@@ -16,6 +16,10 @@ public sealed record PunishUpdatePreview(string InstalledVersion, string Version
     public long EstimatedPeakBytes => checked(DownloadBytes + OutputPeakBytes);
 }
 
+// 仅供本轮调用使用；不能把之前页面上的数值或从外部传入的清单当作执行依据。
+internal sealed record PunishUpdateScan(PunishUpdatePreview Preview, PunishRelease Full, GamePatchPlan Patch,
+    GamePatchPlan Selected, HashSet<string> Current, Func<CancellationToken, Task> RecheckSource);
+
 /// <summary>按组检查旧源和新产物。只读本地文件，不打开下载器、补丁引擎或官方记录写入服务。</summary>
 internal static class PunishUpdatePlanner
 {
@@ -44,7 +48,7 @@ internal static class PunishUpdatePlanner
         CheckEntry(new FileInfo(Path.Combine(packDir, "default.json")));
     }
 
-    private static void CheckEntry(FileSystemInfo entry)
+    internal static void CheckEntry(FileSystemInfo entry)
     {
         var attributes = entry.Attributes;
         if (attributes == (FileAttributes)(-1)) return; // 确实缺失，交由补齐计量。
@@ -54,8 +58,8 @@ internal static class PunishUpdatePlanner
             throw new InvalidDataException("战双本地文件和目录类型与清单不符");
     }
 
-    internal static async Task<PunishUpdatePreview> PreviewAsync(string root, string installed, PunishRelease full,
-        GamePatchPlan plan, IProgress<DiffProgress>? progress, CancellationToken ct)
+    internal static async Task<PunishUpdateScan> ScanAsync(string root, string installed, PunishRelease full,
+        GamePatchPlan plan, Func<CancellationToken, Task> recheckSource, IProgress<DiffProgress>? progress, CancellationToken ct)
     {
         CheckRoot(root);
         var current = new HashSet<string>(Paths);
@@ -161,6 +165,6 @@ internal static class PunishUpdatePlanner
             ArchiveBytes = selected.ZipPackages.Sum(zip => zip.Package.Size),
         };
         _ = result.EstimatedPeakBytes; // 拒绝无法用 long 表示的组合，不留给界面格式化时才溢出。
-        return result;
+        return new(result, full, plan, selected, current, recheckSource);
     }
 }

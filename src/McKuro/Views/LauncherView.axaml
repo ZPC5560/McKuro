@@ -801,7 +801,7 @@
             </Grid>
         </Grid>
     </Grid>
-    <!-- 战双仅允许对已有目录作只读检查；全新安装使用独立目录。 -->
+    <!-- 战双已有目录始终只读；另存新版与全新安装只写入各自独立的位置。 -->
     <ScrollViewer x:Name="PunishSurface" IsVisible="{Binding IsPunishSelected}" VerticalScrollBarVisibility="Auto" Margin="24,108,24,24">
         <Border Classes="mcPanel" MaxWidth="560" Padding="26" CornerRadius="16"
                 VerticalAlignment="Center" HorizontalAlignment="Stretch">
@@ -841,13 +841,17 @@
                     </Grid>
                 </Border>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                    <TextBlock Text="{Binding Punish.Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock x:Name="PunishStatus" Text="{Binding Punish.Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button x:Name="PunishCheckButton" Grid.Column="1" Classes="primary" Content="{loc:Localize Key=Common.CheckUpdate}"
                             IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
                 </Grid>
                 <Grid IsVisible="{Binding Punish.ShowUpdatePreview}" ColumnDefinitions="*,Auto" ColumnSpacing="16"
-                      RowDefinitions="Auto,Auto" RowSpacing="10">
+                      RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.PreviewHint}" TextWrapping="Wrap"
+                               IsVisible="{Binding !Punish.ShowCopy}"
+                               Foreground="{DynamicResource SemiColorText2}" FontSize="13" VerticalAlignment="Center" />
+                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.CopyHint}" TextWrapping="Wrap"
+                               IsVisible="{Binding Punish.ShowCopy}"
                                Foreground="{DynamicResource SemiColorText2}" FontSize="13" VerticalAlignment="Center" />
                     <Button x:Name="PunishPreviewButton" Grid.Column="1" Content="{loc:Localize Key=Launcher.Punish.Preview}"
                             IsVisible="{Binding !Punish.ShowStop}" IsEnabled="{Binding Punish.CanCheck}"
@@ -857,6 +861,18 @@
                     <TextBlock x:Name="PunishPreviewSummary" Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap"
                                Text="{Binding Punish.UpdatePreviewSummary}"
                                IsVisible="{Binding Punish.UpdatePreviewSummary, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="10" IsVisible="{Binding Punish.ShowCopy}">
+                        <TextBlock x:Name="PunishCopyPlan" Text="{Binding Punish.InstallSummary}" TextWrapping="Wrap"
+                                   IsVisible="{Binding Punish.InstallSummary, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                        <ProgressBar x:Name="PunishCopyProgress" Minimum="0" Maximum="100" Value="{Binding Punish.InstallPercent}"
+                                     IsVisible="{Binding Punish.ShowStop}" Height="6" />
+                        <WrapPanel Orientation="Horizontal" IsVisible="{Binding !Punish.ShowStop}">
+                            <Button x:Name="PunishPrepareCopyButton" Content="{loc:Localize Key=Launcher.Punish.PrepareCopy}" Margin="0,0,8,4"
+                                    IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.PrepareCopyCommand}" />
+                            <Button x:Name="PunishConfirmCopyButton" Content="{loc:Localize Key=Launcher.Punish.ConfirmCopy}" Classes="primary"
+                                    IsVisible="{Binding Punish.CanConfirmCopy}" Command="{Binding Punish.ConfirmCopyCommand}" />
+                        </WrapPanel>
+                    </StackPanel>
                 </Grid>
                 <Grid IsVisible="{Binding Punish.ShowInstall}" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.InstallHint}" TextWrapping="Wrap"

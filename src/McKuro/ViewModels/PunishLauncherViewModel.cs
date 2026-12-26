@@ -7,7 +7,7 @@ using McKuro.Services;
 
 namespace McKuro.ViewModels;
 
-/// <summary>战双版本检测、只读更新预检与独立全新安装。</summary>
+/// <summary>战双版本检测、只读更新预检、另存新版与独立全新安装。</summary>
 public sealed partial class PunishLauncherViewModel : ViewModelBase
 {
     private readonly ISettingsService _settings;
@@ -58,18 +58,31 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         if (!active)
         {
             ++_selectionGeneration;
-            CancelCheck();
-            if (!IsInstalling) ResetPreview();
+            // 已确认的任务跨页面继续；不能清掉副本所属的渠道和目录，否则返回时无法取消。
+            if (!IsInstalling)
+            {
+                CancelCheck();
+                ResetPreview();
+            }
         }
+        OnPropertyChanged(nameof(ShowUpdatePreview));
     }
 
     public override void OnNavigatedTo()
     {
+        var returning = !_active;
         SetPageActive(true);
         OnPropertyChanged(nameof(ChannelIndex));
         OnPropertyChanged(nameof(GameRootDir));
         OnPropertyChanged(nameof(ShowInstall));
-        if (IsInstalling) return;
+        if (IsInstalling)
+        {
+            OnPropertyChanged(nameof(IsInstalling));
+            NotifyInstallState();
+            return;
+        }
+        // 离页期间完成、失败或取消，先展示本轮结果，不能被自动检查冲掉。
+        if (returning && _copyState != CopyState.None && MatchesUpdateTarget) return;
         _ = CheckAsync();
     }
 

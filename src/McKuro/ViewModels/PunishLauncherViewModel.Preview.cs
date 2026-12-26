@@ -11,8 +11,10 @@ public sealed partial class PunishLauncherViewModel
     private (GameServerType Server, string Root)? _updateTarget;
 
     [ObservableProperty] private string _updatePreviewSummary = "";
-    public bool ShowUpdatePreview => _active && _updateTarget is { } target
+    private bool MatchesUpdateTarget => _updateTarget is { } target
         && target.Server == Profile.ServerType && target.Root == GameRootDir;
+    public bool ShowUpdatePreview => _active && (IsInstalling && ShowCopy
+        || _copyState != CopyState.Completed && MatchesUpdateTarget);
 
     private void ClearUpdatePreview()
     {
@@ -26,7 +28,7 @@ public sealed partial class PunishLauncherViewModel
     {
         if (!CanCheck || !ShowUpdatePreview || _updateTarget is not { } target) return;
 
-        // 与全新安装共用预检与取消通道，但只展示估算，不生成可确认的安装计划。
+        // 这里只读估算；即使可另存，也必须另选位置、重新核算空间才能生成确认计划。
         ResetPreview();
         using var request = new CancellationTokenSource();
         _operation = request;
@@ -51,6 +53,7 @@ public sealed partial class PunishLauncherViewModel
                 return;
             }
             UpdatePreviewSummary = FormatPreview(preview);
+            if (_installer is not null) SetCopyState(CopyState.Offered);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {

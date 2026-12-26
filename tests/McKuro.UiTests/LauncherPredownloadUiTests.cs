@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -125,16 +126,18 @@ public sealed class LauncherPredownloadUiTests
         private const string Prefix = "launcher/game/G148/10003/7.0.0/a/default/";
         private const string Exe = """{"dest":"PGR.exe","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}""";
         private const string Package = "4.9.0_7.0.0_group_0_1796899899563.krpdiff";
-        private const string Full = $$"""
-            {"resource":[{{Exe}},{"dest":"extra.bin","size":5,"md5":"5d41402abc4b2a76b9719d911017c592"}]}
+        internal long ExtraSize { get; init; } = 5;
+        private string Full => $$"""
+            {"resource":[{{Exe}},{"dest":"extra.bin","size":{{ExtraSize}},"md5":"5d41402abc4b2a76b9719d911017c592"}]}
             """;
         private const string GroupPatch = $$"""
             {"resource":[{"dest":"{{Package}}","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}],
              "applyTypes":["group"],"deleteFiles":["retired.bin"],
              "groupInfos":[{"dest":"{{Package}}","srcFiles":[],"dstFiles":[{{Exe}}]}]}
             """;
-        private const string ArchivePatch = $$"""
-            {"resource":[{"dest":"0.krzip","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}],
+        internal byte[] Archive { get; init; } = "abc"u8.ToArray();
+        private string ArchivePatch => $$"""
+            {"resource":[{"dest":"0.krzip","size":{{Archive.Length}},"md5":"{{Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(Archive))}}"}],
              "deleteFiles":[],"zipInfos":[{"dest":"0.krzip","entries":[{{Exe}}]}]}
             """;
         internal bool UseArchive { get; set; }
@@ -143,6 +146,10 @@ public sealed class LauncherPredownloadUiTests
         internal int IndexCount;
         internal int ManifestCount;
         internal int AssetCount;
+        internal int ArchiveCount;
+        internal int OriginalCount;
+        internal int ExtraCount;
+        internal TaskCompletionSource? DelayExtra { get; set; }
         internal TaskCompletionSource? DelayNextIndex { get; set; }
         internal CancellationToken DelayedToken { get; private set; }
 
@@ -163,10 +170,10 @@ public sealed class LauncherPredownloadUiTests
                 return Ok($$$"""
                     {"cdnList":[{"url":"https://zspms-alicdn-gamestarter.kurogame.com/","P":1}],
                      "config":{"keyFileCheckList":["PGR.exe"]},"bundles":{"default":{"resourcePacks":["default"]}},
-                     "resourcePacks":{"default":{"version":"7.0.0","size":8,"unCompressSize":8,
+                     "resourcePacks":{"default":{"version":"7.0.0","size":{{{ExtraSize + 3}}},"unCompressSize":{{{ExtraSize + 3}}},
                        "indexFile":"{{{Prefix}}}indexFile.json","indexFileMd5":"{{{Hash(Full)}}}",
                        "baseUrl":"launcher/game/G148/10003/7.0.0/b/zip/","patchType":"patch",
-                       "patchConfig":[{"version":"4.9.0","size":3,"unCompressSize":3,"indexFileMd5":"{{{Hash(Patch)}}}",
+                       "patchConfig":[{"version":"4.9.0","size":{{{(UseArchive ? Archive.Length : 3)}}},"unCompressSize":3,"indexFileMd5":"{{{Hash(Patch)}}}",
                          "indexFile":"{{{Prefix}}}4.9.0/indexFile.json","baseUrl":"{{{Prefix}}}4.9.0/resources"}]}}
                     }
                     """);
@@ -177,6 +184,22 @@ public sealed class LauncherPredownloadUiTests
                 return Ok(path == "/" + Prefix + "indexFile.json" ? Full : Patch);
             }
             Interlocked.Increment(ref AssetCount);
+            if (path == "/" + Prefix + "4.9.0/resources/0.krzip")
+            {
+                Interlocked.Increment(ref ArchiveCount);
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(Archive) };
+            }
+            if (path == "/launcher/game/G148/10003/7.0.0/b/zip/extra.bin")
+            {
+                Interlocked.Increment(ref ExtraCount);
+                if (DelayExtra is { } delay) await delay.Task.WaitAsync(ct);
+                return Ok("hello");
+            }
+            if (path == "/launcher/game/G148/10003/7.0.0/b/zip/PGR.exe")
+            {
+                Interlocked.Increment(ref OriginalCount);
+                return Ok("abc");
+            }
             return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
         }
     }
@@ -220,12 +243,14 @@ public sealed class LauncherPredownloadUiTests
             var preview = view.FindControl<Button>("PunishPreviewButton")!;
             var cancel = view.FindControl<Button>("PunishCancelPreviewButton")!;
             var summary = view.FindControl<TextBlock>("PunishPreviewSummary")!;
+            var saveCopy = view.FindControl<Button>("PunishPrepareCopyButton")!;
             game.SelectedIndex = 1;
             await WaitUntilAsync(() => page.CanCheck && page.LocalVersion == "4.9.0");
             Assert.True(preview.IsEffectivelyVisible && preview.IsEffectivelyEnabled);
             Assert.Equal(1, handler.IndexCount);
             Assert.Equal(0, handler.ManifestCount);
             Assert.False(summary.IsEffectivelyVisible);
+            Assert.False(saveCopy.IsEffectivelyVisible);
 
             handler.DelayNextIndex = delayed;
             Click(window, preview);
@@ -238,6 +263,7 @@ public sealed class LauncherPredownloadUiTests
             await page.PreviewUpdateCommand.ExecutionTask!;
             Assert.Equal(LanguageService.Get("Launcher.Punish.PreviewCanceled"), summary.Text);
             Assert.Equal(0, handler.ManifestCount);
+            Assert.False(saveCopy.IsEffectivelyVisible);
 
             Click(window, preview);
             await page.PreviewUpdateCommand.ExecutionTask!;
@@ -250,6 +276,8 @@ public sealed class LauncherPredownloadUiTests
             Assert.Contains("预计额外空间峰值 11 B（下载缓存 + 分批合成 3 B）", summary.Text, StringComparison.Ordinal);
             Assert.False(view.FindControl<Button>("PunishConfirmButton")!.IsEffectivelyVisible);
             Assert.False(view.FindControl<Button>("PunishPrepareButton")!.IsEffectivelyVisible);
+            Assert.True(saveCopy.IsEffectivelyVisible && saveCopy.IsEffectivelyEnabled);
+            Assert.False(view.FindControl<Button>("PunishConfirmCopyButton")!.IsEffectivelyVisible);
             Assert.False(page.CanConfirm);
             Assert.Equal(2, handler.ManifestCount);
             Assert.Equal(0, handler.AssetCount);
@@ -273,6 +301,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.False(preview.IsEffectivelyVisible);
             await WaitUntilAsync(() => page.CanCheck && page.LocalVersion == "7.0.0");
             Assert.False(preview.IsEffectivelyVisible);
+            Assert.False(saveCopy.IsEffectivelyVisible);
             Assert.Empty(page.UpdatePreviewSummary);
             await page.PreviewUpdateCommand.ExecuteAsync(null);
             Assert.Equal(5, handler.IndexCount);
@@ -309,6 +338,7 @@ public sealed class LauncherPredownloadUiTests
             // 4.8.0 不适用仅为 4.9.0 发布的分组补丁；不应为此访问资源 CDN。
             await page.PreviewUpdateCommand.ExecuteAsync(null);
             Assert.Equal(LanguageService.Get("Launcher.Punish.PreviewRejected"), page.UpdatePreviewSummary);
+            Assert.False(page.ShowCopy);
             Assert.Equal(2, handler.IndexCount);
             Assert.Equal(0, handler.ManifestCount);
 
@@ -355,6 +385,269 @@ public sealed class LauncherPredownloadUiTests
             if (page.PrepareInstallCommand.ExecutionTask is { } preparing) await preparing;
             temp.Delete(recursive: true);
         }
+    }
+
+    private sealed class CopyUi : IAsyncDisposable
+    {
+        private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory("McKuro-copy-ui-");
+        private readonly HttpClient _http;
+        private readonly GameProcessMonitor _monitor = new(isAlive: _ => false, startTimer: false);
+        internal readonly FakeUpdater Updater = new();
+        internal readonly UpdatePreviewHandler Handler;
+        internal readonly PunishLauncherViewModel Page;
+        internal readonly LauncherViewModel Launcher;
+        internal readonly LauncherView View;
+        internal readonly Window Window;
+        internal readonly string Root;
+        internal readonly DirectoryInfo Parent;
+        internal string Target => Path.Combine(Parent.FullName, "PGR-10012");
+        internal string SettingsPath => Path.Combine(_temp.FullName, "profile", "settings.json");
+        internal TaskCompletionSource<string?>? Picker;
+        internal int Picks;
+        internal Button Prepare => View.FindControl<Button>("PunishPrepareCopyButton")!;
+        internal Button Confirm => View.FindControl<Button>("PunishConfirmCopyButton")!;
+        internal TextBlock Summary => View.FindControl<TextBlock>("PunishCopyPlan")!;
+
+        internal CopyUi(bool corruptOutput = false, bool withInstaller = true, long extraSize = 5)
+        {
+            AppServices.Initialize(_temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+            LanguageService.Load("zh-Hans");
+            Root = CreatePunishInstallation(_temp, "4.9.0");
+            Parent = _temp.CreateSubdirectory("empty");
+            var settings = new SettingsService(_temp.CreateSubdirectory("profile").FullName,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+            settings.Current.ForGame(KuroGame.Punish).GameRootDir = Root;
+            settings.Save();
+
+            // 包本身始终符合差分清单。坏包仅在解压产物与正式包比对时失败。
+            using var bytes = new MemoryStream();
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using var file = zip.CreateEntry("PGR.exe").Open();
+                file.Write(corruptOutput ? "bad"u8 : "abc"u8);
+            }
+            Handler = new UpdatePreviewHandler { UseArchive = true, Archive = bytes.ToArray(), ExtraSize = extraSize };
+            _http = new HttpClient(Handler);
+            var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(_http));
+            var installer = withInstaller ? new PunishFullInstaller(probe, new DownloadEngine(_http), new UpdateInstaller(), settings) : null;
+            Page = new PunishLauncherViewModel(settings, probe, installer)
+            {
+                PickInstallFolder = () =>
+                {
+                    Picks++;
+                    return Picker?.Task ?? Task.FromResult<string?>(Parent.FullName);
+                },
+            };
+            Launcher = new LauncherViewModel(Updater, new DownloadEngine(_http), _monitor, withInstaller, Page);
+            View = new LauncherView { DataContext = Launcher };
+            Window = new Window { Width = 820, Height = 900, Content = View };
+            Window.Show();
+            View.FindControl<ComboBox>("LauncherGamePicker")!.SelectedIndex = 1;
+        }
+
+        internal async Task PreviewAsync()
+        {
+            await WaitUntilAsync(() => Page.CanCheck && Page.ShowUpdatePreview);
+            Click(Window, View.FindControl<Button>("PunishPreviewButton")!);
+            await Page.PreviewUpdateCommand.ExecutionTask!;
+            Assert.Contains("共 1 个压缩包", Page.UpdatePreviewSummary, StringComparison.Ordinal);
+        }
+
+        internal async Task PrepareAsync()
+        {
+            Assert.True(Prepare.IsEffectivelyVisible && Prepare.IsEffectivelyEnabled);
+            Click(Window, Prepare);
+            await Page.PrepareCopyCommand.ExecutionTask!;
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Page.StopInstallCommand.Execute(null);
+            Picker?.TrySetResult(null);
+            Handler.DelayExtra?.TrySetResult();
+            if (Page.ConfirmCopyCommand.ExecutionTask is { } install) await install;
+            Launcher.SetPageActive(false);
+            if (Page.PrepareCopyCommand.ExecutionTask is { } prepare) await prepare;
+            if (Page.PreviewUpdateCommand.ExecutionTask is { } preview) await preview;
+            Window.Close();
+            _monitor.Dispose();
+            _http.Dispose();
+            _temp.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PunishCopy_CancelAfterNavigation_ResumesOnlyAfterConfirmationWithoutRelinking()
+    {
+        await using var ui = new CopyUi();
+        var original = Directory.GetFiles(ui.Root).ToDictionary(path => path, File.ReadAllBytes);
+        var settings = File.ReadAllBytes(ui.SettingsPath);
+        var game = ui.View.FindControl<ComboBox>("LauncherGamePicker")!;
+        var channel = ui.View.FindControl<ComboBox>("PunishChannelPicker")!;
+        var cancel = ui.View.FindControl<Button>("PunishCancelPreviewButton")!;
+        var progress = ui.View.FindControl<ProgressBar>("PunishCopyProgress")!;
+        await ui.PreviewAsync();
+        Assert.Equal(0, ui.Picks);
+        Assert.Equal("另存新版…", ui.Prepare.Content);
+        Assert.False(ui.Confirm.IsEffectivelyVisible);
+        await ui.PrepareAsync();
+        Assert.True(ui.Confirm.IsEffectivelyVisible && ui.Confirm.IsEffectivelyEnabled, ui.Summary.Text);
+        Assert.Equal("确认生成副本", ui.Confirm.Content);
+        Assert.Contains($"4.9.0 → 7.0.0 · 预计下载 {ui.Handler.Archive.Length + 5} B", ui.Summary.Text, StringComparison.Ordinal);
+        Assert.Contains("完整新版及缓存还需", ui.Summary.Text, StringComparison.Ordinal);
+        // 副本预算包含文件系统预留量，不能沿用仅几百字节的原地估算。
+        Assert.Contains(" MB，目标盘可用", ui.Summary.Text, StringComparison.Ordinal);
+        Assert.Contains(ui.Target, ui.Summary.Text, StringComparison.Ordinal);
+        Assert.False(ui.View.FindControl<TextBlock>("PunishPreviewSummary")!.IsEffectivelyVisible);
+        Assert.Empty(ui.Parent.EnumerateFileSystemInfos());
+        Assert.Equal(0, ui.Handler.AssetCount);
+        Assert.False(ui.Page.ShowInstall || ui.Page.CanConfirm);
+
+        // 等待解压成功、散文件尚未下载，切到其他页再返回，仍然能看到进度和取消入口。
+        ui.Handler.DelayExtra = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stages = new List<string>();
+        ui.Page.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ui.Page.InstallSummary)) stages.Add(ui.Page.InstallSummary);
+        };
+        Click(ui.Window, ui.Confirm);
+        await WaitUntilAsync(() => ui.Handler.ExtraCount == 1 || !ui.Page.IsInstalling);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(ui.Page.IsInstalling, ui.Summary.Text);
+        Assert.Contains("正在处理更新包 1/1…", stages);
+        Assert.False(Directory.Exists(ui.Target));
+        ui.Launcher.SetPageActive(false);
+        Assert.True(ui.Launcher.IsOperationRunning);
+        ui.Launcher.OnNavigatedTo();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(progress.IsEffectivelyVisible && cancel.IsEffectivelyVisible && cancel.IsEffectivelyEnabled);
+        Assert.False(game.IsEffectivelyEnabled);
+        Assert.False(channel.IsEffectivelyEnabled);
+        Assert.False(ui.View.FindControl<Button>("PunishCheckButton")!.IsEffectivelyEnabled);
+        ui.Launcher.GameIndex = 0;
+        ui.Page.ChannelIndex = 1;
+        ui.Page.ClearDirectoryCommand.Execute(null);
+        Assert.Equal(1, ui.Launcher.GameIndex);
+        Assert.Equal(0, ui.Page.ChannelIndex);
+        Assert.Equal(ui.Root, ui.Page.GameRootDir);
+        Click(ui.Window, cancel);
+        await ui.Page.ConfirmCopyCommand.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(LanguageService.Get("Launcher.Punish.CopyStopped"), ui.Summary.Text);
+        Assert.False(ui.Confirm.IsEffectivelyVisible);
+        Assert.False(Directory.Exists(ui.Target));
+        Assert.True(game.IsEffectivelyEnabled && channel.IsEffectivelyEnabled);
+        await ui.Page.ConfirmCopyCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, ui.Handler.ExtraCount);
+
+        await ui.PrepareAsync();
+        Assert.Equal(2, ui.Picks);
+        Assert.Contains("预计下载 5 B", ui.Summary.Text, StringComparison.Ordinal);
+        Assert.Equal(1, ui.Handler.ExtraCount);
+        Click(ui.Window, ui.Confirm);
+        await WaitUntilAsync(() => ui.Handler.ExtraCount == 2 || !ui.Page.IsInstalling);
+        Assert.True(ui.Page.IsInstalling, ui.Summary.Text);
+        ui.Launcher.SetPageActive(false);
+        ui.Handler.DelayExtra.SetResult();
+        await ui.Page.ConfirmCopyCommand.ExecutionTask!;
+        ui.Launcher.OnNavigatedTo();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(LanguageService.Format("Launcher.Punish.CopyComplete", ui.Target), ui.View.FindControl<TextBlock>("PunishStatus")!.Text);
+        Assert.False(ui.Prepare.IsEffectivelyVisible || ui.Confirm.IsEffectivelyVisible || progress.IsEffectivelyVisible);
+        Assert.Equal(1, ui.Handler.ArchiveCount);
+        Assert.Equal(0, ui.Handler.OriginalCount);
+        Assert.Equal("abc", File.ReadAllText(Path.Combine(ui.Target, "PGR.exe")));
+        Assert.Equal("hello", File.ReadAllText(Path.Combine(ui.Target, "extra.bin")));
+        Assert.False(File.Exists(Path.Combine(ui.Target, "retired.bin")));
+        Assert.False(File.Exists(Path.Combine(ui.Target, OfficialLauncherRecordService.InstalledConfigFileName)));
+        Assert.Equal(original.Keys.Order(), Directory.GetFileSystemEntries(ui.Root).Order());
+        foreach (var (path, bytes) in original) Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Equal(ui.Root, ui.Page.GameRootDir);
+        Assert.Equal("4.9.0", ui.Page.LocalVersion);
+        Assert.Equal(settings, File.ReadAllBytes(ui.SettingsPath));
+        Assert.Equal(0, ui.Updater.InstallCalls);
+        Assert.Equal(0, ui.Updater.LaunchCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task PunishCopy_BadArchiveRequiresNewSelectionAndExplicitOriginalFileConsent()
+    {
+        await using var ui = new CopyUi(corruptOutput: true);
+        await ui.PreviewAsync();
+        await ui.PrepareAsync();
+        Click(ui.Window, ui.Confirm);
+        await ui.Page.ConfirmCopyCommand.ExecutionTask!;
+        Assert.Equal(LanguageService.Get("Launcher.Punish.CopyRejected"), ui.Summary.Text);
+        Assert.False(ui.Confirm.IsEffectivelyVisible);
+        Assert.Equal(1, ui.Handler.ArchiveCount);
+        Assert.False(Directory.Exists(ui.Target));
+        var checks = ui.Handler.IndexCount;
+        await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
+        Assert.Equal(checks, ui.Handler.IndexCount);
+        Assert.Equal(0, ui.Handler.OriginalCount);
+        await ui.PrepareAsync();
+        Assert.Equal(2, ui.Picks);
+        Assert.Contains("预计下载 8 B", ui.Summary.Text, StringComparison.Ordinal);
+        Assert.Contains("1 个更新包无法使用。确认后将改为下载对应原文件", ui.Summary.Text, StringComparison.Ordinal);
+        Assert.Equal(0, ui.Handler.OriginalCount);
+        Click(ui.Window, ui.Confirm);
+        await ui.Page.ConfirmCopyCommand.ExecutionTask!;
+        Assert.Equal(1, ui.Handler.OriginalCount);
+        Assert.Equal(1, ui.Handler.ArchiveCount);
+        Assert.Equal("abc", File.ReadAllText(Path.Combine(ui.Target, "PGR.exe")));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        Assert.Equal(ui.Root, ui.Page.GameRootDir);
+    }
+
+    [AvaloniaFact]
+    public async Task PunishCopy_LatePickerCannotReviveApprovalAfterLeavingAndReturning()
+    {
+        await using var ui = new CopyUi();
+        await ui.PreviewAsync();
+        await ui.PrepareAsync();
+        Assert.True(ui.Confirm.IsEffectivelyVisible);
+        ui.Picker = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Click(ui.Window, ui.Prepare);
+        Assert.True(ui.Page.IsPreparing);
+        Assert.False(ui.Page.CanConfirmCopy);
+        ui.Launcher.SetPageActive(false);
+        ui.Launcher.OnNavigatedTo();
+        await ui.PreviewAsync();
+        var checks = ui.Handler.IndexCount;
+        ui.Picker.SetResult(ui.Parent.FullName);
+        await ui.Page.PrepareCopyCommand.ExecutionTask!;
+        await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
+        Assert.Equal(checks, ui.Handler.IndexCount);
+        Assert.True(ui.Prepare.IsEffectivelyVisible);
+        Assert.False(ui.Confirm.IsEffectivelyVisible);
+        Assert.Contains("共 1 个压缩包", ui.Page.UpdatePreviewSummary, StringComparison.Ordinal);
+        Assert.Equal(0, ui.Handler.AssetCount);
+        Assert.Empty(ui.Parent.EnumerateFileSystemInfos());
+    }
+
+    [AvaloniaFact]
+    public async Task PunishCopy_InsufficientDestinationSpaceDoesNotAllowConfirmation()
+    {
+        await using var ui = new CopyUi(extraSize: 1L << 60);
+        await ui.PreviewAsync();
+        await ui.PrepareAsync();
+        Assert.Contains(LanguageService.Get("Launcher.Punish.LowSpace"), ui.Summary.Text, StringComparison.Ordinal);
+        Assert.False(ui.Confirm.IsEffectivelyVisible);
+        await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
+        Assert.Equal(0, ui.Handler.AssetCount);
+        Assert.Empty(ui.Parent.EnumerateFileSystemInfos());
+    }
+
+    [AvaloniaFact]
+    public async Task PunishCopy_WithoutInstallerKeepsPreviewReadOnly()
+    {
+        await using var ui = new CopyUi(withInstaller: false);
+        await ui.PreviewAsync();
+        Assert.False(ui.Prepare.IsEffectivelyVisible || ui.Confirm.IsEffectivelyVisible);
+        await ui.Page.PrepareCopyCommand.ExecuteAsync(null);
+        await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
+        Assert.Equal(0, ui.Picks);
+        Assert.Equal(0, ui.Handler.AssetCount);
     }
 
     private sealed class FullInstallHandler : HttpMessageHandler

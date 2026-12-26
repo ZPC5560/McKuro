@@ -2,7 +2,7 @@ using System.Text;
 
 namespace McKuro.Core.Services.Game;
 
-/// <summary>战双全新安装：只接管本次发行的私有断点，整目录落位前不触碰最终路径。</summary>
+/// <summary>战双独立安装：只接管本次发行与安装方式的私有断点，整目录落位前不触碰最终路径。</summary>
 internal sealed class PunishInstallTarget
 {
     private const string CacheName = ".McKuro-PGR";
@@ -17,13 +17,15 @@ internal sealed class PunishInstallTarget
     private readonly byte[] _receipt;
     private readonly HashSet<string> _files = new(Paths);
     private readonly HashSet<string> _directories = new(Paths);
+    private readonly HashSet<string>? _packages;
     private FileStream? _lease;
 
     internal string StagingRoot { get; }
+    internal string PackageRoot => Path.Combine(_cache, "packages");
     internal string FinalRoot { get; }
     internal bool HasCache { get; private set; }
 
-    private PunishInstallTarget(string parent, PunishRelease release)
+    private PunishInstallTarget(string parent, PunishRelease release, PunishUpdateScan? copy, string? source)
     {
         _parent = parent;
         _cache = Path.Combine(parent, CacheName);
@@ -32,6 +34,13 @@ internal sealed class PunishInstallTarget
         var identity = PunishReceipt.Content(release);
         _session = Encoding.UTF8.GetBytes("McKuro-PGR/1\n" + identity);
         _receipt = Encoding.UTF8.GetBytes(identity);
+        if (copy is not null)
+        {
+            var pathId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source!)));
+            _session = Encoding.UTF8.GetBytes($"McKuro-PGR/copy/1\n{identity}\n{copy.Preview.InstalledVersion}\n{copy.Patch.IndexFileMd5}\n{pathId}");
+            _packages = copy.Patch.DiffGroups.Select(g => g.Package.Path)
+                .Concat(copy.Patch.ZipPackages.Select(z => z.Package.Path)).ToHashSet(StringComparer.Ordinal);
+        }
 
         foreach (var entry in release.Manifest.Files)
         {
@@ -46,7 +55,8 @@ internal sealed class PunishInstallTarget
             throw new InvalidDataException("战双清单为空或与安装路径冲突");
     }
 
-    internal static PunishInstallTarget Inspect(string parent, PunishRelease release, CancellationToken ct = default)
+    internal static PunishInstallTarget Inspect(string parent, PunishRelease release, CancellationToken ct = default,
+        PunishUpdateScan? copy = null, string? source = null)
     {
         if (string.IsNullOrWhiteSpace(parent) || !Path.IsPathFullyQualified(parent) || parent.Contains('\0'))
             throw new InvalidDataException("请选择已存在的绝对路径作为战双安装父目录");
@@ -54,7 +64,7 @@ internal sealed class PunishInstallTarget
         if (Directory.GetParent(root) is null)
             throw new InvalidDataException("不能直接安装到磁盘根目录");
 
-        var target = new PunishInstallTarget(root, release);
+        var target = new PunishInstallTarget(root, release, copy, source);
         if (target.CheckParent())
         {
             target.CheckSession();
@@ -86,6 +96,7 @@ internal sealed class PunishInstallTarget
             if (!resume)
             {
                 Directory.CreateDirectory(StagingRoot);
+                if (_packages is not null) Directory.CreateDirectory(PackageRoot);
                 WriteNew(Path.Combine(_cache, SessionName), _session);
             }
             CheckLockedLayout();
@@ -109,9 +120,23 @@ internal sealed class PunishInstallTarget
         var hasReceipt = CheckFiles(committing: true, ct);
         CheckLockedLayout(); // 大清单遍历期间，父目录或断点可能已被外部修改。
         ct.ThrowIfCancellationRequested();
+        // 失败包、未再选用的断点不跟随副本发布，也不永久占用目标盘。只清理会话已核验的文件。
+        if (_packages is not null)
+        {
+            CheckPackages(clear: true);
+            ct.ThrowIfCancellationRequested();
+        }
         if (!hasReceipt)
             WriteNew(Path.Combine(StagingRoot, PunishReceipt.FileName), _receipt);
         Directory.Move(StagingRoot, FinalRoot);
+    }
+
+    internal void RecheckCache(CancellationToken ct, bool packagesOnly = false)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_lease is not { CanRead: true }) throw new IOException("未持有战双安装锁");
+        CheckLockedLayout();
+        if (!packagesOnly) CheckFiles(committing: false, ct);
     }
 
     private void CheckLockedLayout()
@@ -151,11 +176,32 @@ internal sealed class PunishInstallTarget
         {
             if (item is FileInfo { Name: SessionName } marker)
                 RequireContent(marker, _session);
+            else if (_packages is not null && item is DirectoryInfo { Name: "packages" })
+                CheckPackages();
             else if (item is not (FileInfo { Name: LockName, Length: 0 } or DirectoryInfo { Name: "files" }))
                 throw new InvalidDataException($"战双断点中有未知内容：{item.Name}");
             count++;
         }
-        if (count != 3) throw new InvalidDataException("战双安装断点不完整");
+        if (count != (_packages is null ? 3 : 4)) throw new InvalidDataException("战双安装断点不完整");
+    }
+
+    private void CheckPackages(bool clear = false)
+    {
+        foreach (var item in Entries(PackageRoot))
+        {
+            // 异常退出时可能留有上次的合成临时目录。绝不复用、递归清理或发布它。
+            if (item is DirectoryInfo && item.Name.StartsWith("work-", StringComparison.Ordinal)
+                && Guid.TryParseExact(item.Name[5..], "N", out _)) continue;
+            if (item is FileInfo file && (_packages!.Contains(item.Name)
+                || (item.Name.EndsWith(".part", StringComparison.Ordinal) && _packages.Contains(item.Name[..^5]))
+                || (item.Name.EndsWith(".fallback", StringComparison.Ordinal) && file.Length == 0
+                    && _packages.Contains(item.Name[..^9]))))
+            {
+                if (clear) file.Delete();
+                continue;
+            }
+            throw new InvalidDataException("战双更新缓存中有非预期内容");
+        }
     }
 
     // 可能已写入回执但未能移动目录。即使回执相符，也不能跳过文件检查或直接视为安装成功。
@@ -183,8 +229,13 @@ internal sealed class PunishInstallTarget
                 }
                 else if (item is FileInfo && (missing?.Remove(path) ?? _files.Contains(path)))
                     continue;
-                else if (!committing && item is FileInfo && path.EndsWith(".part", StringComparison.Ordinal) && _files.Contains(path[..^5]))
-                    continue;
+                else if (item is FileInfo && path.EndsWith(".part", StringComparison.Ordinal) && _files.Contains(path[..^5]))
+                {
+                    if (!committing) continue;
+                    // 中断时可能已完成覆盖而尚未来得及清理旧片段，仅副本整轮复检后允许丢弃。
+                    if (_packages is null || !File.Exists(path[..^5])) throw new InvalidDataException("战双暂存中有残留断点");
+                    item.Delete();
+                }
                 else
                     throw new InvalidDataException($"战双暂存中有非预期内容：{item.Name}");
             }

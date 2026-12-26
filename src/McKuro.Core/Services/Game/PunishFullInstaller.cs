@@ -1,4 +1,5 @@
 using McKuro.Core.Infrastructure;
+using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Settings;
 
 namespace McKuro.Core.Services.Game;
@@ -36,21 +37,20 @@ public sealed class PunishInstallPlan
 }
 
 /// <summary>
-/// 仅支持独立目录全新安装。对照官方 prepare → 缓存下载 → 移动 → 完成；
-/// 不把历史补丁、预下载或可恢复的缓存当作已安装，也不修改官方启动器的任何记录。
+/// 仅向独立目录发布完整新版（整包新装或从旧版另存）。不修改原目录或官方启动器的任何记录。
 /// </summary>
-public sealed class PunishFullInstaller(PunishVersionProbe probe, DownloadEngine downloads, UpdateInstaller verifier,
+public sealed partial class PunishFullInstaller(PunishVersionProbe probe, DownloadEngine downloads, UpdateInstaller verifier,
     ISettingsService settings)
 {
     private int _installing;
     internal Func<string, long> AvailableSpace { get; init; } = InstallSpace.Available;
 
-    private void CheckLocation(string parent)
+    private void CheckLocation(string parent, string? source = null)
     {
         if (!Path.IsPathFullyQualified(parent)) throw new InvalidDataException("必须选择绝对路径");
         var current = settings.Current;
         var target = ArchivePathGuard.PrefixOf(parent);
-        foreach (var root in current.Punish.ChannelDirectories.Values.Append(current.GameRootDir))
+        foreach (var root in current.Punish.ChannelDirectories.Values.Append(current.GameRootDir).Append(source))
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
             var game = ArchivePathGuard.PrefixOf(root);
@@ -99,13 +99,7 @@ public sealed class PunishFullInstaller(PunishVersionProbe probe, DownloadEngine
                 if (current.DownloadBytes > plan.DownloadBytes) throw new InvalidDataException("缓存已变更，请重新预检");
                 if (diff.HasChanges)
                 {
-                    downloads.SetConcurrency(Math.Clamp(settings.Current.DownloadConcurrency, 1, 32));
-                    downloads.SetSpeedLimit((long)settings.Current.LimitSpeedMbps * 1024 * 1024);
-                    var (count, failures) = await downloads.DownloadManyAsync(diff.ToDownload, "", target.StagingRoot,
-                        progress, ct, skipExistingCheck: true).ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-                    if (failures.Count != 0 || count != diff.ToDownload.Count)
-                        throw new IOException(failures.Count == 0 ? "下载未完成" : failures[0]);
+                    await DownloadAsync(diff.ToDownload, target.StagingRoot, progress, ct).ConfigureAwait(false);
                     if (Scan(target, release, progress, ct, verifyDownloaded: true).HasChanges)
                         throw new InvalidDataException("全量复检未通过");
                 }
@@ -119,6 +113,19 @@ public sealed class PunishFullInstaller(PunishVersionProbe probe, DownloadEngine
         {
             Volatile.Write(ref _installing, 0);
         }
+    }
+
+    private async Task DownloadAsync(IReadOnlyList<GameFileEntry> files, string staging,
+        IProgress<DownloadProgress>? progress, CancellationToken ct)
+    {
+        if (files.Count == 0) return;
+        downloads.SetConcurrency(Math.Clamp(settings.Current.DownloadConcurrency, 1, 32));
+        downloads.SetSpeedLimit((long)settings.Current.LimitSpeedMbps * 1024 * 1024);
+        var (count, failures) = await downloads.DownloadManyAsync(files, "", staging, progress, ct,
+            skipExistingCheck: true).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (failures.Count != 0 || count != files.Count)
+            throw new IOException(failures.Count == 0 ? "下载未完成" : failures[0]);
     }
 
     private UpdateDiff Scan(PunishInstallTarget target, PunishRelease release, IProgress<DownloadProgress>? progress,

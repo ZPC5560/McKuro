@@ -8,7 +8,7 @@ using McKuro.Core.Services.Game;
 namespace McKuro.Tests;
 
 /// <summary>临时旧源和合成 HTTP；不依赖已安装的游戏，不启动外部合成器。</summary>
-public sealed class PunishUpdatePreviewTests : IDisposable
+public sealed partial class PunishUpdatePreviewTests : IDisposable
 {
     private const string Cdn = "https://zspms-alicdn-gamestarter.kurogame.com/";
     private const string Base = "launcher/game/G148/10003/7.0.0/id/default/";

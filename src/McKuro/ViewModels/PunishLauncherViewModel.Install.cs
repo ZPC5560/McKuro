@@ -31,6 +31,7 @@ public sealed partial class PunishLauncherViewModel
     {
         OnPropertyChanged(nameof(ShowStop));
         OnPropertyChanged(nameof(CanCheck));
+        OnPropertyChanged(nameof(CanConfirmCopy));
     }
 
     private static async Task<string?> PickInstallFolderAsync()
@@ -50,6 +51,7 @@ public sealed partial class PunishLauncherViewModel
         _operation?.Cancel();
         _operation = null;
         _plan = null;
+        SetCopyState(CopyState.None);
         IsPreparing = CanConfirm = false;
         InstallSummary = "";
         InstallPercent = 0;
@@ -63,10 +65,13 @@ public sealed partial class PunishLauncherViewModel
     {
         if (_operation != request || request.IsCancellationRequested) return;
         InstallPercent = value.DisplayPercent;
-        InstallSummary = value.Phase == DownloadPhase.Verify
-            ? LanguageService.Format("Launcher.Verifying", value.FileIndex, value.FileTotal)
-            : LanguageService.Format("Launcher.Punish.Downloading", FormatSize(value.BytesDownloaded),
-                FormatSize(value.BytesTotal), FormatSize((long)value.SpeedBps));
+        InstallSummary = value.Phase switch
+        {
+            DownloadPhase.Stage => value.StageText!,
+            DownloadPhase.Verify => LanguageService.Format("Launcher.Verifying", value.FileIndex, value.FileTotal),
+            _ => LanguageService.Format("Launcher.Punish.Downloading", FormatSize(value.BytesDownloaded),
+                FormatSize(value.BytesTotal), FormatSize((long)value.SpeedBps)),
+        };
     });
 
     [RelayCommand]

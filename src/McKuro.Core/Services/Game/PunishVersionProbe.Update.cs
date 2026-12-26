@@ -6,7 +6,11 @@ public sealed partial class PunishVersionProbe
 {
     /// <summary>只读检查已装版本到当前正式版的精确差分。既不预下载，也不向已有安装写入任何内容。</summary>
     public async Task<PunishUpdatePreview> PreviewUpdateAsync(GameServerType server, string root,
-        IProgress<DiffProgress>? progress = null, CancellationToken ct = default)
+        IProgress<DiffProgress>? progress = null, CancellationToken ct = default) =>
+        (await ScanUpdateAsync(server, root, progress, ct).ConfigureAwait(false)).Preview;
+
+    internal async Task<PunishUpdateScan> ScanUpdateAsync(GameServerType server, string root,
+        IProgress<DiffProgress>? progress, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root))
@@ -22,17 +26,22 @@ public sealed partial class PunishVersionProbe
             .ConfigureAwait(false);
         var (payload, cdn) = await PunishFullManifest.LoadVerifiedAsync(loader, release.Channel, release.Index,
             patch.IndexFile!, patch.IndexFileMd5!, ct).ConfigureAwait(false);
-        var preview = await Task.Run(() =>
+        var scan = await Task.Run(() =>
         {
             var plan = PunishPatchManifest.Parse(payload, full, patch, cdn + "/" + patch.BaseUrl + "/", ct, release.Pack.BaseUrl);
-            return PunishUpdatePlanner.PreviewAsync(root, installed, full, plan, progress, ct);
+            return PunishUpdatePlanner.ScanAsync(root, installed, full, plan, EnsureUnchangedAsync, progress, ct);
         }, ct).ConfigureAwait(false);
 
         // 一轮全盘校验可能很长。期间官方启动器可能已经改变版本、渠道或安装状态。
         ct.ThrowIfCancellationRequested();
-        if (await ReadSourceVersionAsync(root, release, ct).ConfigureAwait(false) != installed)
-            throw new InvalidDataException("检查期间安装版本已改变，请重新检查");
-        return preview;
+        await EnsureUnchangedAsync(ct).ConfigureAwait(false);
+        return scan;
+
+        async Task EnsureUnchangedAsync(CancellationToken token)
+        {
+            if (await ReadSourceVersionAsync(root, release, token).ConfigureAwait(false) != installed)
+                throw new InvalidDataException("检查期间安装版本已改变，请重新检查");
+        }
     }
 
     private async Task<string> ReadSourceVersionAsync(string root, ReleaseIndex release, CancellationToken ct)
