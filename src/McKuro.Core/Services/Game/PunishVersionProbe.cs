@@ -91,6 +91,20 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         return full with { InstallZip = zip };
     }
 
+    /// <summary>
+    /// 只读自动发现本机官方已核实安装目录（委托 OfficialLauncherLocator 的官方记录核验，零写盘副作用）。
+    /// 找不到或存在多个不同安装目录时返回 null。
+    /// </summary>
+    /// <summary>可注入测试隔离的官方目录自动定位器；默认走 OfficialLauncherLocator 真实只读核验。</summary>
+    public Func<GameServerType, string?, string?, CancellationToken, Task<OfficialInstalledGame?>>? AutoLocateOverride { get; init; }
+
+    public async Task<OfficialInstalledGame?> AutoLocateAsync(GameServerType server, string? knownWavesRoot, string? configuredOfficialDir = null, CancellationToken ct = default)
+    {
+        if (AutoLocateOverride is { } custom) return await custom(server, knownWavesRoot, configuredOfficialDir, ct).ConfigureAwait(false);
+        var locator = new OfficialLauncherLocator(new OfficialLauncherConfigReader());
+        return await locator.AutoDiscoverVerifiedGameAsync(KuroGame.Punish, server, knownWavesRoot, configuredOfficialDir, ct).ConfigureAwait(false);
+    }
+
     /// <summary>只请求所选渠道的正式版索引，不探测 CDN 或加载文件清单。</summary>
     public async Task<PunishVersionResult> CheckAsync(
         GameServerType server, string? root, CancellationToken ct = default)

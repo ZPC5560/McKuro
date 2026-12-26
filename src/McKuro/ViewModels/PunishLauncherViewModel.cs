@@ -208,6 +208,15 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [RelayCommand]
     private void ClearDirectory() => SetDirectory("");
 
+    private bool AutoLocateEnabled
+    {
+        get
+        {
+            if (_probe.AutoLocateOverride is not null) return true;
+            try { return ReferenceEquals(_settings, McKuro.Services.AppServices.Settings); } catch { return false; }
+        }
+    }
+
     internal void SetDirectory(string root)
     {
         if (!_active || IsInstalling || ChannelIndex < 0) return;
@@ -241,9 +250,30 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             Status = LanguageService.Get("Launcher.Punish.PickChannel");
             return;
         }
+        using var request = new CancellationTokenSource();
+        // 未手动关联目录时，按官方启动器唯一已核实安装记录自动关联一次（只写有完整官方记录的目录）。
+        if (string.IsNullOrWhiteSpace(GameRootDir) && AutoLocateEnabled)
+        {
+            var autoServer = Profile.ServerType;
+            var generationAtStart = _selectionGeneration;
+            try
+            {
+                var auto = await _probe.AutoLocateAsync(autoServer, McKuro.Services.AppServices.Settings.Current.GameRootDir, McKuro.Services.AppServices.Settings.Current.OfficialLauncherDir, request.Token);
+                if (!request.IsCancellationRequested && generationAtStart == _selectionGeneration
+                    && string.IsNullOrWhiteSpace(GameRootDir) && auto is not null
+                    && OfficialLauncherLocator.IsMatchingGameDirectory(auto.GameDirectory, _probe.Profile, _probe.Profile.FindChannel(autoServer)!))
+                {
+                    Profile.GameRootDir = auto.GameDirectory;
+                    _settings.Save();
+                    NotifyDirectoryChanged();
+                }
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (Exception) { /* 自动发现失败回落手动浏览，不影响版本检查 */ }
+        }
+        if (request.IsCancellationRequested) return;
         var server = Profile.ServerType;
         var root = GameRootDir;
-        using var request = new CancellationTokenSource();
         _pending = request;
         IsChecking = true;
         Status = LanguageService.Get("Launcher.Checking");

@@ -188,6 +188,24 @@ public sealed class OfficialLauncherLocator(
         return found.GroupBy(f => f.GameDirectory, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToArray();
     }
 
+    /// <summary>
+    /// 有界探测本机已安装且带官方安装记录的游戏目录（供未手动关联目录时自动关联到对应游戏/渠道）。
+    /// 只检查官方启动器候选容器的直接子目录与同级 PGR/Waves 命名目录（与 FindInstalledGames 同边界，绝不全盘枚举）。
+    /// 返回通过官方 appId + 非瞬态状态 + bundle 版本完整核验的唯一目录；零个或多个候选返回 null（不静默任选）。
+    /// </summary>
+    public async Task<OfficialInstalledGame?> AutoDiscoverVerifiedGameAsync(
+        KuroGame game, GameServerType server, string? knownWavesRoot, string? configuredOfficialDir = null, CancellationToken ct = default)
+    {
+        var profile = GameCatalog.Default.Get(game);
+        if (profile.FindChannel(server) is not { } channel) return null;
+        // 只按官方启动器候选容器 + 已知鸣潮目录祖先查找 KRApp.conf，绝不全盘扫描
+        // 优先读传入的用户显式 OfficialLauncherDir（与设置页同源），再回退注册表/运行进程/已知目录候选。
+        var bootstrap = await LocateAsync(configuredOfficialDir, new[] { knownWavesRoot }, ct).ConfigureAwait(false);
+        if (bootstrap is null) return null;
+        var found = FindInstalledGames(bootstrap, profile, channel);
+        return found.Count == 1 ? found[0] : null;
+    }
+
     public static bool IsMatchingGameDirectory(string? path, GameProfile profile, GameChannelProfile channel)
     {
         if (string.IsNullOrWhiteSpace(path) || !TryCanonicalDirectory(path, out var canonical)) return false;
