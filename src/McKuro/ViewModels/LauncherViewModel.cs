@@ -1549,6 +1549,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 ServerType, progress, ct: default, spec: SelectedPredownloadSpec);
             if (success)
             {
+                if (!IsPunishSelected) await _gameUpdater.ApplyPackageTypePreferenceAsync(SelectedPredownloadSpec, default);
                 // 预下载只暂存差分包；新版本正式发布后由用户点「安装更新」再安装。
                 // 不能在后台替用户改写当前版本文件(旧行为会在下载完成后立即自动安装并让入口消失)。
                 PredownloadInstalledBytes = _predownloadInfo?.InstalledSize.For(SelectedPredownloadSpec);

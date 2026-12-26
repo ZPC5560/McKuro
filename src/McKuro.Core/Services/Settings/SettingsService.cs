@@ -29,6 +29,12 @@ public sealed class AppSettings
     /// <summary>鸣潮安装目录。</summary>
     public string GameRootDir { get => _waves.GameRootDir; set => _waves.GameRootDir = value; }
 
+    /// <summary>P4 灰度：把已落地的全量/精简规格同步到游戏 PackageState.json 并在启动时附带 -krpkg。默认关闭。</summary>
+    public bool SyncPackageTypeToGame { get; set; }
+
+    /// <summary>用户偏好的规格（"max" 或 "min"），仅作偏好记录；落地以实际文件与精简记录为准。</summary>
+    public string PackageTypePreference { get; set; } = "max";
+
     /// <summary>官方统一启动器安装目录或版本目录(可选;空 = 自动探测)。</summary>
     public string OfficialLauncherDir { get; set; } = "";
 

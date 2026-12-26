@@ -1554,6 +1554,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         UpdateServerTypeText();
         BuildCategories();
         InitializeOfficialLauncherState();
+        InitializePackageTypeState();
     }
 
     private static string LanguageLabel(string code) => code == "en-US" ? "English (en-US)" : "简体中文 (zh-Hans)";

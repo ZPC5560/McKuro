@@ -73,6 +73,12 @@ public interface IGameUpdater
         IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default);
 
+    /// <summary>P4：尝试把目标规格同步到已落地的 PackageState.json；未落地时不写文件并返回 false。</summary>
+    Task<bool> ApplyPackageTypePreferenceAsync(PredownloadSpec spec, CancellationToken ct = default) => Task.FromResult(false);
+
+    /// <summary>P4：当前本地已验证落地的规格（无安装或未知为 null）。</summary>
+    GamePackageType? GetLandedPackageTypeSync() => null;
+
     /// <summary>获取预下载清单的下载体积与所需磁盘空间(默认按全量规格)。</summary>
     Task<(long DownloadBytes, long DiskBytes)> GetPredownloadEstimateAsync(GameServerType serverType, CancellationToken ct = default);
 

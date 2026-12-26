@@ -172,6 +172,10 @@ public sealed partial class GameUpdater : IGameUpdater
         SetMinimalInstallRecord(root, load.BundleName is { } bundle && omittedPaths is { Count: > 0 }
             ? new MinimalInstallRecord(serverType, load.Manifest.Version, bundle, omittedPaths)
             : null);
+        if (load.BundleName is { } landedBundle)
+        {
+            await SyncPackageStateAfterInstallAsync(root, landedBundle, omittedPaths).ConfigureAwait(false);
+        }
         if (load.BundleName is null || load.InstalledPacks.Count == 0
             || OfficialLauncherRecordService.ResolveAppId(serverType) is not { } appId)
         {
@@ -2270,7 +2274,7 @@ public sealed partial class GameUpdater : IGameUpdater
     public string BuildLaunchCommandLine()
     {
         var s = _settings?.Current;
-        return LaunchArguments.Build(s?.UseDx11 == true, ResolveResourceLevel(s), s?.StartGameArguments);
+        return BuildLaunchCommandLineWithPackageType();
     }
 
     /// <summary>解析生效的资源等级:显式设置优先,其次按已装资源包探测,最后回退官方默认。</summary>
@@ -2740,6 +2744,8 @@ public sealed partial class GameUpdater : IGameUpdater
         var files = await FindMissingMinimalFilesAsync(root, new LauncherRefresh(serverType), ct).ConfigureAwait(false);
         if (files.Count == 0)
         {
+            // 若精简记录列出的省略文件已全部在磁盘上（例如此前手动补齐或上次补全未清记录），清理残留记录并同步全量状态。
+            await ClearCompletedMinimalRecordIfLandedAsync(root, serverType).ConfigureAwait(false);
             return (true, CoreStrings.T("Launcher.TopUpNothing", "可选资源已齐全"));
         }
         var available = InstallSpace.Available(root);
@@ -2753,6 +2759,8 @@ public sealed partial class GameUpdater : IGameUpdater
                 $"下载失败: {failures[0]}", failures[0]));
         }
 
+        SetMinimalInstallRecord(root, null);
+        await SyncPackageStateAfterInstallAsync(root, ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current)), null).ConfigureAwait(false);
         var size = FormatBytes(files.Sum(f => f.Size));
         return (true, CoreStrings.F("Launcher.TopUpDone", $"已补齐可选资源({size})", size));
     }

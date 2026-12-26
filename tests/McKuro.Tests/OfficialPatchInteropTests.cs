@@ -54,9 +54,9 @@ public sealed class OfficialPatchInteropTests : IDisposable
 
     private JsonNode Read(string path) => JsonNode.Parse(File.ReadAllText(Game(path)))!;
 
-    private GameUpdater NewUpdater() => new(new GameManifestLoader(_http), new DownloadEngine(_http, maxConcurrency: 2),
+    private GameUpdater NewUpdater(McKuro.Core.Services.Settings.ISettingsService? settings = null) => new(new GameManifestLoader(_http), new DownloadEngine(_http, maxConcurrency: 2),
         new UpdateInstaller(), new GamePathResolver(() => Game("")), Path.Combine(_dir, "data"),
-        indexUrlProvider: _ => Index, packIndexUrlProvider: _ => Index);
+        settings: settings, indexUrlProvider: _ => Index, packIndexUrlProvider: _ => Index);
 
     private void SeedOfficial(bool full = true)
     {
@@ -497,6 +497,51 @@ public sealed class OfficialPatchInteropTests : IDisposable
         Assert.Equal("4.0.0", after.InstalledVersion);
         Assert.False(after.HasUpdate);
         Assert.Empty(_cdn.Payloads);
+    }
+
+    private sealed class MemorySettings(McKuro.Core.Services.Settings.AppSettings value) : McKuro.Core.Services.Settings.ISettingsService
+    {
+        public McKuro.Core.Services.Settings.AppSettings Current { get; } = value;
+        public void Save() { }
+        public Task SaveAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public void Reload() { }
+    }
+
+    [Fact]
+    public async Task PackageTypeSync_MinimalInstallThenTopUp_WritesStateOnlyWhenLanded()
+    {
+        var settings = new McKuro.Core.Services.Settings.AppSettings { SyncPackageTypeToGame = true, ResourceLevel = "hd" };
+        var svc = new MemorySettings(settings);
+        SeedOfficial(full: false);
+        _cdn.Serve(released: true);
+        await _updater.CheckUpdateAsync(Server);
+        var updater = NewUpdater(svc);
+        var stateRel = "Client/Saved/LauncherBridge/PackageState.json";
+        var store = new PackageStateStore();
+
+        // 1) 精简安装落地 -> PackageState 为 min，启动命令带 -krpkg=min
+        Assert.True((await updater.InstallAsync(Server, spec: PredownloadSpec.Minimal)).Success);
+        Assert.Equal(GamePackageType.Minimal, await store.ReadAsync(Game(""), stateRel, "HD"));
+        Assert.Contains("-krpkg=min", updater.BuildLaunchCommandLine());
+        Assert.Equal("min", settings.PackageTypePreference);
+
+        // 2) 偏好改为全量但尚未补齐 -> 偏好记录为 max，PackageState 仍是 min（绝不写未落地规格）
+        Assert.False(await updater.ApplyPackageTypePreferenceAsync(PredownloadSpec.Full));
+        Assert.Equal("max", settings.PackageTypePreference);
+        Assert.Equal(GamePackageType.Minimal, await store.ReadAsync(Game(""), stateRel, "HD"));
+        // 未落地时启动参数仍按实际落地 min 下发，避免缺资源启动崩溃
+        Assert.Contains("-krpkg=min", updater.BuildLaunchCommandLine());
+
+        // 3) 关闭灰度开关 -> 不写状态、不附加 -krpkg
+        settings.SyncPackageTypeToGame = false;
+        Assert.DoesNotContain("-krpkg", updater.BuildLaunchCommandLine());
+        settings.SyncPackageTypeToGame = true;
+
+        // 4) 补全可选资源 -> 清精简记录并写 max，重启后命令带 -krpkg=max
+        Assert.True((await updater.TopUpOptionalResourcesAsync(Server)).Success);
+        Assert.Equal(GamePackageType.Full, await store.ReadAsync(Game(""), stateRel, "HD"));
+        Assert.Equal(GamePackageType.Full, updater.GetLandedPackageTypeSync());
+        Assert.Contains("-krpkg=max", NewUpdater(svc).BuildLaunchCommandLine());
     }
 
     private sealed class FakeCdn : HttpMessageHandler

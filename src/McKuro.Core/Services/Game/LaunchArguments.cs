@@ -35,6 +35,9 @@ public static class LaunchArguments
     /// <summary>资源等级参数名(取值以 '=' 连接,如 -krqlv=hd)。</summary>
     private const string ResourceLevelSwitch = "-krqlv";
 
+    /// <summary>包体类型参数名(取值以 '=' 连接,如 -krpkg=max)。</summary>
+    private const string PackageTypeSwitch = "-krpkg";
+
     /// <summary>资源等级 → 参数取值(uhd/hd/sd)。</summary>
     public static string ToValue(GameResourceLevel level) => level switch
     {
@@ -93,12 +96,51 @@ public static class LaunchArguments
     public static string StripResourceLevel(string? extraArguments) =>
         StripResourceLevel(extraArguments, out _);
 
+    /// <summary>同时剥离自定义参数中的 -krqlv 与 -krpkg 项(由设置统一管理)。</summary>
+    public static string StripManagedSwitches(string? extraArguments) =>
+        StripManagedCore(extraArguments, stripPackageType: true, out _);
+
+    /// <summary>
+    /// 组装带包体类型(-krpkg)的游戏启动命令行；packageType 为 null 时绝不输出 -krpkg。
+    /// </summary>
+    public static string BuildWithPackageType(
+        bool useDx11, string? resourceLevel, GamePackageType? packageType, string? extraArguments)
+    {
+        var extra = StripManagedSwitches(extraArguments);
+        var sb = new StringBuilder("Client");
+        if (useDx11)
+        {
+            sb.Append(" -dx11 -slno");
+        }
+
+        sb.Append(' ').Append(ResourceLevelSwitch).Append('=').Append(Normalize(resourceLevel));
+        if (packageType is not null)
+        {
+            sb.Append(' ').Append(PackageTypeSwitch).Append('=').Append(PackageStateStore.ToValue(packageType));
+        }
+
+        if (extra.Length > 0)
+        {
+            sb.Append(' ').Append(extra);
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>按游戏是否支持包体类型(-krpkg)组装启动参数；不支持时忽略 packageType。</summary>
+    public static string BuildForGame(
+        bool supportsPackageType, bool useDx11, string? resourceLevel, GamePackageType? packageType, string? extraArguments) =>
+        BuildWithPackageType(useDx11, resourceLevel, supportsPackageType ? packageType : null, extraArguments);
+
     /// <summary>
     /// 剥离自定义参数中的 -krqlv 项,并输出其取值(用于把用户手工填写的等级
     /// 迁移到资源等级设置里,避免升级后静默改变画质)。
     /// <para>兼容 <c>-krqlv=hd</c> 与 <c>-krqlv hd</c> 两种写法。</para>
     /// </summary>
     public static string StripResourceLevel(string? extraArguments, out string? detectedLevel)
+        => StripManagedCore(extraArguments, stripPackageType: false, out detectedLevel);
+
+    private static string StripManagedCore(string? extraArguments, bool stripPackageType, out string? detectedLevel)
     {
         detectedLevel = null;
         if (string.IsNullOrWhiteSpace(extraArguments))
@@ -106,45 +148,110 @@ public static class LaunchArguments
             return string.Empty;
         }
 
-        var tokens = extraArguments.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var kept = new List<string>(tokens.Length);
+        var tokens = Tokenize(extraArguments);
+        var kept = new List<string>(tokens.Count);
 
-        for (int i = 0; i < tokens.Length; i++)
+        for (int i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            if (!token.StartsWith(ResourceLevelSwitch, StringComparison.OrdinalIgnoreCase))
+            // 整体被双引号包裹的字面值 token（如 "-krqlv=hd"）原样保留
+            if (IsFullyQuoted(token))
             {
                 kept.Add(token);
                 continue;
             }
 
-            var rest = token[ResourceLevelSwitch.Length..];
+            bool isResource = HasExactSwitchPrefix(token, ResourceLevelSwitch, out string rest);
+            bool isPackage = !isResource && stripPackageType && HasExactSwitchPrefix(token, PackageTypeSwitch, out rest);
+            if (!isResource && !isPackage)
+            {
+                kept.Add(token);
+                continue;
+            }
+
             if (rest.Length > 0 && rest[0] == '=')
             {
                 // -krqlv=hd
-                if (rest.Length > 1)
+                if (isResource && rest.Length > 1)
                 {
-                    detectedLevel = Normalize(rest[1..]);
+                    detectedLevel = Normalize(UnquoteValue(rest[1..]));
                 }
                 continue;
             }
 
-            if (rest.Length == 0)
+            // -krqlv hd / -krpkg min（空格分隔）：吞掉紧随其后的取值项
+            if (i + 1 < tokens.Count && !tokens[i + 1].StartsWith('-'))
             {
-                // -krqlv hd(空格分隔):吞掉紧随其后的取值项
-                if (i + 1 < tokens.Length && !tokens[i + 1].StartsWith('-'))
+                if (isResource)
                 {
-                    detectedLevel = Normalize(tokens[i + 1]);
-                    i++;
+                    detectedLevel = Normalize(UnquoteValue(tokens[i + 1]));
                 }
-                continue;
+                i++;
             }
-
-            // 形如 -krqlvhd 之类的未知写法:原样保留,不臆测语义
-            kept.Add(token);
         }
 
         return string.Join(' ', kept);
+    }
+
+    private static bool HasExactSwitchPrefix(string token, string switchName, out string rest)
+    {
+        rest = string.Empty;
+        if (!token.StartsWith(switchName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string tail = token[switchName.Length..];
+        if (tail.Length == 0 || tail[0] == '=')
+        {
+            rest = tail;
+            return true;
+        }
+
+        // 形如 -krqlvhd / -krqlvx / -krpkgfoo 之类的非精确写法：不识别为受管开关
+        return false;
+    }
+
+    private static bool IsFullyQuoted(string token) =>
+        token.Length >= 2 && token[0] == '"' && token[^1] == '"';
+
+    private static string UnquoteValue(string value) => IsFullyQuoted(value) ? value[1..^1] : value;
+
+    /// <summary>引号感知分词：只在双引号外按空白切分，保留引号本身。</summary>
+    private static List<string> Tokenize(string input)
+    {
+        var tokens = new List<string>();
+        int start = -1;
+        bool inQuotes = false;
+
+        for (int i = 0; i < input.Length; i++)
+        {
+            char c = input[i];
+            if (c == '"')
+            {
+                inQuotes = !inQuotes;
+            }
+
+            if (char.IsWhiteSpace(c) && !inQuotes)
+            {
+                if (start >= 0)
+                {
+                    tokens.Add(input[start..i]);
+                    start = -1;
+                }
+            }
+            else if (start < 0)
+            {
+                start = i;
+            }
+        }
+
+        if (start >= 0)
+        {
+            tokens.Add(input[start..]);
+        }
+
+        return tokens;
     }
 
     /// <summary>
