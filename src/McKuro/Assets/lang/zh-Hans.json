@@ -542,7 +542,7 @@
   "Launcher.Resume": "继续下载",
   "Launcher.GamePicker": "切换游戏",
   "Launcher.Punish.Name": "战双帕弥什",
-  "Launcher.Punish.Scope": "原目录只读。原地更新和启动请使用库洛启动器。",
+  "Launcher.Punish.Scope": "原目录只读；可直接启动已安装的战双客户端，或全新安装到独立空目录。",
   "Launcher.Punish.Preview": "预检更新",
   "Launcher.Punish.PreviewHint": "预检会获取清单并读取大量本地文件，可能需要较长时间。不下载游戏资源，不修改或删除文件。",
   "Launcher.Punish.Previewing": "正在核对版本和差分清单…",
