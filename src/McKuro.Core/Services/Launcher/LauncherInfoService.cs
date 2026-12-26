@@ -162,6 +162,17 @@ public sealed class LauncherInfoService
             ? BuildNewInformationUrl(host, serverType, language, unixSeconds)
             : BuildLegacyInformationUrl(host, serverType, language, unixSeconds);
 
+    /// <summary>按游戏渠道构造启动器 information.json URL。</summary>
+    public static string BuildInformationUrl(
+        string host, KuroGame game, GameServerType serverType, string language, long unixSeconds)
+    {
+        if (game == KuroGame.Waves) return BuildInformationUrl(host, serverType, language, unixSeconds);
+        if (!HasNewApi(game, serverType)) throw new NotSupportedException($"{game} 尚未配置官方启动器旧接口");
+        var cfg = GetServerConfig(game, serverType);
+        return $"{host}/launcher/app/{cfg.AppId}_{cfg.AppKey}/{cfg.GameId}/{cfg.ServerCode}" +
+               $"/information/{language}.json?_t={unixSeconds}";
+    }
+
     /// <summary>新接口信息 URL:<c>/launcher/app/{appId}_{appKey}/{gameId}/{serverCode}/information/{lang}.json</c>。</summary>
     public static string BuildNewInformationUrl(
         string host, GameServerType serverType, string language, long unixSeconds)
@@ -226,17 +237,24 @@ public sealed class LauncherInfoService
 
     /// <summary>拉取指定服务器的启动器信息;全部失败返回 null。</summary>
     public async Task<LauncherInfo?> GetLauncherInfoAsync(GameServerType serverType, CancellationToken ct = default)
+        => await GetLauncherInfoAsync(KuroGame.Waves, serverType, ct).ConfigureAwait(false);
+
+    /// <summary>拉取指定游戏与渠道的启动器公告、轮播及新闻数据。</summary>
+    public async Task<LauncherInfo?> GetLauncherInfoAsync(
+        KuroGame game, GameServerType serverType, CancellationToken ct = default)
     {
-        var language = GetLanguage(serverType);
+        var language = GetLanguage(game, serverType);
         var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         // 新接口优先:旧地址虽仍可用但已停更(轮播图只剩 2 张,新地址是 4 张)
-        if (HasNewApi(serverType))
+        if (HasNewApi(game, serverType))
         {
             foreach (var host in Hosts)
             {
                 var info = await TryGetJsonAsync(
-                    BuildNewInformationUrl(host, serverType, language, ts),
+                    game == KuroGame.Waves
+                        ? BuildNewInformationUrl(host, serverType, language, ts)
+                        : BuildInformationUrl(host, game, serverType, language, ts),
                     LauncherInfoJsonContext.Default.LauncherInfo, ct).ConfigureAwait(false);
                 // 新接口偶发返回空壳(轮播与公告都空):当成失败继续找,别把页面清空
                 if (info is not null && HasContent(info))
@@ -245,6 +263,9 @@ public sealed class LauncherInfoService
                 }
             }
         }
+
+        // PGR 等新接入游戏尚无旧 appKey 配置；只对鸣潮保留旧接口兜底。
+        if (game != KuroGame.Waves) return null;
 
         // 旧接口兜底
         foreach (var host in Hosts)

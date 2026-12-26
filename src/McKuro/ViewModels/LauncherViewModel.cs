@@ -666,6 +666,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     /// <summary>封面轮播图(官方启动器信息)。</summary>
     public ObservableCollection<SlideshowItem> Slideshows { get; } = [];
+    public bool HasPunishSlides => IsPunishSelected && Slideshows.Count > 0;
 
     /// <summary>轮播图是否显示(可隐藏,参考 Haiyu 左下角卡片)。</summary>
     [ObservableProperty]
@@ -784,6 +785,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private readonly GameProcessMonitor? _gameMonitor;
     private readonly bool? _nativeGameManagementSupported;
     private readonly Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>>? _launcherBackgroundLoader;
+    private readonly Func<KuroGame, GameServerType, CancellationToken, Task<LauncherInfo?>>? _launcherInfoLoader;
 
     /// <summary>本 VM 持有的下载引擎。</summary>
     private DownloadEngine DownloadEngine => _downloadEngine ?? AppServices.Downloader;
@@ -803,7 +805,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
     internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null,
         GameProcessMonitor? gameMonitor = null, bool? nativeGameManagementSupported = null,
         PunishLauncherViewModel? punish = null,
-        Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>>? launcherBackgroundLoader = null)
+        Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>>? launcherBackgroundLoader = null,
+        Func<KuroGame, GameServerType, CancellationToken, Task<LauncherInfo?>>? launcherInfoLoader = null)
     {
         _nativeGameManagementSupported = nativeGameManagementSupported;
         _launcherBackgroundLoader = launcherBackgroundLoader
@@ -811,13 +814,21 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 && nativeGameManagementSupported is null && punish is null
                 ? static (game, server, ct) => AppServices.LauncherInfo.GetLauncherBackgroundAsync(game, server, ct)
                 : null);
+        _launcherInfoLoader = launcherInfoLoader
+            ?? (gameUpdater is null && downloadEngine is null && gameMonitor is null
+                && nativeGameManagementSupported is null && punish is null && launcherBackgroundLoader is null
+                ? static (game, server, ct) => AppServices.LauncherInfo.GetLauncherInfoAsync(game, server, ct)
+                : null);
         Punish = punish ?? new PunishLauncherViewModel(AppServices.Settings, AppServices.PunishVersions,
             NativeGameManagementSupported ? AppServices.PunishInstaller : null);
         Punish.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(Punish.IsInstalling)) NotifyOperationStateChanged();
             if (args.PropertyName == nameof(Punish.ChannelIndex) && IsPunishSelected)
+            {
                 _ = LoadPunishBackgroundAsync(force: true);
+                _ = LoadPunishLauncherInfoAsync(force: true);
+            }
         };
         _gameUpdater = gameUpdater ?? AppServices.GameUpdater;
         _downloadEngine = downloadEngine ?? AppServices.Downloader;

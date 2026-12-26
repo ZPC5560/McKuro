@@ -4,6 +4,7 @@ using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Tower;
 using McKuro.Services;
 
@@ -17,6 +18,16 @@ public sealed class TowerDifficultyItem
     /// <summary>最高难度(difficulty==3)显示赛季刷新倒计时(对齐 WutheringWavesTool TowerView)。</summary>
     public bool ShowSeasonEnd => Difficulty == 3;
     public required List<TowerAreaItem> Areas { get; init; }
+}
+
+/// <summary>战双挑战探索页的周期挑战汇总项。</summary>
+public sealed class PunishChallengeItem
+{
+    public required string Name { get; init; }
+    public required string ProgressText { get; init; }
+    public string? ImageUrl { get; init; }
+    public string RefreshText { get; init; } = "";
+    public bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl);
 }
 
 /// <summary>逆境深塔-区域展示项。</summary>
@@ -288,6 +299,107 @@ public sealed class HologramTierItem
 /// </summary>
 public sealed partial class TowerViewModel : ViewModelBase
 {
+    private int _punishLoadGeneration;
+    private int _gameContextGeneration;
+
+    [ObservableProperty]
+    private bool _isPunishSelected;
+
+    public string PageTitle => IsPunishSelected
+        ? LanguageService.Get("Tower.Punish.Title")
+        : LanguageService.Get("Tower.Title");
+    public bool ShowWavesTowerContent => !IsPunishSelected && HasData;
+    public bool ShowWavesEmptyState => !IsPunishSelected && !HasData;
+
+    public ObservableCollection<PunishChallengeItem> PunishChallenges { get; } = [];
+
+    [ObservableProperty]
+    private string _punishChallengeStatus = "";
+
+    [ObservableProperty]
+    private string _punishExploreStatus = "";
+
+    public void ApplyGlobalGame(bool punish)
+    {
+        if (IsPunishSelected == punish) return;
+        ++_punishLoadGeneration;
+        ++_gameContextGeneration;
+        IsPunishSelected = punish;
+        PunishChallenges.Clear();
+        PunishChallengeStatus = "";
+        PunishExploreStatus = punish ? LanguageService.Get("Tower.Punish.ExploreUnavailable") : "";
+        OnPropertyChanged(nameof(ShowWavesTowerContent));
+        OnPropertyChanged(nameof(ShowWavesEmptyState));
+        OnPropertyChanged(nameof(PageTitle));
+        if (punish)
+        {
+            _autoRefreshTimer?.Stop();
+            IsBusy = false;
+            if (IsPageActive) _ = LoadPunishChallengesAsync();
+        }
+        else if (IsPageActive)
+        {
+            IsBusy = false;
+            _lastLoadedKey = null;
+            _lastLoadAt = DateTime.MinValue;
+            _ = LoadAsync();
+            StartAutoRefresh();
+        }
+    }
+
+    private async Task LoadPunishChallengesAsync()
+    {
+        if (!IsPunishSelected || IsBusy) return;
+        var generation = ++_punishLoadGeneration;
+        IsBusy = true;
+        PunishChallengeStatus = LanguageService.Get("Activity.Loading");
+        try
+        {
+            var account = AppServices.KuroAccounts.Current;
+            if (account is null)
+            {
+                PunishChallengeStatus = LanguageService.Get("Punish.ProgressLoginHint");
+                return;
+            }
+            var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, CancellationToken.None);
+            if (generation != _punishLoadGeneration || !IsPunishSelected) return;
+            var commander = AppServices.PunishCommanders.SelectedFrom(commanders);
+            if (commander is null)
+            {
+                PunishChallengeStatus = LanguageService.Get("Punish.ProgressLoginHint");
+                return;
+            }
+            var daily = await AppServices.Kuro.GetPunishDailyAsync(account, commander, CancellationToken.None);
+            if (generation != _punishLoadGeneration || !IsPunishSelected) return;
+            PunishChallenges.Clear();
+            foreach (var challenge in daily?.Challenges ?? [])
+            {
+                if (challenge is null || string.IsNullOrWhiteSpace(challenge.Name)) continue;
+                PunishChallenges.Add(new PunishChallengeItem
+                {
+                    Name = challenge.Name,
+                    ProgressText = challenge.Display ?? "—",
+                    ImageUrl = challenge.ImageUrl,
+                    RefreshText = challenge.RefreshTimeStamp is > 0
+                        ? DateTimeOffset.FromUnixTimeSeconds(challenge.RefreshTimeStamp.Value).ToLocalTime().ToString("MM-dd HH:mm")
+                        : "",
+                });
+            }
+            PunishChallengeStatus = PunishChallenges.Count > 0
+                ? ""
+                : LanguageService.Get("Tower.Punish.NoChallengeData");
+        }
+        catch (Exception)
+        {
+            if (generation == _punishLoadGeneration && IsPunishSelected)
+                PunishChallengeStatus = LanguageService.Get("Activity.LoadFailed");
+        }
+        finally
+        {
+            if (generation == _punishLoadGeneration) IsBusy = false;
+        }
+    }
+
     /// <summary>页签:0=逆境深塔,1=终焉矩阵,2=海墟,3=全息战略,4=地图探索度。</summary>
     [ObservableProperty]
     private int _selectedTabIndex;
@@ -310,6 +422,12 @@ public sealed partial class TowerViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _hasData;
+
+    partial void OnHasDataChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowWavesTowerContent));
+        OnPropertyChanged(nameof(ShowWavesEmptyState));
+    }
 
     /// <summary>逆境深塔-已解锁(未解锁时页签内显示提示)。</summary>
     [ObservableProperty]
@@ -1035,6 +1153,11 @@ public sealed partial class TowerViewModel : ViewModelBase
             return;
         }
         IsPageActive = active;
+        if (active && IsPunishSelected)
+        {
+            _ = LoadPunishChallengesAsync();
+            return;
+        }
         if (active)
         {
             StartAutoRefresh();
@@ -1185,6 +1308,11 @@ public sealed partial class TowerViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        if (IsPunishSelected)
+        {
+            _ = LoadPunishChallengesAsync();
+            return;
+        }
         _hasLoadedOnce = true;
         if (IsBusy)
         {
@@ -1246,6 +1374,7 @@ public sealed partial class TowerViewModel : ViewModelBase
             return;
         }
         IsBusy = true;
+        var gameGeneration = _gameContextGeneration;
         _hasLoadedOnce = true;
         _lastLoadAt = DateTime.Now;
         _reloadPending = false;
@@ -1254,6 +1383,7 @@ public sealed partial class TowerViewModel : ViewModelBase
             // 记录本轮数据归属的账号键(放在 try 内:取账号失败也要走 finally 复位 IsBusy)
             _lastLoadedKey = _loadingKey = CurrentLoadKey();
             var data = await AppServices.Tower.GetTowerDataAsync(default, seasonOnly, refreshSnapshot);
+            if (gameGeneration != _gameContextGeneration || IsPunishSelected) return;
             var (tower, newTower, slash, error, roleId) =
                 (data.Tower, data.NewTower, data.Slash, data.Error, data.RoleId);
 
@@ -1526,19 +1656,22 @@ public sealed partial class TowerViewModel : ViewModelBase
         catch (Exception ex)
         {
             // 后台静默刷新失败同样不覆盖已有界面:异常文案只在用户主动拉取时显示
-            if (!skipWhenUnchanged)
+            if (gameGeneration == _gameContextGeneration && !IsPunishSelected && !skipWhenUnchanged)
             {
                 StatusText = LanguageService.Format("Status.LoadFailedWith", ex.Message);
             }
         }
         finally
         {
-            IsBusy = false;
-            // 加载期间切了账号并进入了本页:本轮数据属于旧账号,按新账号再拉一轮
-            if (_reloadPending)
+            if (gameGeneration == _gameContextGeneration)
             {
-                _reloadPending = false;
-                _ = LoadAsync();
+                IsBusy = false;
+                // 加载期间切了账号并进入了本页:本轮数据属于旧账号,按新账号再拉一轮
+                if (_reloadPending)
+                {
+                    _reloadPending = false;
+                    _ = LoadAsync();
+                }
             }
         }
     }

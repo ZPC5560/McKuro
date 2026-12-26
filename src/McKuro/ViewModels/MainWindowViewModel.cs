@@ -10,8 +10,16 @@ namespace McKuro.ViewModels;
 /// <summary>导航页条目。</summary>
 public sealed class NavigationItem : ObservableObject
 {
-    public required string Title { get; init; }
-    public string ShortTitle => Key switch
+    private string _title = "";
+    private string? _shortTitleOverride;
+
+    public required string Title
+    {
+        get => _title;
+        init => _title = value;
+    }
+
+    public string ShortTitle => _shortTitleOverride ?? Key switch
     {
         NavigationKeys.Launcher => LanguageService.Format("Nav.Launcher.Short"),
         NavigationKeys.Gacha => LanguageService.Format("Nav.Gacha.Short"),
@@ -21,6 +29,20 @@ public sealed class NavigationItem : ObservableObject
         NavigationKeys.Tower => LanguageService.Format("Nav.Tower.Short"),
         _ => Title,
     };
+
+    public void SetGameTitle(string title, string shortTitle)
+    {
+        if (_title != title)
+        {
+            _title = title;
+            OnPropertyChanged(nameof(Title));
+        }
+        if (_shortTitleOverride != shortTitle)
+        {
+            _shortTitleOverride = shortTitle;
+            OnPropertyChanged(nameof(ShortTitle));
+        }
+    }
     public required Icon Icon { get; init; }
     public required string Key { get; init; }
     public required ViewModelBase ViewModel { get; init; }
@@ -191,6 +213,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var punish = game == KuroGame.Punish;
         foreach (var nav in NavigationItems)
         {
+            if (nav.Key == NavigationKeys.Tower)
+            {
+                nav.SetGameTitle(
+                    LanguageService.Format(punish ? "Nav.ChallengeExplore" : "Nav.Tower"),
+                    LanguageService.Format(punish ? "Nav.ChallengeExplore.Short" : "Nav.Tower.Short"));
+            }
             switch (nav.ViewModel)
             {
                 case HomeViewModel home: home.ApplyGlobalGame((int)game); break;
@@ -198,6 +226,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 case ActivityViewModel activity: activity.ApplyGlobalGame(punish); break;
                 case PlayTimeViewModel playTime: playTime.ApplyGlobalGame(punish); break;
                 case RolesViewModel roles: roles.ApplyGlobalGame(punish); break;
+                case SettingsViewModel settings: settings.ApplyGlobalGame(game); break;
+                case WikiViewModel wiki: wiki.ApplyGlobalGame(game); break;
+                case TowerViewModel tower: tower.ApplyGlobalGame(punish); break;
             }
         }
     }

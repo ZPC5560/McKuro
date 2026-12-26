@@ -18,10 +18,18 @@ public sealed partial class SettingsViewModel
     public IReadOnlyList<string> PackageTypeOptions { get; } =
         [LanguageService.Get("P4.PackageType.Full"), LanguageService.Get("P4.PackageType.Minimal")];
 
-    partial void OnPackageTypeStatusTextChanged(string value) => HasPackageTypeStatus = value.Length > 0;
+    public bool ShowPackageTypeStatus => IsWavesSelected && HasPackageTypeStatus;
+    public bool ShowPackageTypeOptions => IsWavesSelected && SyncPackageTypeToGame;
+
+    partial void OnPackageTypeStatusTextChanged(string value)
+    {
+        HasPackageTypeStatus = value.Length > 0;
+        OnPropertyChanged(nameof(ShowPackageTypeStatus));
+    }
 
     partial void OnSyncPackageTypeToGameChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowPackageTypeOptions));
         if (_suppressPackageTypeChanges) return;
         AppServices.Settings.Current.SyncPackageTypeToGame = value;
         AppServices.Settings.Save();

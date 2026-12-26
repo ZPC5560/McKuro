@@ -31,6 +31,9 @@ public sealed partial class LauncherViewModel
     private GameServerType _loadedPunishBackgroundServer = GameServerType.Unknown;
     private int _punishBackgroundRequestId;
     internal Task PunishBackgroundLoad { get; private set; } = Task.CompletedTask;
+    private GameServerType _loadedPunishInfoServer = GameServerType.Unknown;
+    private int _punishInfoRequestId;
+    internal Task PunishLauncherInfoLoad { get; private set; } = Task.CompletedTask;
 
     public int GameIndex => IsPunishSelected ? 1 : 0;
 
@@ -61,6 +64,7 @@ public sealed partial class LauncherViewModel
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(GameIndex));
+        OnPropertyChanged(nameof(HasPunishSlides));
         NotifyOperationStateChanged();
 
         if (IsPunishSelected)
@@ -112,6 +116,48 @@ public sealed partial class LauncherViewModel
         if ((!_officialPunishBackgroundKnown || _loadedPunishBackgroundServer != server)
             && PunishBackgroundLoad.IsCompleted)
             _ = LoadPunishBackgroundAsync(force: true);
+        _ = LoadPunishLauncherInfoAsync();
+    }
+
+    private Task LoadPunishLauncherInfoAsync(bool force = false)
+    {
+        var server = Punish.CurrentServerType;
+        if (_launcherInfoLoader is null)
+        {
+            Slideshows.Clear();
+            OnPropertyChanged(nameof(HasPunishSlides));
+            _loadedPunishInfoServer = server;
+            return Task.CompletedTask;
+        }
+        if (!force && _loadedPunishInfoServer == server && Slideshows.Count > 0)
+            return Task.CompletedTask;
+
+        var requestId = ++_punishInfoRequestId;
+        Slideshows.Clear();
+        OnPropertyChanged(nameof(HasPunishSlides));
+        PunishLauncherInfoLoad = LoadPunishLauncherInfoCoreAsync(server, requestId);
+        return PunishLauncherInfoLoad;
+    }
+
+    private async Task LoadPunishLauncherInfoCoreAsync(GameServerType server, int requestId)
+    {
+        try
+        {
+            var info = await _launcherInfoLoader!(KuroGame.Punish, server, CancellationToken.None);
+            if (requestId != _punishInfoRequestId || !IsPunishSelected || server != Punish.CurrentServerType)
+                return;
+            Slideshows.Clear();
+            foreach (var slide in info?.Slideshow ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(slide.Url)) Slideshows.Add(slide);
+            }
+            OnPropertyChanged(nameof(HasPunishSlides));
+            _loadedPunishInfoServer = server;
+        }
+        catch (Exception)
+        {
+            // 官方轮播是辅助资讯；接口失败不影响版本检查与启动。
+        }
     }
 
     private Task LoadPunishBackgroundAsync(bool force = false)

@@ -205,10 +205,10 @@
             <StackPanel Spacing="2">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <ic:FluentIcon Icon="BuildingSkyscraper" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
-                    <TextBlock Text="{loc:Localize Key=Tower.Title}" FontSize="24" FontWeight="Bold" />
+                    <TextBlock Text="{Binding PageTitle}" FontSize="24" FontWeight="Bold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="{Binding StatusText}" FontSize="12"
+                    <TextBlock Text="{Binding StatusText}" FontSize="12" IsVisible="{Binding !IsPunishSelected}"
                                Foreground="{DynamicResource SemiColorText2}" />
                 </StackPanel>
             </StackPanel>
@@ -216,14 +216,14 @@
                 <!-- 「更新于 HH:mm:ss」:分数没变时也能确认页面确实在刷新。
                      页面自身会进页刷新 / 可见时每 20 秒拉一次 refreshData 再取数 / 切回窗口刷新,
                      不提供手动刷新按钮(刷新是自动的,用户不需要按)。 -->
-                <TextBlock Text="{Binding LastRefreshText}" FontSize="12"
+                <TextBlock Text="{Binding LastRefreshText}" FontSize="12" IsVisible="{Binding !IsPunishSelected}"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource SemiColorText3}" />
             </StackPanel>
         </Grid>
 
         <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedTabIndex}"
-                    IsVisible="{Binding HasData}"
+                    IsVisible="{Binding ShowWavesTowerContent}"
                     Padding="0" Background="Transparent" FontSize="13">
             <!-- 逆境深塔 -->
             <TabItem Header="{loc:Localize Key=Tower.TabTower}">
@@ -1252,9 +1252,49 @@
             </TabItem>
         </TabControl>
 
+        <!-- 战双没有鸣潮的深塔/海墟接口；沿用同一页壳展示真实周期挑战汇总。 -->
+        <Grid Grid.Row="1" IsVisible="{Binding IsPunishSelected}" RowDefinitions="Auto,*" Margin="8,8,8,8">
+            <Border Grid.Row="0" Classes="section" Padding="18" Margin="0,0,0,12">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="{loc:Localize Key=Punish.PersonalCycleTitle}" FontSize="18" FontWeight="Bold" />
+                    <TextBlock Text="{Binding PunishChallengeStatus}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SemiColorText2}" />
+                    <TextBlock Text="{Binding PunishExploreStatus}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SemiColorText2}" />
+                </StackPanel>
+            </Border>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding PunishChallenges}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PunishChallengeItem">
+                            <Border Background="{DynamicResource SemiColorBg3}" CornerRadius="10"
+                                    Padding="12" Margin="0,0,12,12" Width="260">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                    <Border Width="42" Height="42" CornerRadius="6"
+                                            Background="{DynamicResource SemiColorBg2}" IsVisible="{Binding HasImage}">
+                                        <controls:AsyncImage ImageUrl="{Binding ImageUrl}" Width="42" Height="42" Stretch="UniformToFill" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding RefreshText}" FontSize="11"
+                                                   Foreground="{DynamicResource SemiColorText3}" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="{Binding ProgressText}" FontSize="18" FontWeight="Bold"
+                                               Foreground="{DynamicResource McKuroAccent}" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+
         <!-- 空/未登录状态 -->
         <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"
-                    IsVisible="{Binding !HasData}">
+                    IsVisible="{Binding ShowWavesEmptyState}">
             <TextBlock Text="{loc:Localize Key=Tower.AutoLoadHint}" FontSize="15"
                        Foreground="{DynamicResource SemiColorText2}" HorizontalAlignment="Center" />
         </StackPanel>

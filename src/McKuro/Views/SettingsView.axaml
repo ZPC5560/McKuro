@@ -514,14 +514,17 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.GameDir}" />
+                        <TextBlock Classes="rowDesc" Text="{Binding GameContextTitle}" />
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameDir.Desc}" />
                     </StackPanel>
-                    <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" MinWidth="320"
+                    <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" MinWidth="320"
                           VerticalAlignment="Center">
                         <TextBox Grid.Column="0" Text="{Binding GameRootDir}"
                                  PlaceholderText="{loc:Localize Key=Settings.GameDir.Placeholder}"
                                  VerticalAlignment="Center" />
                         <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}" Command="{Binding BrowseGameDirCommand}" />
+                        <Button Grid.Column="2" Content="{loc:Localize Key=Common.Clear}"
+                                Command="{Binding ClearGameDirCommand}" IsVisible="{Binding IsPunishSelected}" />
                     </Grid>
                 </Grid>
             </Border>
@@ -544,7 +547,7 @@
             </Border>
 
             <!-- P5 托管差分引擎灰度开关(默认关闭走 hpatchz) -->
-            <Border Classes="row">
+            <Border Classes="row" IsVisible="{Binding !IsPunishSelected}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                     <Border Classes="tile">
                         <ic:FluentIcon Icon="Cube" IconVariant="Regular" IconSize="Size20"
@@ -662,28 +665,28 @@
                             <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.LaunchArgs}" />
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.LaunchArgs.Desc}" />
                         </StackPanel>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.Dx11}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
                                           IsChecked="{Binding UseDx11, Mode=TwoWay}" />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.DisableDlss}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
                                           IsChecked="{Binding DisableDlss, Mode=TwoWay}" />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.ResourceLevel}" FontSize="13" VerticalAlignment="Center" />
                             <ComboBox Grid.Column="1" HorizontalAlignment="Left" MinWidth="140"
                                       ItemsSource="{Binding ResourceLevels}"
                                       SelectedIndex="{Binding ResourceLevelIndex, Mode=TwoWay}" />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
                             <TextBlock Text="{loc:Localize Key=P4.SyncSwitch}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left" OnContent="" OffContent=""
                                           IsChecked="{Binding SyncPackageTypeToGame, Mode=TwoWay}" />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding SyncPackageTypeToGame}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding ShowPackageTypeOptions}">
                             <TextBlock Text="{loc:Localize Key=P4.Preference}" FontSize="13" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                 <ComboBox HorizontalAlignment="Left" MinWidth="140" ItemsSource="{Binding PackageTypeOptions}"
@@ -691,7 +694,7 @@
                                 <Button Content="{loc:Localize Key=P4.ApplyNow}" Command="{Binding ApplyPackageTypeSelectionCommand}" />
                             </StackPanel>
                         </Grid>
-                        <TextBlock Text="{Binding PackageTypeStatusText}" IsVisible="{Binding HasPackageTypeStatus}"
+                        <TextBlock Text="{Binding PackageTypeStatusText}" IsVisible="{Binding ShowPackageTypeStatus}"
                                    FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}" />
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Launch.CustomArgs}" FontSize="13" VerticalAlignment="Center" />

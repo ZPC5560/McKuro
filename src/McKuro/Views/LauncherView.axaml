@@ -819,13 +819,24 @@
                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <Grid RowDefinitions="Auto,*,Auto" Margin="16,10,16,0" MinHeight="560">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="10">
-                <StackPanel Spacing="4" VerticalAlignment="Top">
+                 <StackPanel Spacing="4" VerticalAlignment="Top">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.Name}" FontSize="24" FontWeight="SemiBold"
                                Foreground="{DynamicResource McKuroTextOnVideo}"
                                controls:VideoTextChrome.Shadow="True" />
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.Scope}" FontSize="13"
                                Foreground="{DynamicResource McKuroTextOnVideo}" TextWrapping="Wrap" MaxWidth="560"
                                controls:VideoTextChrome.Shadow="True" />
+                    <Border Width="320" Height="100" Margin="0,8,0,0" CornerRadius="10"
+                            Background="{DynamicResource McKuroGlassFill}" ClipToBounds="True"
+                            IsVisible="{Binding HasPunishSlides}">
+                        <Carousel ItemsSource="{Binding Slideshows}">
+                            <Carousel.ItemTemplate>
+                                <DataTemplate x:DataType="game:SlideshowItem">
+                                    <controls:AsyncImage ImageUrl="{Binding Url}" DecodeHeight="200" Stretch="UniformToFill" />
+                                </DataTemplate>
+                            </Carousel.ItemTemplate>
+                        </Carousel>
+                    </Border>
                 </StackPanel>
                 <Grid Grid.Column="1" ColumnDefinitions="Auto,160" ColumnSpacing="12" VerticalAlignment="Top"
                       controls:VideoTextChrome.Shadow="True">
