@@ -26,6 +26,22 @@ internal static class PunishFullManifest
             throw new InvalidDataException("战双正式包信息不完整或与所选渠道不符");
         }
 
+        var (payload, cdn) = await LoadVerifiedAsync(loader, channel, index, pack.IndexFile!, hash, ct).ConfigureAwait(false);
+        try
+        {
+            var manifest = Parse(payload, version, size, cdn + "/" + pack.BaseUrl, ct);
+            return new(channel, version, hash.ToLowerInvariant(), manifest);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidDataException("无法解析战双整包清单", ex);
+        }
+    }
+
+    internal static async Task<(byte[] Payload, string Cdn)> LoadVerifiedAsync(GameManifestLoader loader,
+        GameChannelProfile channel, KuroResourcePackIndex index, string relative, string hash, CancellationToken ct)
+    {
         var cdns = (index.CdnList ?? [])
             .Where(c => c?.Url is { Length: > 0 } && c.P >= 0)
             .OrderBy(c => c.P == 0 ? int.MaxValue : c.P)
@@ -38,7 +54,7 @@ internal static class PunishFullManifest
             byte[] payload;
             try
             {
-                payload = await loader.LoadResourcePackPayloadAsync(cdn + "/" + pack.IndexFile, ct).ConfigureAwait(false);
+                payload = await loader.LoadResourcePackPayloadAsync(cdn + "/" + relative, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
             {
@@ -49,19 +65,10 @@ internal static class PunishFullManifest
             // 只在网络不可用时换源；收到的内容不符合索引时不能改走未锁定的清单。
             ct.ThrowIfCancellationRequested();
             if (!GameManifestLoader.HashMatches(payload, hash))
-                throw new InvalidDataException("战双整包清单 MD5 校验失败");
-            try
-            {
-                var manifest = Parse(payload, version, size, cdn + "/" + pack.BaseUrl, ct);
-                return new(channel, version, hash.ToLowerInvariant(), manifest);
-            }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-            {
-                ct.ThrowIfCancellationRequested();
-                throw new InvalidDataException("无法解析战双整包清单", ex);
-            }
+                throw new InvalidDataException("战双文件清单 MD5 校验失败");
+            return (payload, cdn);
         }
-        throw new InvalidDataException("战双整包清单没有可用的 CDN");
+        throw new InvalidDataException("战双文件清单没有可用的 CDN");
     }
 
     private static bool IsReleasePath(string? path, string prefix, string suffix) =>
@@ -115,11 +122,12 @@ internal static class PunishFullManifest
         return manifest;
     }
 
-    private static GameFileEntry ReadFile(JsonElement row, string baseUrl)
+    internal static GameFileEntry ReadFile(JsonElement row, string baseUrl, string? packageSuffix = null,
+        string? fromFolder = null)
     {
         if (row.ValueKind != JsonValueKind.Object
             || !row.TryGetProperty("dest", out var dest) || dest.ValueKind != JsonValueKind.String
-            || dest.GetString() is not { } path || !IsResourcePath(path)
+            || dest.GetString() is not { } path || !IsResourcePath(path, packageSuffix)
             || !row.TryGetProperty("size", out var length) || length.ValueKind != JsonValueKind.Number
             || !long.TryParse(length.GetRawText(), out var size) || size < 0
             || !row.TryGetProperty("md5", out var hash) || hash.ValueKind != JsonValueKind.String
@@ -128,13 +136,17 @@ internal static class PunishFullManifest
             throw new InvalidDataException("战双资源路径、大小或 MD5 无效");
 
         var hasChunks = row.TryGetProperty("chunkInfos", out var chunks);
-        // 必填的三个字段都已找到，再按属性总数排除重复字段、fromFolder 和其他补丁扩展。
-        if (row.EnumerateObject().Count() != (hasChunks ? 4 : 3))
+        // 仅历史 ZIP 的散文件允许 fromFolder，且必须等于同一正式包已验证的路径。
+        if (fromFolder is not null && (!row.TryGetProperty("fromFolder", out var folder)
+            || folder.ValueKind != JsonValueKind.String || folder.GetString() != fromFolder))
+            throw new InvalidDataException($"战双散文件来源与正式包不符：{path}");
+        if (row.EnumerateObject().Count() != (hasChunks ? 4 : 3) + (fromFolder is null ? 0 : 1))
             throw new InvalidDataException($"战双资源含重复或不支持的字段：{path}");
         var file = new GameFileEntry { Path = path, Url = baseUrl + path, Size = size, Md5 = md5 };
         if (hasChunks)
         {
-            if (chunks.ValueKind != JsonValueKind.Array) throw new InvalidDataException($"战双分片列表无效：{path}");
+            if (chunks.ValueKind != JsonValueKind.Array || chunks.EnumerateArray().Any(chunk => !IsChunk(chunk)))
+                throw new InvalidDataException($"战双分片列表无效：{path}");
             var source = JsonSerializer.Deserialize(row.GetRawText(), GameJsonContext.Default.KuroFileInfo);
             if (source?.ChunkInfos is not { } list || list.Any(c => c is null || !IsMd5(c.Md5)))
                 throw new InvalidDataException($"战双分片 MD5 无效：{path}");
@@ -145,10 +157,18 @@ internal static class PunishFullManifest
         return file;
     }
 
-    private static bool IsMd5(string? text) => text is { Length: 32 } && text.All(char.IsAsciiHexDigit);
+    // 保留历史 offset/size 兼容，但不能让混合或重复的坐标被通用读取器静默覆盖。
+    private static bool IsChunk(JsonElement chunk) => chunk.ValueKind == JsonValueKind.Object
+        && chunk.EnumerateObject().Count() == 3 && chunk.TryGetProperty("md5", out _)
+        && ((chunk.TryGetProperty("start", out _) && chunk.TryGetProperty("end", out _))
+            || (chunk.TryGetProperty("offset", out _) && chunk.TryGetProperty("size", out _)));
 
-    private static bool IsResourcePath(string path)
+    internal static bool IsMd5(string? text) => text is { Length: 32 } && text.All(char.IsAsciiHexDigit);
+
+    internal static bool IsResourcePath(string path, string? packageSuffix = null)
     {
+        if (packageSuffix is not null && (path.Contains('/') || path.Length <= packageSuffix.Length
+            || !path.EndsWith(packageSuffix, StringComparison.Ordinal))) return false;
         // dest 同时用作 Windows 相对路径和 CDN 后缀，不能允许两端有不同的解析结果。
         if (!GameFilePath.IsSafeRelativePath(path)
             || path.Any(c => c < ' ' || c is '\\' or ':' or '"' or '<' or '>' or '|' or '*' or '?' or '#' or '%'))
@@ -168,8 +188,8 @@ internal static class PunishFullManifest
                 || segment.Equals(GameCatalog.WavesExeName, StringComparison.OrdinalIgnoreCase)
                 || segment.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
                 || segment.EndsWith(".krdiff", StringComparison.OrdinalIgnoreCase)
-                || segment.EndsWith(".krpdiff", StringComparison.OrdinalIgnoreCase)
-                || segment.EndsWith(".krzip", StringComparison.OrdinalIgnoreCase))
+                || (packageSuffix != ".krpdiff" && segment.EndsWith(".krpdiff", StringComparison.OrdinalIgnoreCase))
+                || (packageSuffix != ".krzip" && segment.EndsWith(".krzip", StringComparison.OrdinalIgnoreCase)))
                 return false;
         }
         return true;

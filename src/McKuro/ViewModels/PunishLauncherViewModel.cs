@@ -7,7 +7,7 @@ using McKuro.Services;
 
 namespace McKuro.ViewModels;
 
-/// <summary>战双版本检测与独立全新安装。现有游戏目录仅作只读检测。</summary>
+/// <summary>战双版本检测、只读更新预检与独立全新安装。</summary>
 public sealed partial class PunishLauncherViewModel : ViewModelBase
 {
     private readonly ISettingsService _settings;
@@ -116,6 +116,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     private void CancelCheck()
     {
+        ClearUpdatePreview();
         var previous = _pending;
         _pending = null;
         previous?.Cancel();
@@ -157,6 +158,11 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 PunishVersionStatus.Newer => LanguageService.Get("Launcher.Punish.Newer"),
                 _ => LanguageService.Get("Launcher.Punish.Failed"),
             };
+            if (result.Status == PunishVersionStatus.UpdateAvailable)
+            {
+                _updateTarget = (server, root);
+                OnPropertyChanged(nameof(ShowUpdatePreview));
+            }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception)

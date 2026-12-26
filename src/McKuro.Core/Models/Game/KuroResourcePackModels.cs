@@ -75,9 +75,9 @@ public sealed class KuroResourcePack
     [JsonPropertyName("patchType")] public string? PatchType { get; set; }
 
     /// <summary>
-    /// 历史补丁项(预下载包才有,3.8 起):每项是「从 <c>version</c> 升到本包版本」的差异清单。
+    /// 历史补丁项：每项是「从 <c>version</c> 升到本包版本」的差异清单。
     /// <para>
-    /// 预下载要下的正是其中与本地版本精确匹配的那一项,不是整包。
+    /// 正式包也可包含此列表（战双 7.0.0 四服）；只使用与本地版本精确匹配的项。
     /// </para>
     /// </summary>
     [JsonPropertyName("patchConfig")] public List<KuroPatchConfig>? PatchConfig { get; set; }

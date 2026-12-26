@@ -120,6 +120,243 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
+    private sealed class UpdatePreviewHandler : HttpMessageHandler
+    {
+        private const string Prefix = "launcher/game/G148/10003/7.0.0/a/default/";
+        private const string Exe = """{"dest":"PGR.exe","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}""";
+        private const string Package = "4.9.0_7.0.0_group_0_1796899899563.krpdiff";
+        private const string Full = $$"""
+            {"resource":[{{Exe}},{"dest":"extra.bin","size":5,"md5":"5d41402abc4b2a76b9719d911017c592"}]}
+            """;
+        private const string GroupPatch = $$"""
+            {"resource":[{"dest":"{{Package}}","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}],
+             "applyTypes":["group"],"deleteFiles":["retired.bin"],
+             "groupInfos":[{"dest":"{{Package}}","srcFiles":[],"dstFiles":[{{Exe}}]}]}
+            """;
+        private const string ArchivePatch = $$"""
+            {"resource":[{"dest":"0.krzip","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}],
+             "deleteFiles":[],"zipInfos":[{"dest":"0.krzip","entries":[{{Exe}}]}]}
+            """;
+        internal bool UseArchive { get; set; }
+        private string Patch => UseArchive ? ArchivePatch : GroupPatch;
+
+        internal int IndexCount;
+        internal int ManifestCount;
+        internal int AssetCount;
+        internal TaskCompletionSource? DelayNextIndex { get; set; }
+        internal CancellationToken DelayedToken { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            static HttpResponseMessage Ok(string text) => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(text) };
+            static string Hash(string text) => Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/index.json", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref IndexCount);
+                if (DelayNextIndex is { } response)
+                {
+                    DelayNextIndex = null;
+                    DelayedToken = ct;
+                    await response.Task; // 即使取消也让旧请求迟到，验证返回结果和 finally 的归属。
+                }
+                return Ok($$$"""
+                    {"cdnList":[{"url":"https://zspms-alicdn-gamestarter.kurogame.com/","P":1}],
+                     "config":{"keyFileCheckList":["PGR.exe"]},"bundles":{"default":{"resourcePacks":["default"]}},
+                     "resourcePacks":{"default":{"version":"7.0.0","size":8,"unCompressSize":8,
+                       "indexFile":"{{{Prefix}}}indexFile.json","indexFileMd5":"{{{Hash(Full)}}}",
+                       "baseUrl":"launcher/game/G148/10003/7.0.0/b/zip/","patchType":"patch",
+                       "patchConfig":[{"version":"4.9.0","size":3,"unCompressSize":3,"indexFileMd5":"{{{Hash(Patch)}}}",
+                         "indexFile":"{{{Prefix}}}4.9.0/indexFile.json","baseUrl":"{{{Prefix}}}4.9.0/resources"}]}}
+                    }
+                    """);
+            }
+            if (path == "/" + Prefix + "indexFile.json" || path == "/" + Prefix + "4.9.0/indexFile.json")
+            {
+                Interlocked.Increment(ref ManifestCount);
+                return Ok(path == "/" + Prefix + "indexFile.json" ? Full : Patch);
+            }
+            Interlocked.Increment(ref AssetCount);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        }
+    }
+
+    private static string CreatePunishInstallation(DirectoryInfo temp, string version)
+    {
+        var root = temp.CreateSubdirectory(version).FullName;
+        File.WriteAllText(Path.Combine(root, "PGR.exe"), "old");
+        File.WriteAllText(Path.Combine(root, "retired.bin"), "keep");
+        File.WriteAllText(Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName), $$$"""
+            {"appId":"10012","bundles":{"default":{"version":"{{{version}}}","resourcePacks":["default"]}}
+            }
+            """);
+        return root;
+    }
+
+    [AvaloniaFact]
+    public async Task PunishUpdatePreview_OnlyOnClick_CanCancelAndShowsReadOnlyEstimate()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-preview-ui-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        var root = CreatePunishInstallation(temp, "4.9.0");
+        settings.Current.ForGame(KuroGame.Punish).GameRootDir = root;
+        var handler = new UpdatePreviewHandler();
+        var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(handler);
+        var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
+        var installer = new PunishFullInstaller(probe, new DownloadEngine(http), new UpdateInstaller(), settings);
+        var page = new PunishLauncherViewModel(settings, probe, installer);
+        var updater = new FakeUpdater();
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page);
+        var view = new LauncherView { DataContext = vm };
+        var window = new Window { Width = 820, Height = 860, Content = view };
+        try
+        {
+            window.Show();
+            var game = view.FindControl<ComboBox>("LauncherGamePicker")!;
+            var preview = view.FindControl<Button>("PunishPreviewButton")!;
+            var cancel = view.FindControl<Button>("PunishCancelPreviewButton")!;
+            var summary = view.FindControl<TextBlock>("PunishPreviewSummary")!;
+            game.SelectedIndex = 1;
+            await WaitUntilAsync(() => page.CanCheck && page.LocalVersion == "4.9.0");
+            Assert.True(preview.IsEffectivelyVisible && preview.IsEffectivelyEnabled);
+            Assert.Equal(1, handler.IndexCount);
+            Assert.Equal(0, handler.ManifestCount);
+            Assert.False(summary.IsEffectivelyVisible);
+
+            handler.DelayNextIndex = delayed;
+            Click(window, preview);
+            Assert.True(cancel.IsEffectivelyVisible);
+            Assert.False(view.FindControl<Button>("PunishCheckButton")!.IsEffectivelyEnabled);
+            Assert.True(game.IsEffectivelyEnabled);
+            Click(window, cancel);
+            Assert.True(handler.DelayedToken.IsCancellationRequested);
+            delayed.SetResult();
+            await page.PreviewUpdateCommand.ExecutionTask!;
+            Assert.Equal(LanguageService.Get("Launcher.Punish.PreviewCanceled"), summary.Text);
+            Assert.Equal(0, handler.ManifestCount);
+
+            Click(window, preview);
+            await page.PreviewUpdateCommand.ExecutionTask!;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(summary.IsEffectivelyVisible);
+            Assert.Contains("4.9.0 → 7.0.0", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("差分 1 组", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("组外需从正式包补齐 1 个文件，删除清单 1 项（不执行）", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("预计下载 8 B（差分 3 B + 原文件 5 B）", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("预计额外空间峰值 11 B（下载缓存 + 分批合成 3 B）", summary.Text, StringComparison.Ordinal);
+            Assert.False(view.FindControl<Button>("PunishConfirmButton")!.IsEffectivelyVisible);
+            Assert.False(view.FindControl<Button>("PunishPrepareButton")!.IsEffectivelyVisible);
+            Assert.False(page.CanConfirm);
+            Assert.Equal(2, handler.ManifestCount);
+            Assert.Equal(0, handler.AssetCount);
+            Assert.Equal("old", File.ReadAllText(Path.Combine(root, "PGR.exe")));
+            Assert.Equal("keep", File.ReadAllText(Path.Combine(root, "retired.bin")));
+            Assert.False(File.Exists(Path.Combine(root, "extra.bin")));
+            Assert.Equal(0, updater.InstallCalls);
+            Assert.Equal(0, updater.LaunchCalls);
+
+            handler.UseArchive = true;
+            Click(window, preview);
+            await page.PreviewUpdateCommand.ExecutionTask!;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("共 1 个压缩包：需下载 1 个，可跳过 0 个", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("预计下载 8 B（压缩包 3 B + 散文件 5 B）", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("下载缓存 + 解压 3 B", summary.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("分批合成", summary.Text, StringComparison.Ordinal);
+            Assert.Equal(0, handler.AssetCount);
+
+            page.SetDirectory(CreatePunishInstallation(temp, "7.0.0"));
+            Assert.False(preview.IsEffectivelyVisible);
+            await WaitUntilAsync(() => page.CanCheck && page.LocalVersion == "7.0.0");
+            Assert.False(preview.IsEffectivelyVisible);
+            Assert.Empty(page.UpdatePreviewSummary);
+            await page.PreviewUpdateCommand.ExecuteAsync(null);
+            Assert.Equal(5, handler.IndexCount);
+        }
+        finally
+        {
+            vm.SetPageActive(false);
+            delayed.TrySetResult();
+            if (page.PreviewUpdateCommand.ExecutionTask is { } task) await task;
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PunishUpdatePreview_LateResponsesCannotReplaceNewSelectionOrStopInstallPreflight()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-preview-late-");
+        LanguageService.Load("zh-Hans");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        settings.Current.ForGame(KuroGame.Punish).GameRootDir = CreatePunishInstallation(temp, "4.8.0");
+        var handler = new UpdatePreviewHandler();
+        using var http = new HttpClient(handler);
+        var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
+        var installer = new PunishFullInstaller(probe, new DownloadEngine(http), new UpdateInstaller(), settings);
+        var picker = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = new PunishLauncherViewModel(settings, probe, installer) { PickInstallFolder = () => picker.Task };
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            page.OnNavigatedTo();
+            await WaitUntilAsync(() => page.CanCheck && page.ShowUpdatePreview);
+            // 4.8.0 不适用仅为 4.9.0 发布的分组补丁；不应为此访问资源 CDN。
+            await page.PreviewUpdateCommand.ExecuteAsync(null);
+            Assert.Equal(LanguageService.Get("Launcher.Punish.PreviewRejected"), page.UpdatePreviewSummary);
+            Assert.Equal(2, handler.IndexCount);
+            Assert.Equal(0, handler.ManifestCount);
+
+            handler.DelayNextIndex = first;
+            var oldChannel = page.PreviewUpdateCommand.ExecuteAsync(null);
+            Assert.True(page.IsPreparing);
+            page.ChannelIndex = 1;
+            Assert.True(handler.DelayedToken.IsCancellationRequested);
+            await WaitUntilAsync(() => page.CanCheck);
+            Assert.False(page.ShowUpdatePreview);
+            var preparing = page.PrepareInstallCommand.ExecuteAsync(null);
+            Assert.True(page.IsPreparing);
+            first.SetResult();
+            await oldChannel;
+            Assert.True(page.IsPreparing);
+            Assert.Empty(page.UpdatePreviewSummary);
+            picker.SetResult(null);
+            await preparing;
+
+            page.ChannelIndex = 0;
+            await WaitUntilAsync(() => page.CanCheck && page.ShowUpdatePreview);
+            handler.DelayNextIndex = second;
+            var oldPage = page.PreviewUpdateCommand.ExecuteAsync(null);
+            Assert.False(handler.DelayedToken.IsCancellationRequested);
+            page.SetPageActive(false);
+            Assert.True(handler.DelayedToken.IsCancellationRequested);
+            Assert.False(page.ShowUpdatePreview);
+            page.OnNavigatedTo();
+            await WaitUntilAsync(() => page.CanCheck && page.ShowUpdatePreview);
+            second.SetResult();
+            await oldPage;
+            Assert.Empty(page.UpdatePreviewSummary);
+            Assert.Equal(LanguageService.Format("Launcher.NewVersion", "7.0.0"), page.Status);
+            Assert.Equal(0, handler.ManifestCount);
+            Assert.Equal(0, handler.AssetCount);
+        }
+        finally
+        {
+            page.SetPageActive(false);
+            first.TrySetResult();
+            second.TrySetResult();
+            picker.TrySetResult(null);
+            if (page.PreviewUpdateCommand.ExecutionTask is { } preview) await preview;
+            if (page.PrepareInstallCommand.ExecutionTask is { } preparing) await preparing;
+            temp.Delete(recursive: true);
+        }
+    }
+
     private sealed class FullInstallHandler : HttpMessageHandler
     {
         internal int DownloadCount;

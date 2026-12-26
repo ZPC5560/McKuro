@@ -17,8 +17,8 @@ public enum PunishVersionStatus
 public sealed record PunishVersionResult(
     PunishVersionStatus Status, string? ServerVersion = null, string? InstalledVersion = null);
 
-/// <summary>战双正式版索引。仅显式获取整包时才访问资源 CDN。</summary>
-public sealed class PunishVersionProbe(IGameCatalog catalog, GameManifestLoader loader)
+/// <summary>战双正式版索引。仅显式预检或安装才访问资源 CDN。</summary>
+public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifestLoader loader)
 {
     public GameProfile Profile { get; } = catalog.Get(KuroGame.Punish);
 

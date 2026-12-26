@@ -21,7 +21,8 @@ internal static class InstallSpace
         return Math.Max(0, file.Size - ReusableBytes(path + ".part"));
     }
 
-    internal static PatchBatch[] Batches(string root, IReadOnlyList<GamePatchGroup> groups)
+    internal static PatchBatch[] Batches(string root, IReadOnlyList<GamePatchGroup> groups,
+        Func<string, long>? reclaimable = null)
     {
         // 以规范化后的游戏路径为键。共享源、跨组读写(含环)必须在同一提交边界内。
         var last = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -63,7 +64,7 @@ internal static class InstallSpace
                     output = checked(output + Math.Max(0, file.Size));
                 }
             }
-            batches.Add(new PatchBatch([.. batch], [.. sources], output, sources.Sum(ReusableBytes)));
+            batches.Add(new PatchBatch([.. batch], [.. sources], output, sources.Sum(reclaimable ?? ReusableBytes)));
             start = end + 1;
         }
         // 先做释放空间的批次(小输出优先),再做增长批次(大旧文件优先)。

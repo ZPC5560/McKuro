@@ -801,7 +801,7 @@
             </Grid>
         </Grid>
     </Grid>
-    <!-- 战双只允许独立目录全新安装，不复用鸣潮进度、公告和启动菜单。 -->
+    <!-- 战双仅允许对已有目录作只读检查；全新安装使用独立目录。 -->
     <ScrollViewer x:Name="PunishSurface" IsVisible="{Binding IsPunishSelected}" VerticalScrollBarVisibility="Auto" Margin="24,108,24,24">
         <Border Classes="mcPanel" MaxWidth="560" Padding="26" CornerRadius="16"
                 VerticalAlignment="Center" HorizontalAlignment="Stretch">
@@ -844,6 +844,19 @@
                     <TextBlock Text="{Binding Punish.Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button x:Name="PunishCheckButton" Grid.Column="1" Classes="primary" Content="{loc:Localize Key=Common.CheckUpdate}"
                             IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
+                </Grid>
+                <Grid IsVisible="{Binding Punish.ShowUpdatePreview}" ColumnDefinitions="*,Auto" ColumnSpacing="16"
+                      RowDefinitions="Auto,Auto" RowSpacing="10">
+                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.PreviewHint}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SemiColorText2}" FontSize="13" VerticalAlignment="Center" />
+                    <Button x:Name="PunishPreviewButton" Grid.Column="1" Content="{loc:Localize Key=Launcher.Punish.Preview}"
+                            IsVisible="{Binding !Punish.ShowStop}" IsEnabled="{Binding Punish.CanCheck}"
+                            Command="{Binding Punish.PreviewUpdateCommand}" />
+                    <Button x:Name="PunishCancelPreviewButton" Grid.Column="1" Content="{loc:Localize Key=Launcher.Punish.Stop}"
+                            IsVisible="{Binding Punish.ShowStop}" Command="{Binding Punish.StopInstallCommand}" />
+                    <TextBlock x:Name="PunishPreviewSummary" Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap"
+                               Text="{Binding Punish.UpdatePreviewSummary}"
+                               IsVisible="{Binding Punish.UpdatePreviewSummary, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
                 </Grid>
                 <Grid IsVisible="{Binding Punish.ShowInstall}" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.InstallHint}" TextWrapping="Wrap"
