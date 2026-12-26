@@ -285,7 +285,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </para>
     /// </summary>
     public bool IsOperationRunning =>
-        IsBusy || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack;
+        IsBusy || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack || Punish.IsInstalling;
 
     /// <summary>能否发起新的长操作(菜单项「检查更新」与安装按钮的 IsEnabled)。</summary>
     public bool CanStartOperation => !IsPunishSelected && !IsOperationRunning;
@@ -797,16 +797,21 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <param name="downloadEngine">仅测试可注入独立下载引擎(含暂停门)。</param>
     /// <param name="gameMonitor">仅测试可注入受控进程监控。</param>
     /// <param name="nativeGameManagementSupported">仅测试用独立能力快照，生产仍使用当前平台能力。</param>
-    /// <param name="punish">可注入隔离的战双版本页；它不持有可写更新器。</param>
+    /// <param name="punish">可注入隔离的战双页，不共享鸣潮的安装和下载状态。</param>
     internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null,
         GameProcessMonitor? gameMonitor = null, bool? nativeGameManagementSupported = null,
         PunishLauncherViewModel? punish = null)
     {
-        Punish = punish ?? new PunishLauncherViewModel(AppServices.Settings, AppServices.PunishVersions);
+        _nativeGameManagementSupported = nativeGameManagementSupported;
+        Punish = punish ?? new PunishLauncherViewModel(AppServices.Settings, AppServices.PunishVersions,
+            NativeGameManagementSupported ? AppServices.PunishInstaller : null);
+        Punish.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Punish.IsInstalling)) NotifyOperationStateChanged();
+        };
         _gameUpdater = gameUpdater ?? AppServices.GameUpdater;
         _downloadEngine = downloadEngine ?? AppServices.Downloader;
         _gameMonitor = gameMonitor;
-        _nativeGameManagementSupported = nativeGameManagementSupported;
         if (_gameMonitor is not null)
         {
             _gameMonitor.StateChanged += OnGameSessionStateChanged;
@@ -2228,7 +2233,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
     }
 
-    private static string FormatSize(long bytes)
+    internal static string FormatSize(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB"];
         double size = bytes;

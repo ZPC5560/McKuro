@@ -7,7 +7,7 @@ using McKuro.Services;
 
 namespace McKuro.ViewModels;
 
-/// <summary>战双只读页。只持有版本探测器和应用设置，不接触鸣潮更新器、进程或下载状态。</summary>
+/// <summary>战双版本检测与独立全新安装。现有游戏目录仅作只读检测。</summary>
 public sealed partial class PunishLauncherViewModel : ViewModelBase
 {
     private readonly ISettingsService _settings;
@@ -18,10 +18,11 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     private int _selectionGeneration;
     private bool _active;
 
-    internal PunishLauncherViewModel(ISettingsService settings, PunishVersionProbe probe)
+    internal PunishLauncherViewModel(ISettingsService settings, PunishVersionProbe probe, PunishFullInstaller? installer = null)
     {
         _settings = settings;
         _probe = probe;
+        _installer = installer;
         _channels = probe.Profile.Channels.Keys.Order().ToArray();
         ChannelNames = _channels.Select(channel => LanguageService.Get($"Server.{channel}")).ToArray();
     }
@@ -34,12 +35,14 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         get => Array.IndexOf(_channels, Profile.ServerType);
         set
         {
-            if (!_active || value < 0 || value >= _channels.Length || value == ChannelIndex) return;
+            if (!_active || IsInstalling || value < 0 || value >= _channels.Length || value == ChannelIndex) return;
+            ResetPreview();
             ++_selectionGeneration;
             Profile.ServerType = _channels[value];
             _settings.Save();
             OnPropertyChanged();
             OnPropertyChanged(nameof(GameRootDir));
+            OnPropertyChanged(nameof(ShowInstall));
             _ = CheckAsync();
         }
     }
@@ -56,6 +59,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         {
             ++_selectionGeneration;
             CancelCheck();
+            if (!IsInstalling) ResetPreview();
         }
     }
 
@@ -64,13 +68,15 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         SetPageActive(true);
         OnPropertyChanged(nameof(ChannelIndex));
         OnPropertyChanged(nameof(GameRootDir));
+        OnPropertyChanged(nameof(ShowInstall));
+        if (IsInstalling) return;
         _ = CheckAsync();
     }
 
     [RelayCommand]
     private async Task BrowseAsync()
     {
-        if (!_active || ChannelIndex < 0 || Avalonia.Application.Current?.ApplicationLifetime is not
+        if (!_active || IsInstalling || ChannelIndex < 0 || Avalonia.Application.Current?.ApplicationLifetime is not
             Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner }) return;
 
         var generation = _selectionGeneration;
@@ -98,11 +104,13 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     internal void SetDirectory(string root)
     {
-        if (!_active || ChannelIndex < 0) return;
+        if (!_active || IsInstalling || ChannelIndex < 0) return;
+        ResetPreview();
         ++_selectionGeneration;
         Profile.GameRootDir = root;
         _settings.Save();
         OnPropertyChanged(nameof(GameRootDir));
+        OnPropertyChanged(nameof(ShowInstall));
         _ = CheckAsync();
     }
 
@@ -117,7 +125,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task CheckAsync()
     {
-        if (!_active) return;
+        if (!_active || IsInstalling) return;
+        ResetPreview();
         CancelCheck();
         ServerVersion = LocalVersion = "—";
         if (ChannelIndex < 0)

@@ -801,23 +801,24 @@
             </Grid>
         </Grid>
     </Grid>
-    <!-- 战双没有可写操作；不把鸣潮的进度、公告、启动菜单复用为战双页面。 -->
+    <!-- 战双只允许独立目录全新安装，不复用鸣潮进度、公告和启动菜单。 -->
     <ScrollViewer x:Name="PunishSurface" IsVisible="{Binding IsPunishSelected}" VerticalScrollBarVisibility="Auto" Margin="24,108,24,24">
         <Border Classes="mcPanel" MaxWidth="560" Padding="26" CornerRadius="16"
                 VerticalAlignment="Center" HorizontalAlignment="Stretch">
             <StackPanel Spacing="16">
                 <StackPanel Spacing="5">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.Name}" FontSize="24" FontWeight="SemiBold" />
-                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.ReadOnly}" FontSize="13"
+                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.Scope}" FontSize="13"
                                Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
                 </StackPanel>
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Text="{loc:Localize Key=Settings.Server}" VerticalAlignment="Center" />
                     <ComboBox x:Name="PunishChannelPicker" Grid.Column="1" Width="160"
+                              IsEnabled="{Binding !Punish.IsInstalling}"
                               AutomationProperties.Name="{loc:Localize Key=Settings.Server}"
                               ItemsSource="{Binding Punish.ChannelNames}" SelectedIndex="{Binding Punish.ChannelIndex, Mode=TwoWay}" />
                 </Grid>
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsEnabled="{Binding !Punish.IsInstalling}">
                     <TextBox Text="{Binding Punish.GameRootDir, Mode=OneWay}" IsReadOnly="True"
                              PlaceholderText="{loc:Localize Key=Launcher.Punish.PickFolder}"
                              AutomationProperties.Name="{loc:Localize Key=Launcher.Punish.PickFolder}"
@@ -842,7 +843,23 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <TextBlock Text="{Binding Punish.Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button x:Name="PunishCheckButton" Grid.Column="1" Classes="primary" Content="{loc:Localize Key=Common.CheckUpdate}"
-                            IsEnabled="{Binding !Punish.IsChecking}" Command="{Binding Punish.CheckCommand}" />
+                            IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
+                </Grid>
+                <Grid IsVisible="{Binding Punish.ShowInstall}" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.InstallHint}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SemiColorText2}" FontSize="13" />
+                    <TextBlock x:Name="PunishPlan" Grid.Row="1" Text="{Binding Punish.InstallSummary}" TextWrapping="Wrap"
+                               IsVisible="{Binding Punish.InstallSummary, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                    <ProgressBar Grid.Row="2" Minimum="0" Maximum="100" Value="{Binding Punish.InstallPercent}"
+                                 IsVisible="{Binding Punish.ShowStop}" Height="6" />
+                    <WrapPanel Grid.Row="3" Orientation="Horizontal">
+                        <Button x:Name="PunishPrepareButton" Content="{loc:Localize Key=Launcher.Punish.Prepare}" Margin="0,0,8,4"
+                                IsVisible="{Binding !Punish.ShowStop}" IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.PrepareInstallCommand}" />
+                        <Button x:Name="PunishConfirmButton" Content="{loc:Localize Key=Launcher.Punish.Confirm}" Classes="primary"
+                                IsVisible="{Binding Punish.CanConfirm}" Command="{Binding Punish.ConfirmInstallCommand}" />
+                        <Button x:Name="PunishStopButton" Content="{loc:Localize Key=Launcher.Punish.Stop}"
+                                IsVisible="{Binding Punish.ShowStop}" Command="{Binding Punish.StopInstallCommand}" />
+                    </WrapPanel>
                 </Grid>
             </StackPanel>
         </Border>

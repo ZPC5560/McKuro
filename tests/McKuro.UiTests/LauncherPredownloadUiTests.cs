@@ -120,6 +120,164 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
+    private sealed class FullInstallHandler : HttpMessageHandler
+    {
+        internal int DownloadCount;
+        internal int ManifestCount;
+        internal TaskCompletionSource AllowDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            const string cdn = "https://zspms-alicdn-gamestarter.kurogame.com/";
+            const string prefix = "launcher/game/G148/10003/7.0.0/";
+            const string manifest = """{"resource":[{"dest":"PGR.exe","size":3,"md5":"900150983cd24fb0d6963f7d28e17f72"}]}""";
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(manifest)));
+            var url = request.RequestUri!.AbsoluteUri;
+            static HttpResponseMessage Ok(string text) => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(text) };
+            if (url.EndsWith("/index.json", StringComparison.Ordinal)) return Ok($$$"""
+                {"cdnList":[{"url":"{{{cdn}}}","P":1}],"config":{"keyFileCheckList":["PGR.exe"]},
+                 "bundles":{"default":{"resourcePacks":["default"]}},
+                 "resourcePacks":{"default":{"version":"7.0.0","size":3,"unCompressSize":3,
+                   "indexFile":"{{{prefix}}}a/default/indexFile.json","indexFileMd5":"{{{hash}}}","baseUrl":"{{{prefix}}}b/zip/"}}
+                }
+                """);
+            if (url == cdn + prefix + "a/default/indexFile.json")
+            {
+                Interlocked.Increment(ref ManifestCount);
+                return Ok(manifest);
+            }
+            Assert.Equal(cdn + prefix + "b/zip/PGR.exe", url);
+            Interlocked.Increment(ref DownloadCount);
+            await AllowDownload.Task.WaitAsync(ct);
+            return Ok("abc");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PunishPreflight_LatePickerAfterLeavingCannotCreateAConfirmation()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-picker-late-");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        var handler = new FullInstallHandler();
+        using var http = new HttpClient(handler);
+        var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
+        var installer = new PunishFullInstaller(probe, new DownloadEngine(http), new UpdateInstaller(), settings);
+        var selection = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = new PunishLauncherViewModel(settings, probe, installer) { PickInstallFolder = () => selection.Task };
+        try
+        {
+            page.OnNavigatedTo();
+            await WaitUntilAsync(() => page.CanCheck);
+            var preparing = page.PrepareInstallCommand.ExecuteAsync(null);
+            Assert.True(page.IsPreparing);
+            page.SetPageActive(false);
+            page.OnNavigatedTo();
+            selection.SetResult(temp.FullName);
+            await preparing;
+            await page.ConfirmInstallCommand.ExecuteAsync(null);
+            Assert.False(page.CanConfirm);
+            Assert.Equal(0, handler.ManifestCount);
+            Assert.Equal(0, handler.DownloadCount);
+            Assert.Empty(temp.EnumerateFileSystemInfos());
+        }
+        finally
+        {
+            page.SetPageActive(false);
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PunishFullInstall_RequiresFreshConfirmation_StopsAndResumesOnlySelectedChannel()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-install-ui-");
+        var parent = temp.CreateSubdirectory("empty");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        var handler = new FullInstallHandler();
+        using var http = new HttpClient(handler);
+        var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
+        var installer = new PunishFullInstaller(probe, new DownloadEngine(http), new UpdateInstaller(), settings);
+        var page = new PunishLauncherViewModel(settings, probe, installer)
+        {
+            PickInstallFolder = () => Task.FromResult<string?>(parent.FullName),
+        };
+        var updater = new FakeUpdater();
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page);
+        var view = new LauncherView { DataContext = vm };
+        var window = new Window { Width = 820, Height = 860, Content = view };
+        try
+        {
+            window.Show();
+            var game = view.FindControl<ComboBox>("LauncherGamePicker")!;
+            var channel = view.FindControl<ComboBox>("PunishChannelPicker")!;
+            var prepare = view.FindControl<Button>("PunishPrepareButton")!;
+            var confirm = view.FindControl<Button>("PunishConfirmButton")!;
+            var stop = view.FindControl<Button>("PunishStopButton")!;
+            game.SelectedIndex = 1;
+            await WaitUntilAsync(() => page.CanCheck);
+            Assert.Equal(0, handler.ManifestCount);
+            Assert.False(confirm.IsEffectivelyVisible);
+            Click(window, prepare);
+            await WaitUntilAsync(() => !page.IsPreparing);
+            Assert.True(confirm.IsEffectivelyVisible, page.InstallSummary);
+            var target = Path.Combine(parent.FullName, "PGR-10012");
+            Assert.Contains(target, view.FindControl<TextBlock>("PunishPlan")!.Text, StringComparison.Ordinal);
+            Assert.Empty(parent.EnumerateFileSystemInfos());
+            Assert.Equal(0, handler.DownloadCount);
+            channel.SelectedIndex = 1;
+            channel.SelectedIndex = 0;
+            await WaitUntilAsync(() => page.CanCheck);
+            await page.ConfirmInstallCommand.ExecuteAsync(null);
+            Assert.False(confirm.IsEffectivelyVisible);
+            Assert.Equal(0, handler.DownloadCount);
+            Click(window, prepare);
+            await WaitUntilAsync(() => page.CanConfirm && !page.IsPreparing);
+            Click(window, confirm);
+            await WaitUntilAsync(() => handler.DownloadCount == 1);
+            Assert.False(game.IsEffectivelyEnabled);
+            Assert.False(channel.IsEffectivelyEnabled);
+            Assert.False(Directory.Exists(target));
+            vm.GameIndex = 0;
+            page.ChannelIndex = 1;
+            Assert.Equal(1, vm.GameIndex);
+            Assert.Equal(0, page.ChannelIndex);
+            Click(window, stop);
+            await WaitUntilAsync(() => !page.IsInstalling);
+            Assert.Empty(page.GameRootDir);
+            Assert.False(Directory.Exists(target));
+            Assert.Equal(LanguageService.Get("Launcher.Punish.Stopped"), page.InstallSummary);
+            handler.AllowDownload.SetResult();
+            Click(window, prepare);
+            await WaitUntilAsync(() => page.CanConfirm && !page.IsPreparing);
+            Click(window, confirm);
+            await WaitUntilAsync(() => !page.IsInstalling);
+            Assert.Equal(target, page.GameRootDir);
+            Assert.Equal("abc", File.ReadAllText(Path.Combine(target, "PGR.exe")));
+            Assert.False(prepare.IsEffectivelyVisible);
+            Assert.True(game.IsEffectivelyEnabled);
+            settings.Reload();
+            Assert.Equal(target, settings.Current.ForGame(KuroGame.Punish).GameRootDir);
+            Assert.Empty(settings.Current.GameRootDir);
+            Assert.Equal(0, updater.InstallCalls);
+            await page.CheckCommand.ExecuteAsync(null);
+            Assert.Equal("7.0.0", page.LocalVersion);
+            channel.SelectedIndex = 1;
+            Assert.Empty(page.GameRootDir);
+            Assert.True(prepare.IsEffectivelyVisible);
+        }
+        finally
+        {
+            handler.AllowDownload.TrySetResult();
+            if (page.ConfirmInstallCommand.ExecutionTask is { } task) await task;
+            vm.SetPageActive(false);
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     public async Task GamePicker_IsolatesReadOnlyChannelsAndRejectsStaleWavesCommands()
     {

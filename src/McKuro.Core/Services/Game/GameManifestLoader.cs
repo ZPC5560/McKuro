@@ -313,11 +313,17 @@ public sealed class GameManifestLoader
         string indexUrl,
         CancellationToken ct = default)
     {
+        var payload = await LoadResourcePackPayloadAsync(indexUrl, ct).ConfigureAwait(false);
+        return JsonSerializer.Deserialize(payload, GameJsonContext.Default.KuroResourcePackIndex);
+    }
+
+    // 两款游戏共用分包协议的传输层。indexFileMd5 针对解压后的原始字节，而非传输体或重写后的 JSON。
+    internal async Task<byte[]> LoadResourcePackPayloadAsync(string indexUrl, CancellationToken ct)
+    {
         using var response = await _http.GetAsync(indexUrl, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var payload = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-        payload = DecompressIfNeeded(payload, response);
-        return JsonSerializer.Deserialize(payload, GameJsonContext.Default.KuroResourcePackIndex);
+        return DecompressIfNeeded(payload, response);
     }
 
     /// <summary>
@@ -1006,10 +1012,7 @@ public sealed class GameManifestLoader
         try
         {
             var indexUrl = cdnUrl.TrimEnd('/') + "/" + pack.IndexFile.TrimStart('/');
-            using var response = await _http.GetAsync(indexUrl, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var payload = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            payload = DecompressIfNeeded(payload, response);
+            var payload = await LoadResourcePackPayloadAsync(indexUrl, ct).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(pack.IndexFileMd5) && !HashMatches(payload, pack.IndexFileMd5))
             {
                 return Fail("资源包清单 MD5 校验失败");
@@ -1385,7 +1388,7 @@ public sealed class GameManifestLoader
             ?? candidates[0].Url;
     }
 
-    private static void CopyChunks(GameFileEntry destination, IEnumerable<KuroChunkInfo>? chunks)
+    internal static void CopyChunks(GameFileEntry destination, IEnumerable<KuroChunkInfo>? chunks)
     {
         if (chunks is null)
         {
@@ -1433,7 +1436,7 @@ public sealed class GameManifestLoader
         }
     }
 
-    private static bool HashMatches(byte[] payload, string expected)
+    internal static bool HashMatches(byte[] payload, string expected)
     {
         var actual = Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(payload));
         return string.Equals(actual, expected.Trim(), StringComparison.OrdinalIgnoreCase);

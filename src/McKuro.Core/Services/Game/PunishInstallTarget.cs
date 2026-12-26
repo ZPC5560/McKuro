@@ -1,0 +1,221 @@
+using System.Text;
+
+namespace McKuro.Core.Services.Game;
+
+/// <summary>战双全新安装：只接管本次发行的私有断点，整目录落位前不触碰最终路径。</summary>
+internal sealed class PunishInstallTarget
+{
+    private const string CacheName = ".McKuro-PGR";
+    private const string SessionName = "session";
+    private const string LockName = "install.lock";
+    private static readonly StringComparer Paths = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private readonly string _parent;
+    private readonly string _cache;
+    private readonly byte[] _session;
+    private readonly byte[] _receipt;
+    private readonly HashSet<string> _files = new(Paths);
+    private readonly HashSet<string> _directories = new(Paths);
+    private FileStream? _lease;
+
+    internal string StagingRoot { get; }
+    internal string FinalRoot { get; }
+    internal bool HasCache { get; private set; }
+
+    private PunishInstallTarget(string parent, PunishRelease release)
+    {
+        _parent = parent;
+        _cache = Path.Combine(parent, CacheName);
+        StagingRoot = Path.Combine(_cache, "files");
+        FinalRoot = Path.Combine(parent, $"PGR-{release.Channel.ResId}");
+        var identity = PunishReceipt.Content(release);
+        _session = Encoding.UTF8.GetBytes("McKuro-PGR/1\n" + identity);
+        _receipt = Encoding.UTF8.GetBytes(identity);
+
+        foreach (var entry in release.Manifest.Files)
+        {
+            var path = GameFilePath.CombineUnderRoot(StagingRoot, entry.Path);
+            if (path.EndsWith(".part", StringComparison.OrdinalIgnoreCase) || !_files.Add(path))
+                throw new InvalidDataException($"战双资源路径冲突：{entry.Path}");
+            while (Path.GetDirectoryName(path) is { } dir && !Paths.Equals(dir, StagingRoot) && _directories.Add(dir))
+                path = dir;
+        }
+        var receipt = Path.Combine(StagingRoot, PunishReceipt.FileName);
+        if (_files.Count == 0 || _files.Contains(receipt) || _directories.Contains(receipt) || _files.Overlaps(_directories))
+            throw new InvalidDataException("战双清单为空或与安装路径冲突");
+    }
+
+    internal static PunishInstallTarget Inspect(string parent, PunishRelease release, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(parent) || !Path.IsPathFullyQualified(parent) || parent.Contains('\0'))
+            throw new InvalidDataException("请选择已存在的绝对路径作为战双安装父目录");
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
+        if (Directory.GetParent(root) is null)
+            throw new InvalidDataException("不能直接安装到磁盘根目录");
+
+        var target = new PunishInstallTarget(root, release);
+        if (target.CheckParent())
+        {
+            target.CheckSession();
+            target.CheckFiles(committing: false, ct);
+            target.HasCache = true;
+        }
+        return target;
+    }
+
+    /// <summary>调用者持有独占句柄直到提交或中断。锁在 files 之外，不随游戏目录移动。</summary>
+    internal IDisposable Begin(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var resume = CheckParent();
+        if (resume)
+            CheckSession();
+        if (resume != HasCache) throw new IOException("安装目录发生变化，请重新预检");
+        if (!resume)
+        {
+            Directory.CreateDirectory(_cache);
+            if (!CheckParent() || Entries(_cache).Any())
+                throw new IOException("战双暂存目录已被占用");
+        }
+
+        var lease = new FileStream(Path.Combine(_cache, LockName), resume ? FileMode.Open : FileMode.CreateNew,
+            FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            if (!resume)
+            {
+                Directory.CreateDirectory(StagingRoot);
+                WriteNew(Path.Combine(_cache, SessionName), _session);
+            }
+            CheckLockedLayout();
+            if (resume) CheckFiles(committing: false, ct);
+            return _lease = lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>由调用者完成内容校验；此处只复核清单边界及完整性，不再哈希。</summary>
+    internal void Commit() => Commit(default);
+
+    internal void Commit(CancellationToken ct)
+    {
+        if (_lease is not { CanRead: true }) throw new IOException("未持有战双安装锁");
+        CheckLockedLayout();
+        var hasReceipt = CheckFiles(committing: true, ct);
+        CheckLockedLayout(); // 大清单遍历期间，父目录或断点可能已被外部修改。
+        ct.ThrowIfCancellationRequested();
+        if (!hasReceipt)
+            WriteNew(Path.Combine(StagingRoot, PunishReceipt.FileName), _receipt);
+        Directory.Move(StagingRoot, FinalRoot);
+    }
+
+    private void CheckLockedLayout()
+    {
+        if (!CheckParent()) throw new InvalidDataException("战双暂存目录已丢失");
+        CheckSession();
+    }
+
+    private bool CheckParent()
+    {
+        var parent = new DirectoryInfo(_parent);
+        if (!parent.Exists) throw new InvalidDataException("战双安装父目录不存在");
+        for (var dir = parent; dir is not null; dir = dir.Parent)
+        {
+            RejectLink(dir);
+            if (dir.Name.Equals(CacheName, StringComparison.OrdinalIgnoreCase)
+                || File.Exists(Path.Combine(dir.FullName, GameCatalog.WavesExeName))
+                || File.Exists(Path.Combine(dir.FullName, GameCatalog.PunishExeName))
+                || File.Exists(Path.Combine(dir.FullName, GamePathResolver.ExeClientRelative)))
+                throw new InvalidDataException("不能在游戏目录或安装缓存中嵌套安装");
+        }
+
+        var found = false;
+        foreach (var item in Entries(_parent))
+        {
+            if (item is not DirectoryInfo { Name: CacheName })
+                throw new InvalidDataException("请选择空目录，不能覆盖已有安装或其他内容");
+            found = true;
+        }
+        return found;
+    }
+
+    private void CheckSession()
+    {
+        var count = 0;
+        foreach (var item in Entries(_cache))
+        {
+            if (item is FileInfo { Name: SessionName } marker)
+                RequireContent(marker, _session);
+            else if (item is not (FileInfo { Name: LockName, Length: 0 } or DirectoryInfo { Name: "files" }))
+                throw new InvalidDataException($"战双断点中有未知内容：{item.Name}");
+            count++;
+        }
+        if (count != 3) throw new InvalidDataException("战双安装断点不完整");
+    }
+
+    // 可能已写入回执但未能移动目录。即使回执相符，也不能跳过文件检查或直接视为安装成功。
+    private bool CheckFiles(bool committing, CancellationToken ct)
+    {
+        var missing = committing ? new HashSet<string>(_files, Paths) : null;
+        var receipt = Path.Combine(StagingRoot, PunishReceipt.FileName);
+        var hasReceipt = false;
+        Visit(StagingRoot);
+        if (missing?.Count > 0) throw new InvalidDataException("战双暂存文件不完整");
+        return hasReceipt;
+
+        void Visit(string directory)
+        {
+            foreach (var item in Entries(directory))
+            {
+                ct.ThrowIfCancellationRequested();
+                var path = item.FullName;
+                if (item is DirectoryInfo && _directories.Contains(path))
+                    Visit(path);
+                else if (item is FileInfo file && Paths.Equals(path, receipt))
+                {
+                    RequireContent(file, _receipt);
+                    hasReceipt = true;
+                }
+                else if (item is FileInfo && (missing?.Remove(path) ?? _files.Contains(path)))
+                    continue;
+                else if (!committing && item is FileInfo && path.EndsWith(".part", StringComparison.Ordinal) && _files.Contains(path[..^5]))
+                    continue;
+                else
+                    throw new InvalidDataException($"战双暂存中有非预期内容：{item.Name}");
+            }
+        }
+    }
+
+    private static IEnumerable<FileSystemInfo> Entries(string directory)
+    {
+        foreach (var item in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+        {
+            RejectLink(item);
+            yield return item;
+        }
+    }
+
+    private static void RejectLink(FileSystemInfo item)
+    {
+        if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException($"战双安装路径不能包含链接或重解析点：{item.Name}");
+    }
+
+    private static void RequireContent(FileInfo file, byte[] expected)
+    {
+        if (file.Length != expected.Length || !File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(expected))
+            throw new InvalidDataException("战双断点或回执与当前游戏、渠道、版本或索引不符");
+    }
+
+    private static void WriteNew(string path, byte[] content)
+    {
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        stream.Write(content);
+        stream.Flush(flushToDisk: true);
+    }
+}

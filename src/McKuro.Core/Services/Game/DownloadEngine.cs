@@ -284,13 +284,19 @@ public sealed class DownloadEngine
                     if (failures.Count != 0) break;
                 }
             }
-            await Task.WhenAll(tasks).ConfigureAwait(false);
         }
         finally
         {
-            // 批次结束即清除暂停门:批次内没有待读取的字节,残留的暂停态会污染后续阶段
-            // (新批次一进循环就在 WaitAsync 上静默阻塞,而那时按钮可能已不可见)。
-            _pauseToken.Resume();
+            // 排队时就可能被取消。释放并发门或暂存目录锁前，必须等已派发的写入退出。
+            try
+            {
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
+            finally
+            {
+                // 批次结束即清除暂停门，避免新批次在暂停按钮不可见时静默阻塞。
+                _pauseToken.Resume();
+            }
         }
         // 最后补一次最终进度报告。此时批次已结束、暂停门已清除：
         // 这必须是不可暂停的终态，否则 UI 在任务即将结束时还会闪出「暂停下载」。

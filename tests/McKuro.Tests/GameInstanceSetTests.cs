@@ -58,7 +58,25 @@ public sealed class GameInstanceSetTests : IDisposable
     }
 
     [Fact]
-    public void ReadOnlyProfile_CannotConstructWavesWriters()
+    public void ProductionContainer_BlocksWavesPathsInsideAnUnfinishedPunishInstall()
+    {
+        using var services = (ServiceProvider)AppServices.BuildForTesting(_dir.FullName);
+        var games = services.GetRequiredService<GameInstanceSet>();
+        var settings = services.GetRequiredService<ISettingsService>().Current;
+        var cache = _dir.CreateSubdirectory(".McKuro-PGR");
+        var files = cache.CreateSubdirectory("files");
+        foreach (var root in new[] { _dir.FullName, cache.FullName, files.FullName })
+        {
+            settings.GameRootDir = root;
+            Assert.Null(games.Waves.Paths.GameRootDir);
+        }
+        var installer = services.GetRequiredService<PunishFullInstaller>();
+        Assert.Same(installer, services.GetRequiredService<PunishFullInstaller>());
+        Assert.Empty(files.EnumerateFileSystemInfos());
+    }
+
+    [Fact]
+    public void PunishProfile_CannotConstructWavesWriters()
     {
         using var services = (ServiceProvider)AppServices.BuildForTesting(_dir.FullName);
         var game = services.GetRequiredService<GameInstanceSet>().Punish;

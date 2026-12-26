@@ -1,0 +1,187 @@
+using System.Text.Json;
+using McKuro.Core.Models.Game;
+
+namespace McKuro.Core.Services.Game;
+
+internal sealed record PunishRelease(GameChannelProfile Channel, string Version, string IndexMd5, GameManifest Manifest);
+
+/// <summary>战双全新安装只接受正式包的纯文件清单，不把历史补丁当作整包，也不跳过损坏的行。</summary>
+internal static class PunishFullManifest
+{
+    private const string EmptyMd5 = "d41d8cd98f00b204e9800998ecf8427e";
+
+    internal static async Task<PunishRelease> LoadAsync(GameManifestLoader loader, GameChannelProfile channel,
+        KuroResourcePackIndex index, KuroResourcePack pack, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        // 官方的 patchType=patch 和 patchConfig 描述可用的历史差分；全新安装只读包本身的两个路径。
+        // 两个发布目录的随机 ID 可以不同，路径中的容器号是 LauncherAppId 而非本地记录的 ResId。
+        var prefix = $"launcher/game/{channel.GameId}/{channel.LauncherAppId}/{pack.Version}/";
+        if (index.Config?.KeyFileCheckList is not [GameCatalog.PunishExeName]
+            || pack.Version is not { } version || pack.Size is not long size || size <= 0 || pack.UnCompressSize != size
+            || pack.IndexFileMd5 is not { } hash || !IsMd5(hash)
+            || !IsReleasePath(pack.IndexFile, prefix, "/default/indexFile.json")
+            || !IsReleasePath(pack.BaseUrl, prefix, "/zip/"))
+        {
+            throw new InvalidDataException("战双正式包信息不完整或与所选渠道不符");
+        }
+
+        var cdns = (index.CdnList ?? [])
+            .Where(c => c?.Url is { Length: > 0 } && c.P >= 0)
+            .OrderBy(c => c.P == 0 ? int.MaxValue : c.P)
+            .Select(c => c.Url.TrimEnd('/').ToLowerInvariant())
+            .Where(cdn => IsReleaseCdn(channel.ServerType, cdn))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var cdn in cdns)
+        {
+            ct.ThrowIfCancellationRequested();
+            byte[] payload;
+            try
+            {
+                payload = await loader.LoadResourcePackPayloadAsync(cdn + "/" + pack.IndexFile, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                ct.ThrowIfCancellationRequested();
+                continue;
+            }
+
+            // 只在网络不可用时换源；收到的内容不符合索引时不能改走未锁定的清单。
+            ct.ThrowIfCancellationRequested();
+            if (!GameManifestLoader.HashMatches(payload, hash))
+                throw new InvalidDataException("战双整包清单 MD5 校验失败");
+            try
+            {
+                var manifest = Parse(payload, version, size, cdn + "/" + pack.BaseUrl, ct);
+                return new(channel, version, hash.ToLowerInvariant(), manifest);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                ct.ThrowIfCancellationRequested();
+                throw new InvalidDataException("无法解析战双整包清单", ex);
+            }
+        }
+        throw new InvalidDataException("战双整包清单没有可用的 CDN");
+    }
+
+    private static bool IsReleasePath(string? path, string prefix, string suffix) =>
+        path is not null && path.Length > prefix.Length + suffix.Length
+        && path.StartsWith(prefix, StringComparison.Ordinal) && path.EndsWith(suffix, StringComparison.Ordinal)
+        && ResourceLevelService.IsSafePackName(path[prefix.Length..^suffix.Length]);
+
+    private static bool IsReleaseCdn(GameServerType server, string cdn) => server switch
+    {
+        GameServerType.Official or GameServerType.Bilibili => cdn is
+            "https://zspms-alicdn-gamestarter.kurogame.com" or "https://zspms-txcdn-gamestarter.kurogame.com"
+            or "https://zspms-volcdn-gamestarter.kurogame.com",
+        GameServerType.Global or GameServerType.Tw => cdn is
+            "https://zspms-txcdn-gamestarter.pgr-game.com" or "https://zspms-volcdn-gamestarter.pgr-game.com"
+            or "https://zspms-akcdn-gamestarter.pgr-game.com",
+        _ => false,
+    };
+
+    private static GameManifest Parse(byte[] payload, string version, long size, string baseUrl, CancellationToken ct)
+    {
+        // 通用补丁模型会忽略未知字段、区分不了「字段缺失」和「显式为 null」。这里必须只允许 resource。
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1
+            || !root.TryGetProperty("resource", out var files) || files.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("战双整包清单不是纯资源清单");
+
+        var manifest = new GameManifest { Version = version, KeyFiles = [GameCatalog.PunishExeName] };
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasExe = false;
+        foreach (var row in files.EnumerateArray())
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = ReadFile(row, baseUrl);
+            if (!paths.Add(file.Path)) throw new InvalidDataException($"战双资源路径重复：{file.Path}");
+            var path = file.Path;
+            for (var slash = path.LastIndexOf('/'); slash >= 0; slash = path.LastIndexOf('/'))
+            {
+                path = path[..slash];
+                if (!directories.Add(path)) break;
+            }
+            if (file.Size > size) throw new InvalidDataException("战双资源总量超出整包大小");
+            size -= file.Size;
+            if (file.Path == GameCatalog.PunishExeName && file.Size > 0) hasExe = true;
+            manifest.Files.Add(file);
+        }
+        ct.ThrowIfCancellationRequested();
+        if (!hasExe || size != 0 || paths.Overlaps(directories))
+            throw new InvalidDataException("战双整包缺少主程序、大小不符或存在文件与目录冲突");
+        return manifest;
+    }
+
+    private static GameFileEntry ReadFile(JsonElement row, string baseUrl)
+    {
+        if (row.ValueKind != JsonValueKind.Object
+            || !row.TryGetProperty("dest", out var dest) || dest.ValueKind != JsonValueKind.String
+            || dest.GetString() is not { } path || !IsResourcePath(path)
+            || !row.TryGetProperty("size", out var length) || length.ValueKind != JsonValueKind.Number
+            || !long.TryParse(length.GetRawText(), out var size) || size < 0
+            || !row.TryGetProperty("md5", out var hash) || hash.ValueKind != JsonValueKind.String
+            || hash.GetString() is not { } md5 || !IsMd5(md5)
+            || (size == 0 && !md5.Equals(EmptyMd5, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("战双资源路径、大小或 MD5 无效");
+
+        var hasChunks = row.TryGetProperty("chunkInfos", out var chunks);
+        // 必填的三个字段都已找到，再按属性总数排除重复字段、fromFolder 和其他补丁扩展。
+        if (row.EnumerateObject().Count() != (hasChunks ? 4 : 3))
+            throw new InvalidDataException($"战双资源含重复或不支持的字段：{path}");
+        var file = new GameFileEntry { Path = path, Url = baseUrl + path, Size = size, Md5 = md5 };
+        if (hasChunks)
+        {
+            if (chunks.ValueKind != JsonValueKind.Array) throw new InvalidDataException($"战双分片列表无效：{path}");
+            var source = JsonSerializer.Deserialize(row.GetRawText(), GameJsonContext.Default.KuroFileInfo);
+            if (source?.ChunkInfos is not { } list || list.Any(c => c is null || !IsMd5(c.Md5)))
+                throw new InvalidDataException($"战双分片 MD5 无效：{path}");
+            GameManifestLoader.CopyChunks(file, list);
+            if (list.Count > 0 && (file.ChunkInfos.Count != list.Count || !FastVerify.HasCompleteChunkCoverage(file)))
+                throw new InvalidDataException($"战双分片范围不完整：{path}");
+        }
+        return file;
+    }
+
+    private static bool IsMd5(string? text) => text is { Length: 32 } && text.All(char.IsAsciiHexDigit);
+
+    private static bool IsResourcePath(string path)
+    {
+        // dest 同时用作 Windows 相对路径和 CDN 后缀，不能允许两端有不同的解析结果。
+        if (!GameFilePath.IsSafeRelativePath(path)
+            || path.Any(c => c < ' ' || c is '\\' or ':' or '"' or '<' or '>' or '|' or '*' or '?' or '#' or '%'))
+            return false;
+        var segments = path.Split('/');
+        if (segments.Length > 128 || segments[0].Equals(OfficialLauncherRecordService.InstalledConfigFileName, StringComparison.OrdinalIgnoreCase)
+            || segments[0].Equals(OfficialLauncherRecordService.PackVersionDirName, StringComparison.OrdinalIgnoreCase)
+            || segments[0].Equals(OfficialLauncherRecordService.LocalIndexFileName, StringComparison.OrdinalIgnoreCase)
+            || segments[0].Equals(GamePathResolver.LauncherDownloadDirName, StringComparison.OrdinalIgnoreCase)
+            || segments[0].Equals(GamePathResolver.DiffDataDirName, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(GamePathResolver.ExeClientRelative, StringComparison.OrdinalIgnoreCase))
+            return false;
+        foreach (var segment in segments)
+        {
+            if (segment.Length is 0 or > 255 || segment[^1] is ' ' or '.' || IsDeviceName(segment)
+                || segment.StartsWith(".McKuro-PGR", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(GameCatalog.WavesExeName, StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".krdiff", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".krpdiff", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".krzip", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsDeviceName(string segment)
+    {
+        var dot = segment.IndexOf('.');
+        var stem = (dot < 0 ? segment : segment[..dot]).TrimEnd(' ');
+        if (stem.Length is not (3 or 4 or 6 or 7)) return false;
+        var name = stem.ToUpperInvariant();
+        return name is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+            || (name.Length == 4 && name[..3] is "COM" or "LPT" && name[3] is >= '1' and <= '9' or '¹' or '²' or '³');
+    }
+}

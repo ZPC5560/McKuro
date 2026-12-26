@@ -17,24 +17,26 @@ public enum PunishVersionStatus
 public sealed record PunishVersionResult(
     PunishVersionStatus Status, string? ServerVersion = null, string? InstalledVersion = null);
 
-/// <summary>战双只读版本检查。只请求所选渠道的正式版索引，不探测 CDN 或加载文件清单。</summary>
+/// <summary>战双正式版索引。仅显式获取整包时才访问资源 CDN。</summary>
 public sealed class PunishVersionProbe(IGameCatalog catalog, GameManifestLoader loader)
 {
     public GameProfile Profile { get; } = catalog.Get(KuroGame.Punish);
 
-    public async Task<PunishVersionResult> CheckAsync(
-        GameServerType server, string? root, CancellationToken ct = default)
+    private sealed record ReleaseIndex(GameChannelProfile Channel, KuroResourcePackIndex Index,
+        KuroResourcePack Pack, string Version, Version Remote);
+
+    private async Task<ReleaseIndex?> LoadReleaseIndexAsync(GameServerType server, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var game = Profile;
-        if (game.FindChannel(server) is not { } channel || game.DefaultBundleName is not { Length: > 0 } name)
+        if (Profile.FindChannel(server) is not { } channel || Profile.DefaultBundleName is not { Length: > 0 } name)
         {
-            return new(PunishVersionStatus.Failed);
+            return null;
         }
 
         var index = await TryLoadIndexAsync(channel.IndexUrl, ct).ConfigureAwait(false);
         if (index is null && !string.IsNullOrWhiteSpace(channel.BackupIndexUrl) && channel.BackupIndexUrl != channel.IndexUrl)
         {
+            ct.ThrowIfCancellationRequested();
             index = await TryLoadIndexAsync(channel.BackupIndexUrl, ct).ConfigureAwait(false);
         }
 
@@ -45,25 +47,47 @@ public sealed class PunishVersionProbe(IGameCatalog catalog, GameManifestLoader 
             || index.ResourcePacks is null || !index.ResourcePacks.TryGetValue(name, out var pack)
             || pack?.Version is not { } serverVersion || ParseVersion(serverVersion) is not { } remote)
         {
+            return null;
+        }
+        return new(channel, index, pack, serverVersion, remote);
+    }
+
+    internal async Task<PunishRelease> LoadFullReleaseAsync(GameServerType server, CancellationToken ct = default)
+    {
+        var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException("战双正式版索引不可用");
+        return await PunishFullManifest.LoadAsync(loader, release.Channel, release.Index, release.Pack, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>只请求所选渠道的正式版索引，不探测 CDN 或加载文件清单。</summary>
+    public async Task<PunishVersionResult> CheckAsync(
+        GameServerType server, string? root, CancellationToken ct = default)
+    {
+        var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false);
+        if (release is null)
+        {
             return new(PunishVersionStatus.Failed);
         }
 
+        var serverVersion = release.Version;
         if (string.IsNullOrWhiteSpace(root))
         {
             return new(PunishVersionStatus.NoDirectory, serverVersion);
         }
-        if (!File.Exists(Path.Combine(root, game.ExeName)))
+        if (!File.Exists(Path.Combine(root, Profile.ExeName)))
         {
             return new(PunishVersionStatus.NotInstalled, serverVersion);
         }
 
-        var installed = await ReadInstalledVersionAsync(root, channel.ResId, name, ct).ConfigureAwait(false);
+        var installed = await ReadInstalledVersionAsync(root, release, Profile.DefaultBundleName, ct)
+            .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (ParseVersion(installed) is not { } local)
         {
             return new(PunishVersionStatus.Unknown, serverVersion);
         }
-        var status = local.CompareTo(remote) switch
+        var status = local.CompareTo(release.Remote) switch
         {
             < 0 => PunishVersionStatus.UpdateAvailable,
             > 0 => PunishVersionStatus.Newer,
@@ -87,16 +111,20 @@ public sealed class PunishVersionProbe(IGameCatalog catalog, GameManifestLoader 
     }
 
     private static async Task<string?> ReadInstalledVersionAsync(
-        string root, string resId, string name, CancellationToken ct)
+        string root, ReleaseIndex release, string name, CancellationToken ct)
     {
         try
         {
             var path = Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName);
+            // 仅在没有官方记录时使用 McKuro 的完整安装回执。不能以旧回执覆盖混服或安装中状态。
+            if (!Path.Exists(path) && !Path.Exists(Path.Combine(root, OfficialLauncherRecordService.PackVersionDirName)))
+                return await PunishReceipt.ReadAsync(root, release.Channel, release.Version, release.Pack.IndexFileMd5, ct)
+                    .ConfigureAwait(false);
             await using var stream = File.OpenRead(path);
             var config = await JsonSerializer.DeserializeAsync(stream,
                 OfficialLauncherJsonContext.Default.OfficialInstalledConfig, ct).ConfigureAwait(false);
             // 共用启动器不代表同一渠道。分包文件也不含渠道身份，不能独立作为依据。
-            if (config is null || config.AppId != resId || !string.IsNullOrEmpty(config.State)
+            if (config is null || config.AppId != release.Channel.ResId || !string.IsNullOrEmpty(config.State)
                 || config.Bundles is null || !config.Bundles.TryGetValue(name, out var bundle)
                 || bundle is null || !string.IsNullOrEmpty(bundle.State)
                 || bundle.ResourcePacks is not [var pack] || pack != name

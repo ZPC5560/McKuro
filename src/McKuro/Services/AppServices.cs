@@ -58,6 +58,7 @@ public static class AppServices
     public static UpdateInstaller Installer => Services.GetRequiredService<UpdateInstaller>();
     public static IGameUpdater GameUpdater => Services.GetRequiredService<IGameUpdater>();
     public static PunishVersionProbe PunishVersions => Services.GetRequiredService<PunishVersionProbe>();
+    public static PunishFullInstaller PunishInstaller => Services.GetRequiredService<PunishFullInstaller>();
     public static ResourceLevelService ResourceLevels => Services.GetRequiredService<ResourceLevelService>();
     public static OfficialLauncherRecordService OfficialRecords => Services.GetRequiredService<OfficialLauncherRecordService>();
     public static GachaApiClient GachaApi => Services.GetRequiredService<GachaApiClient>();
@@ -352,6 +353,9 @@ public static class AppServices
         services.AddSingleton(sp => sp.GetRequiredService<GameInstanceSet>().Waves.Paths);
         services.AddSingleton(sp => new PunishVersionProbe(sp.GetRequiredService<IGameCatalog>(),
             sp.GetRequiredService<GameInstanceSet>().Punish.Loader));
+        services.AddSingleton(sp => new PunishFullInstaller(sp.GetRequiredService<PunishVersionProbe>(),
+            sp.GetRequiredService<GameInstanceSet>().Punish.Downloader, sp.GetRequiredService<UpdateInstaller>(),
+            sp.GetRequiredService<ISettingsService>()));
         services.AddSingleton<PlayTimeService>(sp => new PlayTimeService(
             sp.GetRequiredService<GamePathResolver>(),
             sp.GetRequiredService<AppDatabase>(),

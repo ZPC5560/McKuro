@@ -52,7 +52,8 @@ public sealed class UpdateInstaller
         ComputeDiffCore(manifest, gameRootDir, skipPaths, progress, ct, maxDegreeOfParallelism, fastVerify, null);
 
     internal UpdateDiff ComputeDiffCore(GameManifest manifest, string gameRootDir, IReadOnlySet<string>? skipPaths,
-        IProgress<DiffProgress>? progress, CancellationToken ct, int? maxDegreeOfParallelism, bool fastVerify, PatchSession? session)
+        IProgress<DiffProgress>? progress, CancellationToken ct, int? maxDegreeOfParallelism, bool fastVerify, PatchSession? session,
+        bool requireWholeFileMd5 = false)
     {
         var diff = new UpdateDiff();
         var total = manifest.Files.Count;
@@ -81,7 +82,8 @@ public sealed class UpdateInstaller
                 try
                 {
                     var localPath = GameFilePath.CombineUnderRoot(gameRootDir, entry.Path);
-                    if (session?.Matches(localPath, entry) != true && !IsLocalFileIntact(localPath, entry, fastVerify, ct))
+                    if (requireWholeFileMd5 ? !FileDownloader.VerifyLocalFile(localPath, entry)
+                        : session?.Matches(localPath, entry) != true && !IsLocalFileIntact(localPath, entry, fastVerify, ct))
                     {
                         lock (diff.ToDownload)
                         {
