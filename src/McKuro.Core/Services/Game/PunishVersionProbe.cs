@@ -49,7 +49,7 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
     private sealed record ReleaseIndex(GameChannelProfile Channel, KuroResourcePackIndex Index,
         KuroResourcePack Pack, string Version, Version Remote);
 
-    private async Task<ReleaseIndex?> LoadReleaseIndexAsync(GameServerType server, CancellationToken ct)
+    private async Task<ReleaseIndex?> LoadReleaseIndexAsync(GameServerType server, CancellationToken ct, bool forInstall = false)
     {
         ct.ThrowIfCancellationRequested();
         if (Profile.FindChannel(server) is not { } channel || Profile.DefaultBundleName is not { Length: > 0 } name)
@@ -57,11 +57,11 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
             return null;
         }
 
-        var index = await TryLoadIndexAsync(channel.IndexUrl, ct).ConfigureAwait(false);
+        var index = await TryLoadIndexAsync(channel.IndexUrl, ct, forInstall).ConfigureAwait(false);
         if (index is null && !string.IsNullOrWhiteSpace(channel.BackupIndexUrl) && channel.BackupIndexUrl != channel.IndexUrl)
         {
             ct.ThrowIfCancellationRequested();
-            index = await TryLoadIndexAsync(channel.BackupIndexUrl, ct).ConfigureAwait(false);
+            index = await TryLoadIndexAsync(channel.BackupIndexUrl, ct, forInstall).ConfigureAwait(false);
         }
 
         ct.ThrowIfCancellationRequested();
@@ -76,12 +76,19 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         return new(channel, index, pack, serverVersion, remote);
     }
 
-    internal async Task<PunishRelease> LoadFullReleaseAsync(GameServerType server, CancellationToken ct = default)
+    internal async Task<PunishRelease> LoadFullReleaseAsync(GameServerType server, CancellationToken ct = default,
+        bool includeZip = false)
     {
-        var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false)
+        var release = await LoadReleaseIndexAsync(server, ct, includeZip).ConfigureAwait(false)
             ?? throw new InvalidDataException("战双正式版索引不可用");
-        return await PunishFullManifest.LoadAsync(loader, release.Channel, release.Index, release.Pack, ct)
+        var full = await PunishFullManifest.LoadAsync(loader, release.Channel, release.Index, release.Pack, ct)
             .ConfigureAwait(false);
+        var config = release.Pack.ZipConfig;
+        if (!includeZip || config.ValueKind == JsonValueKind.Undefined) return full;
+
+        var zip = await PunishFullManifest.LoadZipAsync(loader, full, release.Index, release.Pack, config, ct)
+            .ConfigureAwait(false);
+        return full with { InstallZip = zip };
     }
 
     /// <summary>只请求所选渠道的正式版索引，不探测 CDN 或加载文件清单。</summary>
@@ -141,11 +148,20 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         return new(status, release.Version, version) { RecordSource = source };
     }
 
-    private async Task<KuroResourcePackIndex?> TryLoadIndexAsync(string url, CancellationToken ct)
+    private async Task<KuroResourcePackIndex?> TryLoadIndexAsync(string url, CancellationToken ct, bool forInstall)
     {
         try
         {
-            return await loader.LoadResourcePackIndexAsync(url, ct).ConfigureAwait(false);
+            if (!forInstall) return await loader.LoadResourcePackIndexAsync(url, ct).ConfigureAwait(false);
+            // 不能让重复的 zipConfig、版本或路径通过「最后一项生效」切换新装路线。
+            var payload = await loader.LoadResourcePackPayloadAsync(url, ct).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(payload, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return document.RootElement.Deserialize(GameJsonContext.Default.KuroResourcePackIndex);
+        }
+        catch (JsonException ex) when (forInstall)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidDataException("战双安装索引格式无效或含有重复字段", ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
         {

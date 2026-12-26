@@ -8,16 +8,16 @@ namespace McKuro.Core.Services.Game;
 /// <summary>只处理一个已验包。调用方独占并清理本包的工作目录，旧安装永远不是引擎的工作目录。</summary>
 internal static class PunishPatchOutput
 {
-    internal static async Task ApplyAsync(string oldRoot, string stagingRoot, string scratchRoot, string packagePath,
+    internal static async Task ApplyAsync(string? oldRoot, string stagingRoot, string scratchRoot, string packagePath,
         GamePatchGroup? group, GamePatchPackage? zip, Func<string, string, string, CancellationToken, Task<bool>>? applyGroup,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if ((group is null) == (zip is null)) throw new ArgumentException("必须指定且只指定一个战双补丁包");
-        var old = ArchivePathGuard.PrefixOf(oldRoot);
+        var old = oldRoot is null ? null : ArchivePathGuard.PrefixOf(oldRoot);
         var stage = ArchivePathGuard.PrefixOf(stagingRoot);
         var scratch = ArchivePathGuard.PrefixOf(scratchRoot);
-        if (Overlaps(old, stage) || Overlaps(old, scratch) || Overlaps(stage, scratch))
+        if (Overlaps(stage, scratch) || old is not null && (Overlaps(old, stage) || Overlaps(old, scratch)))
             throw new IOException("战双旧安装、暂存和补丁工作目录不能重叠");
         CheckRoot(scratchRoot);
         if (Directory.EnumerateFileSystemEntries(scratchRoot).Any()) throw new IOException("战双补丁工作目录非空");
@@ -40,7 +40,7 @@ internal static class PunishPatchOutput
         var buffer = new byte[64 * 1024];
         if (group is not null)
         {
-            if (applyGroup is null) throw new InvalidDataException("战双分组差分引擎不可用");
+            if (oldRoot is null || applyGroup is null) throw new InvalidDataException("战双分组差分旧源或引擎不可用");
             CheckRoot(oldRoot);
             var input = Directory.CreateDirectory(Path.Combine(scratchRoot, "input")).FullName;
             foreach (var source in group.SourceFiles)

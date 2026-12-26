@@ -7,7 +7,7 @@ namespace McKuro.Core.Services.Game;
 public sealed class PunishCopyPlan
 {
     internal PunishCopyPlan(string root, string parent, PunishUpdateScan scan, string finalRoot,
-        long download, long required, long available, int fallback, IEnumerable<GameFileEntry> transfers)
+        long download, long required, long available, int fallback, IReadOnlySet<string> transfers)
     {
         SourceRoot = root;
         Parent = parent;
@@ -23,7 +23,7 @@ public sealed class PunishCopyPlan
         AvailableBytes = available;
         FallbackPackages = fallback;
         // 正式包禁止使用补丁后缀，两个命名空间不会重叠。路径只用于缩小授权，不用于构造下载。
-        ApprovedDownloads = transfers.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        ApprovedDownloads = transfers;
     }
 
     internal string Parent { get; }
@@ -50,8 +50,8 @@ public sealed partial class PunishFullInstaller
         internal List<GamePatchEntry> Outputs => Group?.DestinationFiles ?? Zip!.Entries;
     }
 
-    private sealed record CopyWork(PunishCopyPlan Plan, List<PackageJob> Jobs,
-        List<GameFileEntry> Copy, List<GameFileEntry> FetchFiles);
+    private sealed record PackageWork(List<PackageJob> Jobs, List<GameFileEntry> Copy, List<GameFileEntry> FetchFiles,
+        IReadOnlySet<string> Downloads, int FallbackPackages, long DownloadBytes, long RequiredBytes);
 
     internal Func<string, string, string, CancellationToken, Task<bool>>? ApplyGroup { get; init; } =
         OperatingSystem.IsWindows() && File.Exists(PatchTool) ? RunGroupAsync : null;
@@ -76,22 +76,32 @@ public sealed partial class PunishFullInstaller
         return plan;
     }
 
-    private CopyWork PlanCopy(string root, string parent, PunishUpdateScan scan, PunishInstallTarget target,
+    private (PunishCopyPlan Plan, PackageWork Packages) PlanCopy(string root, string parent, PunishUpdateScan scan, PunishInstallTarget target,
         IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         var missing = Scan(target, scan.Full, progress, ct).ToDownload;
+        var work = PlanPackages(target, missing, scan.Selected, scan.Current, ct);
+        var plan = new PunishCopyPlan(root, parent, scan, target.FinalRoot, work.DownloadBytes, work.RequiredBytes,
+            AvailableSpace(parent), work.FallbackPackages, work.Downloads);
+        return (plan, work);
+    }
+
+    // 新装没有可复制的旧源。两条路线共用逐包预算和回退边界，不把暂存当成另一份完整安装。
+    private PackageWork PlanPackages(PunishInstallTarget target, List<GameFileEntry> missing, GamePatchPlan selected,
+        IReadOnlySet<string>? current, CancellationToken ct)
+    {
         var needed = missing.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var generated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var jobs = new List<PackageJob>();
         var fetch = new List<GameFileEntry>();
         var fallback = 0;
         long scratch = 0;
-        var candidates = scan.Selected.DiffGroups.Select(g => new PackageJob(g.Package, g, null))
-            .Concat(scan.Selected.ZipPackages.Select(z => new PackageJob(z.Package, null, z)));
+        var candidates = selected.DiffGroups.Select(g => new PackageJob(g.Package, g, null))
+            .Concat(selected.ZipPackages.Select(z => new PackageJob(z.Package, null, z)));
         foreach (var job in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            if (!job.Outputs.Any(e => needed.Contains(e.Path) && !scan.Current.Contains(e.Path))) continue;
+            if (!job.Outputs.Any(e => needed.Contains(e.Path) && current?.Contains(e.Path) != true)) continue;
             var path = GameFilePath.CombineUnderRoot(target.PackageRoot, job.Package.Path);
             if ((job.Group is not null && ApplyGroup is null) || File.Exists(path + ".fallback"))
             {
@@ -116,17 +126,17 @@ public sealed partial class PunishFullInstaller
         var originals = new List<GameFileEntry>();
         foreach (var file in missing)
         {
+            ct.ThrowIfCancellationRequested();
             if (generated.Contains(file.Path)) continue;
-            (scan.Current.Contains(file.Path) ? copy : originals).Add(file);
+            (current?.Contains(file.Path) == true ? copy : originals).Add(file);
         }
         // 和原地预检不同：绝不抵扣原目录。不以未校验的 .part 减少确认量或已完成数。
         var packageBytes = fetch.Sum(f => f.Size);
         var download = checked(packageBytes + originals.Sum(f => f.Size));
         var required = checked(missing.Sum(f => f.Size) + scratch
             + (64L << 20) + 4096L * (missing.Count + jobs.Count));
-        var plan = new PunishCopyPlan(root, parent, scan, target.FinalRoot, download, required, AvailableSpace(parent),
-            fallback, fetch.Concat(originals));
-        return new(plan, jobs, copy, originals);
+        var transfers = fetch.Concat(originals).Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+        return new(jobs, copy, originals, transfers, fallback, download, required);
     }
 
     public async Task InstallCopyAsync(PunishCopyPlan plan, IProgress<DownloadProgress>? progress = null,
@@ -157,11 +167,11 @@ public sealed partial class PunishFullInstaller
                     || !plan.ApprovedDownloads.IsSupersetOf(work.Plan.ApprovedDownloads))
                     throw new InvalidDataException("旧源或断点已变化，请重新确认下载量");
 
-                await ApplyPackagesAsync(target, work, scan, progress, ct).ConfigureAwait(false);
+                await ApplyPackagesAsync(target, work.Packages, plan.SourceRoot, scan.RecheckSource, progress, ct).ConfigureAwait(false);
                 await scan.RecheckSource(ct).ConfigureAwait(false);
-                await CopyCurrentAsync(plan.SourceRoot, target.StagingRoot, work.Copy, progress, ct).ConfigureAwait(false);
-                if (work.FetchFiles.Count > 0) await scan.RecheckSource(ct).ConfigureAwait(false);
-                await DownloadCopyAsync(target, work.FetchFiles, target.StagingRoot, progress, ct).ConfigureAwait(false);
+                await CopyCurrentAsync(plan.SourceRoot, target.StagingRoot, work.Packages.Copy, progress, ct).ConfigureAwait(false);
+                if (work.Packages.FetchFiles.Count > 0) await scan.RecheckSource(ct).ConfigureAwait(false);
+                await DownloadStagedAsync(target, work.Packages.FetchFiles, target.StagingRoot, progress, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 target.RecheckCache(ct);
                 if (Scan(target, scan.Full, progress, ct, verifyDownloaded: true).HasChanges)
@@ -177,12 +187,12 @@ public sealed partial class PunishFullInstaller
         }
     }
 
-    private async Task DownloadCopyAsync(PunishInstallTarget target, IReadOnlyList<GameFileEntry> files, string root,
+    private async Task DownloadStagedAsync(PunishInstallTarget target, IReadOnlyList<GameFileEntry> files, string root,
         IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         if (files.Count == 0) return;
         target.RecheckCache(ct, packagesOnly: root == target.PackageRoot);
-        if (target.HasCache)
+        if (target.HasCache || root == target.PackageRoot)
         {
             // DownloadEngine 会原地修补 .part。先断开潜在的旧硬链接，不能从中间接改写原目录。
             foreach (var file in files)
@@ -208,38 +218,43 @@ public sealed partial class PunishFullInstaller
         await DownloadAsync(files, root, progress, ct).ConfigureAwait(false);
     }
 
-    private async Task ApplyPackagesAsync(PunishInstallTarget target, CopyWork work, PunishUpdateScan scan,
-        IProgress<DownloadProgress>? progress, CancellationToken ct)
+    private async Task ApplyPackagesAsync(PunishInstallTarget target, PackageWork work, string? sourceRoot,
+        Func<CancellationToken, Task>? recheckSource, IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         for (var i = 0; i < work.Jobs.Count; ++i)
         {
-            await scan.RecheckSource(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (recheckSource is not null) await recheckSource(ct).ConfigureAwait(false);
             var job = work.Jobs[i];
             var package = GameFilePath.CombineUnderRoot(target.PackageRoot, job.Package.Path);
-            if (work.Plan.ApprovedDownloads.Contains(job.Package.Path))
-                await DownloadCopyAsync(target, [job.Package], target.PackageRoot, progress, ct).ConfigureAwait(false);
+            if (work.Downloads.Contains(job.Package.Path))
+                await DownloadStagedAsync(target, [job.Package], target.PackageRoot, progress, ct).ConfigureAwait(false);
             // 不预取后续大包；首个坏包就能停止，不把后面几十 GB 都下完再要求用户重选。
-            Report(progress, "Core.Punish.ApplyPackage", "正在处理更新包 {0}/{1}…", i, work.Jobs.Count);
+            if (sourceRoot is null)
+                Report(progress, "Core.Punish.ExtractArchive", "正在解压安装包 {0}/{1}…", i, work.Jobs.Count);
+            else
+                Report(progress, "Core.Punish.ApplyPackage", "正在处理更新包 {0}/{1}…", i, work.Jobs.Count);
             target.RecheckCache(ct, packagesOnly: true);
             PunishUpdatePlanner.CheckEntry(new FileInfo(package));
             if (!FileDownloader.VerifyLocalFile(package, job.Package))
-                throw new InvalidDataException("更新包整文件 MD5 不匹配，请重新预检");
+                throw new InvalidDataException("资源包整文件 MD5 不匹配，请重新预检");
             // 下载与校验期间官方可能开始搬移。复核放在坏包处理之外，保留好包，不触发原件回退。
-            await scan.RecheckSource(ct).ConfigureAwait(false);
+            if (recheckSource is not null) await recheckSource(ct).ConfigureAwait(false);
             var scratch = Path.Combine(target.PackageRoot, "work-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(scratch);
             try
             {
-                await PunishPatchOutput.ApplyAsync(work.Plan.SourceRoot, target.StagingRoot, scratch, package,
+                await PunishPatchOutput.ApplyAsync(sourceRoot, target.StagingRoot, scratch, package,
                     job.Group, job.Zip, ApplyGroup, ct).ConfigureAwait(false);
             }
             catch (InvalidDataException ex)
             {
                 ct.ThrowIfCancellationRequested();
-                await scan.RecheckSource(ct).ConfigureAwait(false);
+                if (recheckSource is not null) await recheckSource(ct).ConfigureAwait(false);
+                target.RecheckCache(ct, packagesOnly: true);
                 // 仅记录本包下次需要原文件，绝不在本次确认之外自动发起额外下载。
                 using var marker = new FileStream(package + ".fallback", FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                throw new InvalidDataException("补丁未能生成正确文件，请重新预检并确认改用原文件", ex);
+                throw new InvalidDataException("资源包未能生成正确文件，请重新预检并确认改用原文件", ex);
             }
             finally
             {

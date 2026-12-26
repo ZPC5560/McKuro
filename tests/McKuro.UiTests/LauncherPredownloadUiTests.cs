@@ -790,6 +790,184 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
+    private sealed class ArchiveInstallHandler : HttpMessageHandler
+    {
+        private const string Cdn = "https://zspms-alicdn-gamestarter.kurogame.com/";
+        private const string Full = "launcher/game/G148/10003/7.0.0/a/default/";
+        private const string Compressed = Full + "7.0.0/";
+        private const string Origin = "launcher/game/G148/10003/7.0.0/b/zip/";
+        private readonly byte[] _first = Archive("PGR.exe", "abc"u8.ToArray());
+        // 包本身通过校验，但解压后的同长度文本与正式清单不同。
+        private readonly byte[] _second = Archive("data.bin", "bad"u8.ToArray());
+        private readonly byte[] _fullManifest;
+        private readonly byte[] _zipManifest;
+        private readonly byte[] _index;
+        internal int ZipChecks;
+        internal List<string> Assets { get; } = [];
+        internal int DownloadBytes => _first.Length + _second.Length + 5;
+
+        internal ArchiveInstallHandler()
+        {
+            var exe = Row("PGR.exe", "abc"u8.ToArray());
+            var data = Row("data.bin", "xyz"u8.ToArray());
+            var extra = "hello"u8.ToArray();
+            _fullManifest = System.Text.Encoding.UTF8.GetBytes($$"""
+                {"resource":[{{exe}},{{data}},{{Row("extra.bin", extra)}}]}
+                """);
+            _zipManifest = System.Text.Encoding.UTF8.GetBytes($$"""
+                {"resource":[{{Row("0.krzip", _first)}},{{Row("1.krzip", _second)}},{{Row("extra.bin", extra, loose: true)}}],
+                 "zipInfos":[{"dest":"0.krzip","entries":[{{exe}}]},{"dest":"1.krzip","entries":[{{data}}]}],"deleteFiles":[]}
+                """);
+            _index = System.Text.Encoding.UTF8.GetBytes($$$"""
+                {"cdnList":[{"url":"{{{Cdn}}}","P":1}],"config":{"keyFileCheckList":["PGR.exe"]},
+                 "bundles":{"default":{"resourcePacks":["default"]}},
+                 "resourcePacks":{"default":{"version":"7.0.0","size":11,"unCompressSize":11,
+                   "indexFile":"{{{Full}}}indexFile.json","indexFileMd5":"{{{Hash(_fullManifest)}}}","baseUrl":"{{{Origin}}}",
+                   "zipConfig":{"version":"7.0.0","size":{{{DownloadBytes}}},"unCompressSize":6,
+                     "indexFile":"{{{Compressed}}}indexFile.json","indexFileMd5":"{{{Hash(_zipManifest)}}}",
+                     "baseUrl":"{{{Compressed}}}resources"}}
+                }}
+                """);
+        }
+
+        private static string Hash(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(bytes));
+
+        private static string Row(string name, byte[] bytes, bool loose = false)
+        {
+            var source = loose ? $"\"fromFolder\":\"{Origin}\"," : "";
+            return $$"""{"dest":"{{name}}",{{source}}"size":{{bytes.Length}},"md5":"{{Hash(bytes)}}"}""";
+        }
+
+        private static byte[] Archive(string name, byte[] text)
+        {
+            using var bytes = new MemoryStream();
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using var file = zip.CreateEntry(name).Open();
+                file.Write(text);
+            }
+            return bytes.ToArray();
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            static Task<HttpResponseMessage> Ok(byte[] bytes) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new ByteArrayContent(bytes) });
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.EndsWith("/index.json", StringComparison.Ordinal)) return Ok(_index);
+            if (url == Cdn + Full + "indexFile.json") return Ok(_fullManifest);
+            if (url == Cdn + Compressed + "indexFile.json")
+            {
+                Interlocked.Increment(ref ZipChecks);
+                return Ok(_zipManifest);
+            }
+            lock (Assets) Assets.Add(Path.GetFileName(url));
+            return url switch
+            {
+                Cdn + Compressed + "resources/0.krzip" => Ok(_first),
+                Cdn + Compressed + "resources/1.krzip" => Ok(_second),
+                Cdn + Origin + "data.bin" => Ok("xyz"u8.ToArray()),
+                Cdn + Origin + "extra.bin" => Ok("hello"u8.ToArray()),
+                _ => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)),
+            };
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PunishFullInstall_BadArchiveRequiresNewPreflightAndExplicitOriginalFileConsent()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-install-zip-ui-");
+        var parent = temp.CreateSubdirectory("empty");
+        var target = Path.Combine(parent.FullName, "PGR-10012");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        var handler = new ArchiveInstallHandler();
+        using var http = new HttpClient(handler);
+        var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
+        var installer = new PunishFullInstaller(probe, new DownloadEngine(http), new UpdateInstaller(), settings);
+        var picks = 0;
+        var page = new PunishLauncherViewModel(settings, probe, installer)
+        {
+            PickInstallFolder = () => { picks++; return Task.FromResult<string?>(parent.FullName); },
+        };
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var vm = new LauncherViewModel(new FakeUpdater(), new DownloadEngine(http), monitor, true, page);
+        var view = new LauncherView { DataContext = vm };
+        var window = new Window { Width = 820, Height = 960, Content = view };
+        try
+        {
+            window.Show();
+            var prepare = view.FindControl<Button>("PunishPrepareButton")!;
+            var confirm = view.FindControl<Button>("PunishConfirmButton")!;
+            var summary = view.FindControl<TextBlock>("PunishPlan")!;
+            view.FindControl<ComboBox>("LauncherGamePicker")!.SelectedIndex = 1;
+            await WaitUntilAsync(() => page.CanCheck);
+            Assert.False(confirm.IsEffectivelyVisible);
+            Assert.Equal(0, handler.ZipChecks);
+            Click(window, prepare);
+            await page.PrepareInstallCommand.ExecutionTask!;
+            Assert.True(confirm.IsEffectivelyVisible && confirm.IsEffectivelyEnabled, summary.Text);
+            Assert.True(summary.IsEffectivelyVisible);
+            Assert.Contains("安装后共 3 个文件，11 B", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("共 2 个压缩包，待处理 2 个", summary.Text, StringComparison.Ordinal);
+            Assert.Contains($"待下载散文件 1 个，本次预计下载总量 {handler.DownloadBytes} B", summary.Text, StringComparison.Ordinal);
+            Assert.Contains(" MB，可用 ", summary.Text, StringComparison.Ordinal);
+            Assert.Contains(target, summary.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("无法使用", summary.Text, StringComparison.Ordinal);
+            Assert.Empty(parent.EnumerateFileSystemInfos());
+            Assert.Empty(handler.Assets);
+
+            var stages = new List<string>();
+            page.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(page.InstallSummary)) stages.Add(page.InstallSummary);
+            };
+            Click(window, confirm);
+            await page.ConfirmInstallCommand.ExecutionTask!;
+            Assert.Contains("正在解压安装包 1/2…", stages);
+            Assert.Contains("正在解压安装包 2/2…", stages);
+            Assert.Contains("需再次确认才会下载对应原文件", summary.Text, StringComparison.Ordinal);
+            Assert.False(confirm.IsEffectivelyVisible);
+            Assert.Empty(page.GameRootDir);
+            Assert.False(Directory.Exists(target));
+            var checks = handler.ZipChecks;
+            await page.ConfirmInstallCommand.ExecuteAsync(null);
+            Assert.Equal(checks, handler.ZipChecks);
+            Assert.Equal(new[] { "0.krzip", "1.krzip" }, handler.Assets);
+
+            Click(window, prepare);
+            await page.PrepareInstallCommand.ExecutionTask!;
+            Assert.Equal(2, picks);
+            Assert.True(handler.ZipChecks > checks);
+            Assert.True(confirm.IsEffectivelyVisible && confirm.IsEffectivelyEnabled, summary.Text);
+            Assert.True(summary.IsEffectivelyVisible);
+            Assert.Contains("共 2 个压缩包，待处理 0 个", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("待下载散文件 2 个，本次预计下载总量 8 B", summary.Text, StringComparison.Ordinal);
+            Assert.Contains("1 个压缩包无法使用。再次确认后将改为下载对应原文件", summary.Text, StringComparison.Ordinal);
+            Assert.Equal(new[] { "0.krzip", "1.krzip" }, handler.Assets);
+            Assert.False(Directory.Exists(target));
+            Click(window, confirm);
+            await page.ConfirmInstallCommand.ExecutionTask!;
+            Assert.Equal(new[] { "0.krzip", "1.krzip", "data.bin", "extra.bin" }, handler.Assets.Order(StringComparer.Ordinal));
+            Assert.Equal(target, page.GameRootDir);
+            Assert.Equal("abc", File.ReadAllText(Path.Combine(target, "PGR.exe")));
+            Assert.Equal("xyz", File.ReadAllText(Path.Combine(target, "data.bin")));
+            Assert.Equal("hello", File.ReadAllText(Path.Combine(target, "extra.bin")));
+            Assert.Equal("来源：McKuro 安装回执", view.FindControl<TextBlock>("PunishRecordSource")!.Text);
+            Assert.False(prepare.IsEffectivelyVisible || confirm.IsEffectivelyVisible);
+        }
+        finally
+        {
+            page.StopInstallCommand.Execute(null);
+            if (page.ConfirmInstallCommand.ExecutionTask is { } install) await install;
+            vm.SetPageActive(false);
+            if (page.PrepareInstallCommand.ExecutionTask is { } prepare) await prepare;
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     public async Task PunishPreflight_LatePickerAfterLeavingCannotCreateAConfirmation()
     {
@@ -862,6 +1040,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(confirm.IsEffectivelyVisible, page.InstallSummary);
             var target = Path.Combine(parent.FullName, "PGR-10012");
             Assert.Contains(target, view.FindControl<TextBlock>("PunishPlan")!.Text, StringComparison.Ordinal);
+            Assert.Contains("完整包 3 B，待补文件 3 B", view.FindControl<TextBlock>("PunishPlan")!.Text, StringComparison.Ordinal);
             Assert.Contains("库洛启动器", Assert.Single(LocateNotices(view)), StringComparison.Ordinal);
             Assert.Empty(parent.EnumerateFileSystemInfos());
             Assert.Equal(0, handler.DownloadCount);

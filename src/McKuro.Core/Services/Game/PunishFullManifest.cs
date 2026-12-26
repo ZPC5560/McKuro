@@ -3,7 +3,11 @@ using McKuro.Core.Models.Game;
 
 namespace McKuro.Core.Services.Game;
 
-internal sealed record PunishRelease(GameChannelProfile Channel, string Version, string IndexMd5, GameManifest Manifest);
+internal sealed record PunishRelease(GameChannelProfile Channel, string Version, string IndexMd5, GameManifest Manifest)
+{
+    // 仅改变获取文件的方式。回执和最终复检始终以正式散文件清单为准。
+    internal GamePatchPlan? InstallZip { get; init; }
+}
 
 /// <summary>战双全新安装只接受正式包的纯文件清单，不把历史补丁当作整包，也不跳过损坏的行。</summary>
 internal static class PunishFullManifest
@@ -14,7 +18,7 @@ internal static class PunishFullManifest
         KuroResourcePackIndex index, KuroResourcePack pack, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        // 官方的 patchType=patch 和 patchConfig 描述可用的历史差分；全新安装只读包本身的两个路径。
+        // patchConfig 仅描述历史差分；任何安装路线都先加载包本身的完整清单。
         // 两个发布目录的随机 ID 可以不同，路径中的容器号是 LauncherAppId 而非本地记录的 ResId。
         var prefix = $"launcher/game/{channel.GameId}/{channel.LauncherAppId}/{pack.Version}/";
         if (index.Config?.KeyFileCheckList is not [GameCatalog.PunishExeName]
@@ -37,6 +41,36 @@ internal static class PunishFullManifest
             ct.ThrowIfCancellationRequested();
             throw new InvalidDataException("无法解析战双整包清单", ex);
         }
+    }
+
+    internal static async Task<GamePatchPlan> LoadZipAsync(GameManifestLoader loader, PunishRelease full,
+        KuroResourcePackIndex index, KuroResourcePack pack, JsonElement config, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        KuroPatchConfig? zip;
+        try
+        {
+            zip = config.Deserialize(GameJsonContext.Default.KuroPatchConfig);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("战双压缩安装配置格式无效", ex);
+        }
+
+        // 路径只从已校验的正式清单推导。与历史 ZIP 不同，这里必须是本次发布版本。
+        var prefix = pack.IndexFile![..^"indexFile.json".Length] + full.Version + "/";
+        if (zip is null || zip.Version != full.Version || zip.IndexFile != prefix + "indexFile.json"
+            || zip.BaseUrl != prefix + "resources" || zip.Size is not > 0 || zip.UnCompressSize is not > 0
+            || zip.IndexFileMd5 is not { } hash || !IsMd5(hash))
+            throw new InvalidDataException("战双压缩安装配置与正式包不符");
+
+        var (payload, cdn) = await LoadVerifiedAsync(loader, full.Channel, index, zip.IndexFile, hash, ct)
+            .ConfigureAwait(false);
+        var plan = PunishPatchManifest.Parse(payload, full, zip, cdn + "/" + zip.BaseUrl + "/", ct, pack.BaseUrl,
+            fullInstall: true);
+        if (zip.Ext?.MaxFileSize is { } max && max != plan.ZipPackages.Max(z => z.Package.Size))
+            throw new InvalidDataException("战双压缩安装的最大包大小与清单不符");
+        return plan;
     }
 
     internal static async Task<(byte[] Payload, string Cdn)> LoadVerifiedAsync(GameManifestLoader loader,
@@ -136,7 +170,7 @@ internal static class PunishFullManifest
             throw new InvalidDataException("战双资源路径、大小或 MD5 无效");
 
         var hasChunks = row.TryGetProperty("chunkInfos", out var chunks);
-        // 仅历史 ZIP 的散文件允许 fromFolder，且必须等于同一正式包已验证的路径。
+        // 仅 ZIP 清单的散文件允许 fromFolder，且必须等于同一正式包已验证的路径。
         if (fromFolder is not null && (!row.TryGetProperty("fromFolder", out var folder)
             || folder.ValueKind != JsonValueKind.String || folder.GetString() != fromFolder))
             throw new InvalidDataException($"战双散文件来源与正式包不符：{path}");

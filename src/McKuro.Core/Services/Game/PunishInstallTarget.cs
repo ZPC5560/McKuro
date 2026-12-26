@@ -41,6 +41,11 @@ internal sealed class PunishInstallTarget
             _packages = copy.Patch.DiffGroups.Select(g => g.Package.Path)
                 .Concat(copy.Patch.ZipPackages.Select(z => z.Package.Path)).ToHashSet(StringComparer.Ordinal);
         }
+        else if (release.InstallZip is { } zip)
+        {
+            _session = Encoding.UTF8.GetBytes($"McKuro-PGR/zip/1\n{identity}\n{zip.IndexFileMd5!.ToLowerInvariant()}");
+            _packages = zip.ZipPackages.Select(z => z.Package.Path).ToHashSet(StringComparer.Ordinal);
+        }
 
         foreach (var entry in release.Manifest.Files)
         {
@@ -55,16 +60,27 @@ internal sealed class PunishInstallTarget
             throw new InvalidDataException("战双清单为空或与安装路径冲突");
     }
 
-    internal static PunishInstallTarget Inspect(string parent, PunishRelease release, CancellationToken ct = default,
-        PunishUpdateScan? copy = null, string? source = null)
+    // 这里只选清单，不读取断点内容。先排除重定向，之后仍须 Inspect 逐字核对身份并检查全部暂存文件。
+    internal static bool IsLooseResume(string parent)
+    {
+        var root = NormalizeParent(parent);
+        return CheckParent(root) && !Entries(Path.Combine(root, CacheName)).Any(i => i.Name == "packages");
+    }
+
+    private static string NormalizeParent(string parent)
     {
         if (string.IsNullOrWhiteSpace(parent) || !Path.IsPathFullyQualified(parent) || parent.Contains('\0'))
             throw new InvalidDataException("请选择已存在的绝对路径作为战双安装父目录");
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
         if (Directory.GetParent(root) is null)
             throw new InvalidDataException("不能直接安装到磁盘根目录");
+        return root;
+    }
 
-        var target = new PunishInstallTarget(root, release, copy, source);
+    internal static PunishInstallTarget Inspect(string parent, PunishRelease release, CancellationToken ct = default,
+        PunishUpdateScan? copy = null, string? source = null)
+    {
+        var target = new PunishInstallTarget(NormalizeParent(parent), release, copy, source);
         if (target.CheckParent())
         {
             target.CheckSession();
@@ -145,9 +161,11 @@ internal sealed class PunishInstallTarget
         CheckSession();
     }
 
-    private bool CheckParent()
+    private bool CheckParent() => CheckParent(_parent);
+
+    private static bool CheckParent(string root)
     {
-        var parent = new DirectoryInfo(_parent);
+        var parent = new DirectoryInfo(root);
         if (!parent.Exists) throw new InvalidDataException("战双安装父目录不存在");
         for (var dir = parent; dir is not null; dir = dir.Parent)
         {
@@ -160,7 +178,7 @@ internal sealed class PunishInstallTarget
         }
 
         var found = false;
-        foreach (var item in Entries(_parent))
+        foreach (var item in Entries(root))
         {
             if (item is not DirectoryInfo { Name: CacheName })
                 throw new InvalidDataException("请选择空目录，不能覆盖已有安装或其他内容");
@@ -232,7 +250,7 @@ internal sealed class PunishInstallTarget
                 else if (item is FileInfo && path.EndsWith(".part", StringComparison.Ordinal) && _files.Contains(path[..^5]))
                 {
                     if (!committing) continue;
-                    // 中断时可能已完成覆盖而尚未来得及清理旧片段，仅副本整轮复检后允许丢弃。
+                    // 分包安装中断时可能尚未清理旧片段，仅整轮复检通过后允许丢弃。
                     if (_packages is null || !File.Exists(path[..^5])) throw new InvalidDataException("战双暂存中有残留断点");
                     item.Delete();
                 }

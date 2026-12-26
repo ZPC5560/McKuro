@@ -94,10 +94,17 @@ public sealed partial class PunishLauncherViewModel
             if (!Current()) return;
             ServerVersion = plan.Version;
             _plan = plan;
-            InstallSummary = LanguageService.Format("Launcher.Punish.Plan", ChannelNames[ChannelIndex], plan.Version,
-                plan.FileCount, FormatSize(plan.TotalBytes), FormatSize(plan.DownloadBytes), FormatSize(plan.RequiredBytes),
-                FormatSize(plan.AvailableBytes), plan.FinalRoot);
-            if (!plan.HasSpace) InstallSummary += "\n" + LanguageService.Get("Launcher.Punish.LowSpace");
+            var summary = plan.TotalArchives == 0
+                ? LanguageService.Format("Launcher.Punish.Plan", ChannelNames[ChannelIndex], plan.Version,
+                    plan.FileCount, FormatSize(plan.TotalBytes), FormatSize(plan.DownloadBytes), FormatSize(plan.RequiredBytes),
+                    FormatSize(plan.AvailableBytes), plan.FinalRoot)
+                : LanguageService.Format("Launcher.Punish.ArchivePlan", ChannelNames[ChannelIndex], plan.Version,
+                    plan.FileCount, FormatSize(plan.TotalBytes), plan.TotalArchives, plan.RequiredArchives, plan.LooseFiles,
+                    FormatSize(plan.DownloadBytes), FormatSize(plan.RequiredBytes), FormatSize(plan.AvailableBytes), plan.FinalRoot);
+            if (plan.FallbackPackages > 0)
+                summary += "\n" + LanguageService.Format("Launcher.Punish.ArchiveFallback", plan.FallbackPackages);
+            if (!plan.HasSpace) summary += "\n" + LanguageService.Get("Launcher.Punish.LowSpace");
+            InstallSummary = summary;
             CanConfirm = plan.HasSpace;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
@@ -155,7 +162,9 @@ public sealed partial class PunishLauncherViewModel
         }
         catch (InvalidDataException ex)
         {
-            InstallSummary = LanguageService.Format("Launcher.Punish.Rejected", ex.Message);
+            InstallSummary = plan.TotalArchives > 0
+                ? LanguageService.Format("Launcher.Punish.ArchiveRejected", ex.Message)
+                : LanguageService.Format("Launcher.Punish.Rejected", ex.Message);
         }
         catch (Exception)
         {

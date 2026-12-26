@@ -3,17 +3,17 @@ using McKuro.Core.Models.Game;
 
 namespace McKuro.Core.Services.Game;
 
-/// <summary>预检只接受两种互斥的历史清单。补丁描述文件关系，正式包决定所有目标的身份。</summary>
+/// <summary>历史补丁和新装 ZIP 共用文件关系校验，正式包决定所有目标的身份。</summary>
 internal static class PunishPatchManifest
 {
     internal static GamePatchPlan Parse(byte[] payload, PunishRelease full, KuroPatchConfig patch,
-        string baseUrl, CancellationToken ct = default, string? originFolder = null)
+        string baseUrl, CancellationToken ct = default, string? originFolder = null, bool fullInstall = false)
     {
         ct.ThrowIfCancellationRequested();
         try
         {
             using var document = JsonDocument.Parse(payload);
-            return ReadPlan(document.RootElement, full.Manifest, patch, baseUrl, originFolder, ct);
+            return ReadPlan(document.RootElement, full.Manifest, patch, baseUrl, originFolder, fullInstall, ct);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
@@ -23,10 +23,12 @@ internal static class PunishPatchManifest
     }
 
     private static GamePatchPlan ReadPlan(JsonElement root, GameManifest full, KuroPatchConfig patch,
-        string baseUrl, string? originFolder, CancellationToken ct)
+        string baseUrl, string? originFolder, bool fullInstall, CancellationToken ct)
     {
         if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("战双补丁清单无效");
         var zipped = root.TryGetProperty("zipInfos", out _);
+        if (fullInstall && (!zipped || Items(root, "deleteFiles").Any()))
+            throw new InvalidDataException("战双压缩安装只接受无删除项的 ZIP 清单");
         if (zipped ? root.EnumerateObject().Count() != 3 || string.IsNullOrEmpty(originFolder)
             : root.EnumerateObject().Count() != 4 || !Items(root, "applyTypes").Select(t => t.GetString()).SequenceEqual(["group"]))
             throw new InvalidDataException("不支持的战双补丁清单结构");
@@ -104,6 +106,15 @@ internal static class PunishPatchManifest
             plan.DiffGroups.Add(group);
         }
         if (packages.Count != 0 || output != 0) throw new InvalidDataException("战双补丁包未匹配或输出大小不符");
+
+        // CheckTarget 已保证路径唯一、大小和 MD5 一致。新装不能像差分一样省略旧版已有的文件。
+        if (fullInstall)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (plan.ZipPackages.Count == 0 || targets.Count != official.Count)
+                throw new InvalidDataException("战双压缩包和散文件未完整覆盖正式清单");
+            return plan;
+        }
 
         // 删除项仅供展示，不允许与正式包（包括未变化的文件）、旧源或其他删除项重叠。
         var paths = new HashSet<string>(official.Keys, StringComparer.OrdinalIgnoreCase);

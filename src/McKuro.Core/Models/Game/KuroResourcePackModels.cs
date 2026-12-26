@@ -82,6 +82,11 @@ public sealed class KuroResourcePack
     /// </summary>
     [JsonPropertyName("patchConfig")] public List<KuroPatchConfig>? PatchConfig { get; set; }
 
+    // 战双全新安装使用与历史补丁同形、但以目标版本寻址的独立配置。
+    // 延迟到选择新装路线后才解析，避免其他游戏、版本检查及旧断点依赖此协议。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("zipConfig")] public System.Text.Json.JsonElement ZipConfig { get; set; }
+
     /// <summary>包内文件数(来自 indexFile,由加载器填充)。</summary>
     [JsonIgnore]
     public int FileCount { get; set; }

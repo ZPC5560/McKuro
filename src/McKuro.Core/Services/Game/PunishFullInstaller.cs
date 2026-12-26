@@ -8,13 +8,20 @@ namespace McKuro.Core.Services.Game;
 public sealed class PunishInstallPlan
 {
     internal PunishInstallPlan(string parent, PunishRelease release, PunishInstallTarget target,
-        long downloadBytes, long requiredBytes, long availableBytes)
+        long downloadBytes, long requiredBytes, long availableBytes, int looseFiles,
+        int requiredArchives = 0, int fallbackPackages = 0, IReadOnlySet<string>? approvedDownloads = null)
     {
         Parent = parent;
         FinalRoot = target.FinalRoot;
         Server = release.Channel.ServerType;
         Version = release.Version;
         IndexMd5 = release.IndexMd5;
+        ZipIndexMd5 = release.InstallZip?.IndexFileMd5;
+        TotalArchives = release.InstallZip?.ZipPackages.Count ?? 0;
+        RequiredArchives = requiredArchives;
+        FallbackPackages = fallbackPackages;
+        LooseFiles = looseFiles;
+        ApprovedDownloads = approvedDownloads;
         FileCount = release.Manifest.Files.Count;
         TotalBytes = release.Manifest.Files.Sum(f => f.Size);
         DownloadBytes = downloadBytes;
@@ -24,10 +31,17 @@ public sealed class PunishInstallPlan
 
     internal string Parent { get; }
     internal string IndexMd5 { get; }
+    internal string? ZipIndexMd5 { get; }
+    internal IReadOnlySet<string>? ApprovedDownloads { get; }
     public GameServerType Server { get; }
     public string FinalRoot { get; }
     public string Version { get; }
     public int FileCount { get; }
+    public int TotalArchives { get; }
+    /// <summary>需解压的包数，包含已校验的缓存包，不含回退。</summary>
+    public int RequiredArchives { get; }
+    public int FallbackPackages { get; }
+    public int LooseFiles { get; }
     public long TotalBytes { get; }
     /// <summary>待补文件的总大小，是网络用量的估计上限，不把未校验的分片视为已完成。</summary>
     public long DownloadBytes { get; }
@@ -59,17 +73,26 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
         }
     }
 
-    public async Task<PunishInstallPlan> PrepareAsync(GameServerType server, string parent, CancellationToken ct = default,
-        IProgress<DownloadProgress>? progress = null)
+    private async Task<(PunishRelease Release, PunishInstallTarget Target)> InspectInstallAsync(
+        GameServerType server, string parent, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         CheckLocation(parent);
-        var release = await probe.LoadFullReleaseAsync(server, ct).ConfigureAwait(false);
+        var resumeLoose = await Task.Run(() => PunishInstallTarget.IsLooseResume(parent), ct).ConfigureAwait(false);
+        var release = await probe.LoadFullReleaseAsync(server, ct, includeZip: !resumeLoose).ConfigureAwait(false);
+        var target = PunishInstallTarget.Inspect(parent, release, ct);
+        if (resumeLoose && !target.HasCache) throw new InvalidDataException("原散件断点已丢失，请重新预检");
+        return (release, target);
+    }
+
+    public async Task<PunishInstallPlan> PrepareAsync(GameServerType server, string parent, CancellationToken ct = default,
+        IProgress<DownloadProgress>? progress = null)
+    {
+        var (release, target) = await InspectInstallAsync(server, parent, ct).ConfigureAwait(false);
         return await Task.Run(() =>
         {
-            var target = PunishInstallTarget.Inspect(parent, release, ct);
             var diff = Scan(target, release, progress, ct);
-            return Measure(parent, release, target, diff, ct);
+            return Measure(parent, release, target, diff, ct).Plan;
         }, ct).ConfigureAwait(false);
     }
 
@@ -81,25 +104,35 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
         if (Interlocked.Exchange(ref _installing, 1) != 0) throw new InvalidOperationException("战双安装正在执行");
         try
         {
-            var release = await probe.LoadFullReleaseAsync(plan.Server, ct).ConfigureAwait(false);
-            if (release.Version != plan.Version || !string.Equals(release.IndexMd5, plan.IndexMd5, StringComparison.OrdinalIgnoreCase))
+            var (release, target) = await InspectInstallAsync(plan.Server, plan.Parent, ct).ConfigureAwait(false);
+            if (release.Version != plan.Version || !string.Equals(release.IndexMd5, plan.IndexMd5, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(release.InstallZip?.IndexFileMd5, plan.ZipIndexMd5, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("正式清单已变更，请重新预检");
 
             await Task.Run(async () =>
             {
-                var target = PunishInstallTarget.Inspect(plan.Parent, release, ct);
                 if (target.FinalRoot != plan.FinalRoot) throw new InvalidDataException("目标目录已变更");
                 CheckLocation(plan.Parent);
                 if (InstallSpace.Describe(plan.RequiredBytes, AvailableSpace(plan.Parent)) is { } error) throw new IOException(error);
                 ct.ThrowIfCancellationRequested();
                 using var lease = target.Begin(ct);
                 var diff = Scan(target, release, progress, ct);
-                var current = Measure(plan.Parent, release, target, diff, ct);
+                var (current, work) = Measure(plan.Parent, release, target, diff, ct);
                 if (!current.HasSpace) throw new IOException(InstallSpace.Describe(current.RequiredBytes, current.AvailableBytes));
-                if (current.DownloadBytes > plan.DownloadBytes) throw new InvalidDataException("缓存已变更，请重新预检");
+                if (current.DownloadBytes > plan.DownloadBytes || current.FallbackPackages > plan.FallbackPackages
+                    || work is not null && (current.RequiredBytes > plan.RequiredBytes
+                        || plan.ApprovedDownloads?.IsSupersetOf(work.Downloads) != true))
+                    throw new InvalidDataException("下载内容或断点已变更，请重新预检");
                 if (diff.HasChanges)
                 {
-                    await DownloadAsync(diff.ToDownload, target.StagingRoot, progress, ct).ConfigureAwait(false);
+                    if (work is not null)
+                    {
+                        var overall = progress is null ? null : new ZipProgress(progress, work);
+                        await ApplyPackagesAsync(target, work, null, null, overall, ct).ConfigureAwait(false);
+                        await DownloadStagedAsync(target, work.FetchFiles, target.StagingRoot, overall, ct).ConfigureAwait(false);
+                        target.RecheckCache(ct);
+                    }
+                    else await DownloadAsync(diff.ToDownload, target.StagingRoot, progress, ct).ConfigureAwait(false);
                     if (Scan(target, release, progress, ct, verifyDownloaded: true).HasChanges)
                         throw new InvalidDataException("全量复检未通过");
                 }
@@ -144,9 +177,17 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
             progress is null ? null : new VerificationProgress(progress), ct, null, false, null, requireWholeFileMd5: true);
     }
 
-    private PunishInstallPlan Measure(string parent, PunishRelease release, PunishInstallTarget target,
+    private (PunishInstallPlan Plan, PackageWork? Work) Measure(string parent, PunishRelease release, PunishInstallTarget target,
         UpdateDiff diff, CancellationToken ct)
     {
+        if (release.InstallZip is { } zip)
+        {
+            var work = PlanPackages(target, diff.ToDownload, zip, null, ct);
+            var plan = new PunishInstallPlan(parent, release, target, work.DownloadBytes, work.RequiredBytes,
+                AvailableSpace(parent), work.FetchFiles.Count, work.Jobs.Count, work.FallbackPackages, work.Downloads);
+            return (plan, work);
+        }
+
         // 缓存与最终目录同卷改名，不计第二份完整游戏。只抵扣普通 .part 已占空间，
         // 不据其长度断言下载完整；另按每个待补文件 4 KiB 及 64 MiB 预留文件系统开销。
         long required = (64L << 20) + 4096L * diff.ToDownload.Count;
@@ -155,7 +196,38 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
             ct.ThrowIfCancellationRequested();
             required = checked(required + (target.HasCache ? InstallSpace.Remaining(target.StagingRoot, file) : file.Size));
         }
-        return new PunishInstallPlan(parent, release, target, diff.TotalBytes, required, AvailableSpace(parent));
+        return (new PunishInstallPlan(parent, release, target, diff.TotalBytes, required, AvailableSpace(parent),
+            diff.ToDownload.Count), null);
+    }
+
+    // 下载器每个包单独计量。解压时保留累计下载进度，避免进度在每包后跳回零。
+    private sealed class ZipProgress(IProgress<DownloadProgress> sink, PackageWork work) : IProgress<DownloadProgress>
+    {
+        private long _bytes;
+        private int _files;
+
+        public void Report(DownloadProgress value)
+        {
+            var stage = value.Phase == DownloadPhase.Stage;
+            if (stage)
+            {
+                var package = work.Jobs[value.FileIndex].Package;
+                if (work.Downloads.Contains(package.Path))
+                {
+                    _bytes += package.Size;
+                    _files++;
+                }
+            }
+            sink.Report(new DownloadProgress
+            {
+                CurrentFile = value.CurrentFile, StageText = value.StageText,
+                StagePercent = work.DownloadBytes == 0 ? value.StagePercent : null,
+                FileIndex = stage ? value.FileIndex : _files + value.FileIndex,
+                FileTotal = stage ? value.FileTotal : work.Downloads.Count,
+                BytesDownloaded = _bytes + value.BytesDownloaded, BytesTotal = work.DownloadBytes,
+                SpeedBps = value.SpeedBps, CanPause = value.CanPause,
+            });
+        }
     }
 
     private sealed class VerificationProgress(IProgress<DownloadProgress> progress) : IProgress<DiffProgress>
