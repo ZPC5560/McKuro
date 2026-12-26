@@ -183,6 +183,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 PunishVersionStatus.NoDirectory => LanguageService.Get("Launcher.Punish.NoDirectory"),
                 PunishVersionStatus.NotInstalled => LanguageService.Format("Launcher.DirInvalid", _probe.Profile.ExeName),
                 PunishVersionStatus.Unknown => LanguageService.Get("Launcher.Punish.Unknown"),
+                PunishVersionStatus.MissingPackRecord => LanguageService.Get("Launcher.Punish.MissingPackRecord"),
+                PunishVersionStatus.OfficialInstallPending => LanguageService.Get("Launcher.Punish.OfficialInstallPending"),
                 PunishVersionStatus.Current => LanguageService.Get("Launcher.Latest"),
                 PunishVersionStatus.UpdateAvailable => LanguageService.Format("Launcher.NewVersion", result.ServerVersion),
                 PunishVersionStatus.Newer => LanguageService.Get("Launcher.Punish.Newer"),

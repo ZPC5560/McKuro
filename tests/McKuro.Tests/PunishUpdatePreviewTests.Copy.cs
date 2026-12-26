@@ -18,13 +18,14 @@ public sealed partial class PunishUpdatePreviewTests
     private long _available = long.MaxValue;
 
     // 元数据和下载分开，预检一旦请求任何载荷即失败。真实下载器与临时目录，不启动游戏。
-    private sealed class ContentHandler(ConcurrentQueue<string> requests) : HttpMessageHandler
+    private sealed class ContentHandler(ConcurrentQueue<string> requests, Action? onFirstPackage = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var url = request.RequestUri!.AbsoluteUri;
             var from = request.Headers.Range?.Ranges.Single().From;
             requests.Enqueue(url + (from is null ? "" : "@" + from));
+            if (url == Delta + Package(0)) onFirstPackage?.Invoke();
             var content = url switch
             {
                 Origin + "Data/game" => "next",
@@ -78,12 +79,12 @@ public sealed partial class PunishUpdatePreviewTests
     [Fact]
     public async Task Copy_SameVersionDifferentRecord_RequiresFreshConfirmationBeforeWriting()
     {
+        UseReceipt();
         using var http = new HttpClient(new ContentHandler(_requested));
         var installer = Installer(http, Generate);
         var first = await Prepare(installer);
-        Assert.Equal(PunishRecordSource.OfficialBundle, first.RecordSource);
-        Directory.CreateDirectory(At("launcherDownloadConfig"));
-        Put("launcherDownloadConfig/default.json", """{"packName":"default","version":"4.9.0"}""");
+        Assert.Equal(PunishRecordSource.McKuroReceipt, first.RecordSource);
+        SetVersion();
         var before = Snapshot();
         await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(first));
         Assert.Empty(_requested);
@@ -95,6 +96,77 @@ public sealed partial class PunishUpdatePreviewTests
         await installer.InstallCopyAsync(second);
         Assert.Equal("NEW", File.ReadAllText(Path.Combine(second.FinalRoot, "PGR.exe")));
         Assert.Equal(before, Snapshot());
+    }
+
+    [Fact]
+    public async Task Copy_OfficialMoveStartsAfterFirstGroup_StopsAndResumesFromVerifiedOutput()
+    {
+        const string moving = """{"appId":"10012","packStates":{"default":{"isMoving":true}}}""";
+        using var http = new HttpClient(new ContentHandler(_requested));
+        var installer = Installer(http, (input, package, output, ct) =>
+        {
+            if (Path.GetFileName(package) == Package(0)) SetDownloadState(moving);
+            return Generate(input, package, output, ct);
+        });
+        var plan = await Prepare(installer);
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(plan));
+        Assert.Equal(Delta + Package(0), Assert.Single(_requested));
+        Assert.Equal("NEW", File.ReadAllText(Path.Combine(Files, "PGR.exe")));
+        Assert.False(Directory.Exists(plan.FinalRoot));
+        Assert.Empty(Directory.EnumerateFiles(Packages, "*.fallback"));
+        Assert.Equal(moving, File.ReadAllText(At(DownloadState)));
+        Assert.Equal("old", File.ReadAllText(At("PGR.exe")));
+
+        File.Delete(At(DownloadState)); // 模拟官方流程收尾。
+        _requested.Clear();
+        var next = await Prepare(installer);
+        Assert.Equal((0, 11L), (next.FallbackPackages, next.DownloadBytes));
+        await installer.InstallCopyAsync(next);
+        Assert.Equal(new[] { Delta + Package(1), Origin + "Data/game", Origin + "repair" }.Order(), _requested.Order());
+        Assert.Equal("NEW", File.ReadAllText(Path.Combine(next.FinalRoot, "PGR.exe")));
+    }
+
+    [Fact]
+    public async Task Copy_MoveDuringDownload_KeepsVerifiedPackageWithoutRunningEngine()
+    {
+        using var http = new HttpClient(new ContentHandler(_requested, () => SetDownloadState("""{"appId":"10012","state":"moving"}""")));
+        var applied = false;
+        var installer = Installer(http, (input, package, output, ct) =>
+        {
+            applied = true;
+            return Generate(input, package, output, ct);
+        });
+        var plan = await Prepare(installer);
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(plan));
+        Assert.False(applied);
+        Assert.Equal(Delta + Package(0), Assert.Single(_requested));
+        Assert.Equal("p", File.ReadAllText(Path.Combine(Packages, Package(0))));
+        Assert.False(Directory.Exists(plan.FinalRoot));
+        File.Delete(At(DownloadState));
+        var next = await Prepare(installer);
+        Assert.Equal((0, 11L), (next.FallbackPackages, next.DownloadBytes));
+        await installer.InstallCopyAsync(next);
+        Assert.True(applied);
+        Assert.Equal("NEW", File.ReadAllText(Path.Combine(next.FinalRoot, "PGR.exe")));
+    }
+
+    [Fact]
+    public async Task Copy_RepairDuringEngineFailure_DoesNotMarkGoodPackageForFallback()
+    {
+        using var http = new HttpClient(new ContentHandler(_requested));
+        var installer = Installer(http, (_, _, _, _) =>
+        {
+            SetDownloadState("""{"appId":"10012","state":"repairing"}""");
+            return Task.FromResult(false);
+        });
+        var plan = await Prepare(installer);
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(plan));
+        Assert.Equal(Delta + Package(0), Assert.Single(_requested));
+        Assert.Equal(Package(0), Path.GetFileName(Assert.Single(Directory.EnumerateFiles(Packages))));
+        Assert.False(Directory.Exists(plan.FinalRoot));
+        File.Delete(At(DownloadState));
+        var next = await Prepare(Installer(http, Generate));
+        Assert.Equal((0, 11L), (next.FallbackPackages, next.DownloadBytes));
     }
 
     [Fact]
@@ -206,6 +278,7 @@ public sealed partial class PunishUpdatePreviewTests
     [InlineData("patch")]
     [InlineData("source")]
     [InlineData("identity")]
+    [InlineData("moving")]
     [InlineData("occupied")]
     public async Task Copy_ChangedAfterReview_StopsBeforePackageDownload(string change)
     {
@@ -220,6 +293,7 @@ public sealed partial class PunishUpdatePreviewTests
                 break;
             case "source": Put("PGR.exe", "bad"); break;
             case "identity": SetVersion(appId: "10000"); break;
+            case "moving": SetDownloadState("""{"appId":"10012","state":"moving"}"""); break;
             case "occupied": File.WriteAllText(Path.Combine(Parent, "mine"), "unchanged"); break;
         }
         var before = Snapshot();
@@ -227,6 +301,7 @@ public sealed partial class PunishUpdatePreviewTests
         Assert.Empty(_requested);
         Assert.False(Directory.Exists(plan.FinalRoot));
         Assert.Equal(before, Snapshot());
+        if (change == "moving") Assert.Empty(Directory.EnumerateFileSystemEntries(Parent));
         if (change == "occupied") Assert.Equal("unchanged", File.ReadAllText(Path.Combine(Parent, "mine")));
     }
 
@@ -269,19 +344,35 @@ public sealed partial class PunishUpdatePreviewTests
         Assert.Equal(change == "identity" ? "NEW" : "bad", File.ReadAllText(Path.Combine(Files, "PGR.exe")));
     }
 
-    [Fact]
-    public async Task Copy_InterruptedAfterVerification_ReusesOutputsWithoutPublishingParts()
+    private sealed class FinalVerification(Action change) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value)
+        {
+            if (value.FileIndex == value.FileTotal && value.StagePercent == 100 && value.BytesTotal == 0) change();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Copy_InterruptedAfterVerification_ReusesOutputsWithoutPublishingParts(bool repairing)
     {
         using var http = new HttpClient(new ContentHandler(_requested));
-        var installer = Installer(http, async (input, package, output, ct) =>
+        var installer = Installer(http, Generate);
+        var progress = new FinalVerification(() =>
         {
-            if (Path.GetFileName(package) == Package(1)) SetVersion("7.0.0");
-            return await Generate(input, package, output, ct);
+            // 排除旧目录与缓存扫描；仅在全部文件到齐后的最后一次校验中改变来源。
+            if (!File.Exists(Path.Combine(Files, "repair"))) return;
+            if (repairing) SetDownloadState("""{"appId":"10012","state":"repairing"}""");
+            else SetVersion("7.0.0");
         });
         var plan = await Prepare(installer);
-        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(plan));
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallCopyAsync(plan, progress));
+        Assert.False(Directory.Exists(plan.FinalRoot));
+        Assert.False(File.Exists(Path.Combine(Files, ".McKuro-PGR.install")));
         Assert.Equal("fixed", File.ReadAllText(Path.Combine(Files, "repair")));
-        SetVersion();
+        if (repairing) File.Delete(At(DownloadState));
+        else SetVersion();
         _requested.Clear();
         File.WriteAllText(Path.Combine(Files, "PGR.exe.part"), "stale");
         var next = await Prepare(installer);
@@ -303,6 +394,9 @@ public sealed partial class PunishUpdatePreviewTests
         var other = _temp.CreateSubdirectory("second").FullName;
         File.Copy(At("PGR.exe"), Path.Combine(other, "PGR.exe"));
         File.Copy(At(Record), Path.Combine(other, Record));
+        Directory.CreateDirectory(Path.Combine(other, "launcherDownloadConfig"));
+        File.Copy(At(Marker), Path.Combine(other, Marker));
+        Assert.Equal(PunishVersionStatus.UpdateAvailable, (await _probe.CheckAsync(first.Server, other)).Status);
         await Assert.ThrowsAsync<InvalidDataException>(() => installer.PrepareCopyAsync(first.Server, other, Parent));
         await Assert.ThrowsAsync<InvalidDataException>(() => installer.PrepareAsync(first.Server, Parent));
         await Assert.ThrowsAsync<InvalidDataException>(() => installer.PrepareCopyAsync(first.Server, _root, At("Data")));

@@ -16,7 +16,7 @@ namespace McKuro.Core.Models.Game;
 /// </summary>
 public sealed class OfficialInstalledConfig
 {
-    /// <summary>官方 appId(= 各渠道启动器的 resId:官服 10003 / B站 10004 / 国际服 50004)。</summary>
+    /// <summary>游戏渠道的 ResId，不一定是启动器 AppId。例：战双官服为 10012，鸣潮官服为 10003。</summary>
     [JsonPropertyName("appId")] public string AppId { get; set; } = "";
 
     /// <summary>顶层版本:仅旧协议(无 bundles)使用;新协议下只是 default-bundle 的兼容视图。</summary>
@@ -25,7 +25,7 @@ public sealed class OfficialInstalledConfig
     /// <summary>顶层状态:旧协议的瞬态标记;新协议下写空串(官方写的是 moving/repairing 这类过程态)。</summary>
     [JsonPropertyName("state")] public string State { get; set; } = "";
 
-    /// <summary>键 = 分包组合名(服务器原样拼写:HD/SD/UHD)。同一目录可并存多个组合。</summary>
+    /// <summary>键 = 分包组合名(服务器原样拼写，如鸣潮 HD/SD/UHD，战双 default)。同一目录可并存多个组合。</summary>
     [JsonPropertyName("bundles")] public Dictionary<string, OfficialBundleInstalledInfo> Bundles { get; set; } = [];
 }
 

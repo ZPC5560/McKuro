@@ -12,6 +12,8 @@ public enum PunishVersionStatus
     UpdateAvailable,
     Newer,
     Failed,
+    MissingPackRecord,
+    OfficialInstallPending,
 }
 
 /// <summary>版本读取依据，不代表官方已识别此目录，也不证明资源完整。</summary>
@@ -41,6 +43,7 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
     private static readonly OfficialLauncherJsonContext LocalRecords = new(new JsonSerializerOptions
     {
         AllowDuplicateProperties = false,
+        AllowTrailingCommas = true,
     });
 
     private sealed record ReleaseIndex(GameChannelProfile Channel, KuroResourcePackIndex Index,
@@ -100,31 +103,42 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         {
             return new(PunishVersionStatus.NotInstalled, serverVersion);
         }
+        return await CheckLocalAsync(root, release, ct).ConfigureAwait(false);
+    }
 
-        // 快速检查与后续差分预检不能对同一份暂存、混用或重定向目录给出相反的结论。
+    // 版本检查、差分预检和执行时复核共用同一个本地判定；复核不会再次请求远端索引。
+    private async Task<PunishVersionResult> CheckLocalAsync(string root, ReleaseIndex release, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var serverVersion = release.Version;
+        PunishVersionResult result;
         try
         {
             PunishUpdatePlanner.CheckRoot(root, Profile.ExeName);
+            var name = Profile.DefaultBundleName;
+            result = await HasPendingInstallAsync(root, release.Channel.ResId, name, ct).ConfigureAwait(false)
+                ? new(PunishVersionStatus.OfficialInstallPending, serverVersion)
+                : await ReadInstalledVersionAsync(root, release, name, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
         {
-            return new(PunishVersionStatus.Unknown, serverVersion);
+            result = new(PunishVersionStatus.Unknown, serverVersion);
         }
 
-        var installed = await ReadInstalledVersionAsync(root, release, Profile.DefaultBundleName, ct)
-            .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        if (installed is null || ParseVersion(installed.Version) is not { } local)
-        {
-            return new(PunishVersionStatus.Unknown, serverVersion);
-        }
+        return result;
+    }
+
+    private static PunishVersionResult CompareInstalled(ReleaseIndex release, string? version, PunishRecordSource source)
+    {
+        if (ParseVersion(version) is not { } local) return new(PunishVersionStatus.Unknown, release.Version);
         var status = local.CompareTo(release.Remote) switch
         {
             < 0 => PunishVersionStatus.UpdateAvailable,
             > 0 => PunishVersionStatus.Newer,
             _ => PunishVersionStatus.Current,
         };
-        return new(status, serverVersion, installed.Version) { RecordSource = installed.Source };
+        return new(status, release.Version, version) { RecordSource = source };
     }
 
     private async Task<KuroResourcePackIndex?> TryLoadIndexAsync(string url, CancellationToken ct)
@@ -141,56 +155,48 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         }
     }
 
-    private static async Task<PunishInstallation?> ReadInstalledVersionAsync(
+    private static async Task<PunishVersionResult> ReadInstalledVersionAsync(
         string root, ReleaseIndex release, string name, CancellationToken ct)
     {
+        var path = Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName);
+        // 仅在没有官方记录时使用 McKuro 的完整安装回执。不能以旧回执覆盖混服或安装中状态。
+        if (!Path.Exists(path) && !Path.Exists(Path.Combine(root, OfficialLauncherRecordService.PackVersionDirName)))
+        {
+            var receipt = await PunishReceipt.ReadAsync(root, release.Channel, release.Version, release.Pack.IndexFileMd5, ct)
+                .ConfigureAwait(false);
+            return CompareInstalled(release, receipt, PunishRecordSource.McKuroReceipt);
+        }
+
+        var unknown = new PunishVersionResult(PunishVersionStatus.Unknown, release.Version);
+        await using var stream = File.OpenRead(path);
+        if (stream.Length > MaxRecordBytes) return unknown;
+        var config = await JsonSerializer.DeserializeAsync(stream, LocalRecords.OfficialInstalledConfig, ct).ConfigureAwait(false);
+        // 共用启动器不代表同一渠道。分包文件也不含渠道身份，不能独立作为依据。
+        if (config is null || config.AppId != release.Channel.ResId || config.Bundles is null
+            || !config.Bundles.TryGetValue(name, out var bundle) || bundle is null) return unknown;
+        if (config.State is "moving" or "repairing" || bundle.State is "moving" or "repairing")
+            return new(PunishVersionStatus.OfficialInstallPending, release.Version);
+        if (config.State != "" || bundle.State != "" || bundle.ResourcePacks is not [var pack]
+            || !string.Equals(pack, name, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrEmpty(config.Version) && config.Version != bundle.Version)
+            || ResourceLevelService.MarkerPath(root, name) is not { } marker)
+            return unknown;
+
+        // 官方更新按分包版本选旧源。只有组合而没有分包记录时需要修复，不能退回组合版本或回执。
         try
         {
-            var path = Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName);
-            // 仅在没有官方记录时使用 McKuro 的完整安装回执。不能以旧回执覆盖混服或安装中状态。
-            if (!Path.Exists(path) && !Path.Exists(Path.Combine(root, OfficialLauncherRecordService.PackVersionDirName)))
-            {
-                var receipt = await PunishReceipt.ReadAsync(root, release.Channel, release.Version, release.Pack.IndexFileMd5, ct)
-                    .ConfigureAwait(false);
-                return receipt is null ? null : new(receipt, PunishRecordSource.McKuroReceipt);
-            }
-            await using var stream = File.OpenRead(path);
-            if (stream.Length > MaxRecordBytes) return null;
-            var config = await JsonSerializer.DeserializeAsync(stream,
-                LocalRecords.OfficialInstalledConfig, ct).ConfigureAwait(false);
-            // 共用启动器不代表同一渠道。分包文件也不含渠道身份，不能独立作为依据。
-            if (config is null || config.AppId != release.Channel.ResId || !string.IsNullOrEmpty(config.State)
-                || config.Bundles is null || !config.Bundles.TryGetValue(name, out var bundle)
-                || bundle is null || !string.IsNullOrEmpty(bundle.State)
-                || bundle.ResourcePacks is not [var pack] || pack != name
-                || (!string.IsNullOrEmpty(config.Version) && config.Version != bundle.Version))
-            {
-                return null;
-            }
-
-            // 顶层记录完整时可单独使用；若还有分包记录，两者必须一致。
-            if (ResourceLevelService.MarkerPath(root, name) is not { } marker)
-            {
-                return null;
-            }
-            try
-            {
-                await using var markerStream = File.OpenRead(marker);
-                if (markerStream.Length > MaxRecordBytes) return null;
-                var version = await JsonSerializer.DeserializeAsync(markerStream,
-                    LocalRecords.OfficialPackVersionConfig, ct).ConfigureAwait(false);
-                return version is not null && version.PackName == name && version.Version == bundle.Version
-                    ? new(bundle.Version, PunishRecordSource.OfficialBundleAndPack) : null;
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                // 只接受确实缺失的标记，拒绝访问或被目录占据不等同于缺失。
-                return new(bundle.Version, PunishRecordSource.OfficialBundle);
-            }
+            await using var markerStream = File.OpenRead(marker);
+            if (markerStream.Length > MaxRecordBytes) return unknown;
+            var version = await JsonSerializer.DeserializeAsync(markerStream, LocalRecords.OfficialPackVersionConfig, ct)
+                .ConfigureAwait(false);
+            if (version is null || !string.Equals(version.PackName, name, StringComparison.OrdinalIgnoreCase)
+                || version.Version != bundle.Version) return unknown;
+            return CompareInstalled(release, version.Version, PunishRecordSource.OfficialBundleAndPack);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return null;
+            if (ParseVersion(bundle.Version) is null) return unknown;
+            return new(PunishVersionStatus.MissingPackRecord, release.Version) { RecordSource = PunishRecordSource.OfficialBundle };
         }
     }
 

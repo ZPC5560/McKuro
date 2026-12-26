@@ -573,6 +573,8 @@
   "Launcher.Punish.PackSource": "来源：库洛安装记录与分包记录",
   "Launcher.Punish.ReceiptSource": "来源：McKuro 安装回执",
   "Launcher.Punish.Unknown": "无法确认本地版本。请核对所选渠道和安装记录。",
+  "Launcher.Punish.MissingPackRecord": "缺少分包版本记录，无法确认本地版本。请在库洛启动器中检查或修复游戏后重试。",
+  "Launcher.Punish.OfficialInstallPending": "库洛启动器记录显示安装或修复尚未完成。请先在库洛启动器中完成操作，再检查版本。",
   "Launcher.Punish.Newer": "本地记录的版本高于当前渠道的版本。",
   "Launcher.Punish.Failed": "未能读取该渠道的版本信息，请稍后重试。",
   "Launcher.ServerVersion": "服务端版本",

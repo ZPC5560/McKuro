@@ -28,6 +28,7 @@ public sealed class PunishVersionProbeTests : IDisposable
         """;
 
     private readonly string _root = Directory.CreateTempSubdirectory("mckuro-pgr-").FullName;
+    private const string DefaultPack = """{"packName":"default","version":"7.0.0"}""";
     private readonly IndexHandler _handler = new();
     private readonly HttpClient _client;
     private readonly PunishVersionProbe _probe;
@@ -128,11 +129,13 @@ public sealed class PunishVersionProbeTests : IDisposable
         var probe = new PunishVersionProbe(new FixtureCatalog(profile), new GameManifestLoader(_client));
         var root = _root;
         var paths = new GamePathResolver(profile, () => root);
-        Install(Record());
+        Install(Record(), DefaultPack);
         Assert.Equal(PunishVersionStatus.NotInstalled, (await probe.CheckAsync(GameServerType.Official, paths.GameRootDir)).Status);
         root = Directory.CreateDirectory(Path.Combine(_root, "second")).FullName;
         File.WriteAllText(Path.Combine(root, "Fixture.exe"), "fixture");
         File.WriteAllText(Path.Combine(root, "launcherDownloadConfig.json"), Record());
+        Directory.CreateDirectory(Path.Combine(root, "launcherDownloadConfig"));
+        File.WriteAllText(Path.Combine(root, "launcherDownloadConfig/default.json"), DefaultPack);
         Assert.True(paths.IsGameInstalled);
         Assert.Equal(PunishVersionStatus.Current, (await probe.CheckAsync(GameServerType.Official, paths.GameRootDir)).Status);
     }
@@ -282,27 +285,59 @@ public sealed class PunishVersionProbeTests : IDisposable
     }
 
     [Fact]
-    public async Task CompleteBundleWithoutMarker_UsesNumericComparison()
+    public async Task CompleteBundleWithMarker_UsesNumericComparison()
     {
-        Install(Record(version: "7.9.0"));
+        Install(Record(version: "7.9.0"), """{"packName":"default","version":"7.9.0"}""");
         _handler.Respond = _ => Ok(Index.Replace("7.0.0", "7.10.0", StringComparison.Ordinal));
 
         var result = await _probe.CheckAsync(GameServerType.Official, _root);
 
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.UpdateAvailable, "7.10.0", "7.9.0")
-            { RecordSource = PunishRecordSource.OfficialBundle }, result);
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, result);
+    }
+
+    [Theory]
+    [InlineData(GameServerType.Official, "10012", "7.0.0")]
+    [InlineData(GameServerType.Bilibili, "10011", "4.9.0")]
+    [InlineData(GameServerType.Global, "50015", "8.0.0")]
+    [InlineData(GameServerType.Tw, "50016", "4.9.1")]
+    public async Task DeclaredPackWithoutMarker_IsNotAnInstalledVersion(GameServerType server, string id, string version)
+    {
+        Install(Record(id, version, topVersion: version));
+        var before = Snapshot();
+        var result = await _probe.CheckAsync(server, _root);
+        Assert.Null(result.InstalledVersion);
+        Assert.Equal(PunishVersionStatus.MissingPackRecord, result.Status);
+        Assert.Equal("7.0.0", result.ServerVersion);
+        Assert.Equal(PunishRecordSource.OfficialBundle, result.RecordSource);
+        Assert.Equal(before, Snapshot());
+        Assert.Single(_handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("case")]
+    [InlineData("commas")]
+    public async Task OfficialPackSpellingAndTrailingCommas_AreReadWithoutRewriting(string format)
+    {
+        if (format == "case") Install(Record(pack: "Default"), """{"packName":"DEFAULT","version":"7.0.0"}""");
+        else Install(Record().TrimEnd()[..^1] + ",}", """{"packName":"default","version":"7.0.0",}""");
+        var before = Snapshot();
+        var result = await _probe.CheckAsync(GameServerType.Official, _root);
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, result);
+        Assert.Equal(before, Snapshot());
     }
 
     [Fact]
     public async Task SwitchingChannels_DoesNotReusePreviousVersions()
     {
-        Install(Record(appId: "50015"));
+        Install(Record(appId: "50015"), """{"packName":"default","version":"7.0.0"}""");
         var global = await _probe.CheckAsync(GameServerType.Global, _root);
         _handler.Respond = _ => Ok(Index.Replace("7.0.0", "7.1.0", StringComparison.Ordinal));
         var tw = await _probe.CheckAsync(GameServerType.Tw, _root);
 
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
-            { RecordSource = PunishRecordSource.OfficialBundle }, global);
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, global);
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.1.0"), tw);
         Assert.Collection(_handler.Requests,
             r => Assert.EndsWith("/G143/en/index.json", r.Url, StringComparison.Ordinal),
@@ -327,7 +362,7 @@ public sealed class PunishVersionProbeTests : IDisposable
             "pack" => Record().Replace("\"resourcePacks\":", "\"resourcePacks\":[\"other\"],\"resourcePacks\":", StringComparison.Ordinal),
             _ => Record(),
         };
-        Install(config, sample == "marker" ? """{"packName":"default","version":"6.9.0","version":"7.0.0"}""" : null);
+        Install(config, sample == "marker" ? """{"packName":"default","version":"6.9.0","version":"7.0.0"}""" : DefaultPack);
         var before = Snapshot();
         var result = await _probe.CheckAsync(GameServerType.Official, _root);
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"), result);
@@ -358,17 +393,88 @@ public sealed class PunishVersionProbeTests : IDisposable
         var external = Directory.CreateDirectory(Path.Combine(_root, "external")).FullName;
         File.WriteAllText(Path.Combine(external, "PGR.exe"), "inert");
         File.WriteAllText(Path.Combine(external, "launcherDownloadConfig.json"), Record());
+        Directory.CreateDirectory(Path.Combine(external, "launcherDownloadConfig"));
+        File.WriteAllText(Path.Combine(external, "launcherDownloadConfig/default.json"), DefaultPack);
         Assert.Equal(PunishVersionStatus.Current, (await _probe.CheckAsync(GameServerType.Official, external)).Status);
         var link = await PunishTestLink.CreateAsync(_root);
         if (marker)
         {
-            Install(Record());
+            Install(Record(), DefaultPack);
             Assert.Equal(PunishVersionStatus.Current, (await _probe.CheckAsync(GameServerType.Official, _root)).Status);
-            File.WriteAllText(Path.Combine(external, "default.json"), """{"packName":"default","version":"7.0.0"}""");
+            Directory.Move(Path.Combine(_root, "launcherDownloadConfig"), Path.Combine(_root, "saved"));
+            File.WriteAllText(Path.Combine(external, "default.json"), DefaultPack);
             Directory.Move(link, Path.Combine(_root, "launcherDownloadConfig"));
         }
         var result = await _probe.CheckAsync(GameServerType.Official, marker ? _root : link);
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"), result);
+    }
+
+    [Theory]
+    [InlineData("cache-only")]
+    [InlineData("invalid-unicode")]
+    [InlineData("invalid-key")]
+    [InlineData("bad-id")]
+    [InlineData("invalid-state")]
+    public async Task DownloadState_AloneOrUnreadable_IsNotEvidence(string fault)
+    {
+        if (fault == "cache-only") Install(null);
+        else Install(Record(), DefaultPack);
+        var cache = Directory.CreateDirectory(Path.Combine(_root, "launcherDownload"));
+        File.WriteAllText(Path.Combine(cache.FullName, "launcherDownloadConfig.json"), fault switch
+        {
+            "cache-only" => """{"appId":"10012","version":"7.0.0","state":"download_completed"}""",
+            "invalid-unicode" => """{"appId":"10012","state":"\uD809"}""",
+            "invalid-key" => """{"appId":"10012","packStates":{"\uD809":{}}}""",
+            "bad-id" => """{"appId":10012,"state":""}""",
+            _ => """{"appId":"10012","state":null}""",
+        });
+        var before = Snapshot();
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"),
+            await _probe.CheckAsync(GameServerType.Official, _root));
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Theory]
+    [InlineData("link")]
+    [InlineData("file")]
+    [InlineData("directory")]
+    public async Task DownloadState_RejectsRedirectsAndWrongEntryTypes(string fault)
+    {
+        Install(Record(), DefaultPack);
+        var cache = Path.Combine(_root, "launcherDownload");
+        Assert.Equal(PunishVersionStatus.Current, (await _probe.CheckAsync(GameServerType.Official, _root)).Status);
+        if (fault == "link")
+        {
+            var external = Directory.CreateDirectory(Path.Combine(_root, "external"));
+            File.WriteAllText(Path.Combine(external.FullName, "launcherDownloadConfig.json"), """{"appId":"10012","state":""}""");
+            Directory.Move(await PunishTestLink.CreateAsync(_root), cache);
+        }
+        else if (fault == "file") File.WriteAllText(cache, "not a folder");
+        else Directory.CreateDirectory(Path.Combine(cache, "launcherDownloadConfig.json"));
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.0.0"),
+            await _probe.CheckAsync(GameServerType.Official, _root));
+    }
+
+    [Theory]
+    [InlineData(GameServerType.Official, "10012")]
+    [InlineData(GameServerType.Bilibili, "10011")]
+    [InlineData(GameServerType.Global, "50015")]
+    [InlineData(GameServerType.Tw, "50016")]
+    public async Task DownloadState_UsesResourceIdAndNeverPromotesCachedVersion(GameServerType server, string id)
+    {
+        Install(Record(id), DefaultPack);
+        var cache = Directory.CreateDirectory(Path.Combine(_root, "launcherDownload"));
+        var state = Path.Combine(cache.FullName, "launcherDownloadConfig.json");
+        File.WriteAllText(state, $$"""{"appId":"{{id}}","version":"7.1.0","state":"","bundleStates":null,"packStates":null}""");
+        var before = Snapshot();
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, await _probe.CheckAsync(server, _root));
+        Assert.Equal(before, Snapshot());
+        File.WriteAllText(state, $$"""{"appId":"{{id}}","version":"7.1.0","state":"moving"}""");
+        before = Snapshot();
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.OfficialInstallPending, "7.0.0"),
+            await _probe.CheckAsync(server, _root));
+        Assert.Equal(before, Snapshot());
     }
 
     [Theory]
@@ -423,13 +529,25 @@ public sealed class PunishVersionProbeTests : IDisposable
     }
 
     [Theory]
+    [InlineData("moving", "")]
+    [InlineData("", "repairing")]
+    public async Task UnfinishedInstalledRecord_TakesPriorityOverMatchingVersion(string state, string bundleState)
+    {
+        Install(Record(state: state, bundleState: bundleState), DefaultPack);
+        var before = Snapshot();
+        Assert.Equal(new PunishVersionResult(PunishVersionStatus.OfficialInstallPending, "7.0.0"),
+            await _probe.CheckAsync(GameServerType.Official, _root));
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Theory]
     [InlineData("ExeOnly")]
     [InlineData("MarkerOnly")]
     [InlineData("BrokenConfig")]
     [InlineData("MissingIdentity")]
     [InlineData("LegacyOnly")]
-    [InlineData("Moving")]
-    [InlineData("Repairing")]
+    [InlineData("UnknownState")]
+    [InlineData("NullState")]
     [InlineData("WrongLink")]
     [InlineData("BadVersion")]
     [InlineData("TopConflict")]
@@ -444,8 +562,8 @@ public sealed class PunishVersionProbeTests : IDisposable
             "BrokenConfig" => "{",
             "MissingIdentity" => Record(appId: ""),
             "LegacyOnly" => """{"appId":"10012","version":"7.0.0"}""",
-            "Moving" => Record(state: "moving"),
-            "Repairing" => Record(bundleState: "repairing"),
+            "UnknownState" => Record(state: "unrecognized"),
+            "NullState" => Record().Replace("\"state\":\"\"", "\"state\":null", StringComparison.Ordinal),
             "WrongLink" => Record(pack: "common"),
             "BadVersion" => Record(version: "7..0"),
             "TopConflict" => Record(topVersion: "7.1.0"),
@@ -453,11 +571,11 @@ public sealed class PunishVersionProbeTests : IDisposable
         };
         var marker = sample switch
         {
-            "MarkerOnly" => """{"packName":"default","version":"7.0.0"}""",
+            "ExeOnly" => null,
             "MarkerConflict" => """{"packName":"default","version":"6.9.0"}""",
             "WrongMarker" => """{"packName":"hd","version":"7.0.0"}""",
             "BrokenMarker" => "{",
-            _ => null,
+            _ => DefaultPack,
         };
         Install(config, marker);
         var before = Snapshot();

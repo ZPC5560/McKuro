@@ -157,9 +157,10 @@ public sealed partial class PunishFullInstaller
                     || !plan.ApprovedDownloads.IsSupersetOf(work.Plan.ApprovedDownloads))
                     throw new InvalidDataException("旧源或断点已变化，请重新确认下载量");
 
+                await ApplyPackagesAsync(target, work, scan, progress, ct).ConfigureAwait(false);
                 await scan.RecheckSource(ct).ConfigureAwait(false);
-                await ApplyPackagesAsync(target, work, progress, ct).ConfigureAwait(false);
                 await CopyCurrentAsync(plan.SourceRoot, target.StagingRoot, work.Copy, progress, ct).ConfigureAwait(false);
+                if (work.FetchFiles.Count > 0) await scan.RecheckSource(ct).ConfigureAwait(false);
                 await DownloadCopyAsync(target, work.FetchFiles, target.StagingRoot, progress, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 target.RecheckCache(ct);
@@ -207,12 +208,12 @@ public sealed partial class PunishFullInstaller
         await DownloadAsync(files, root, progress, ct).ConfigureAwait(false);
     }
 
-    private async Task ApplyPackagesAsync(PunishInstallTarget target, CopyWork work, IProgress<DownloadProgress>? progress,
-        CancellationToken ct)
+    private async Task ApplyPackagesAsync(PunishInstallTarget target, CopyWork work, PunishUpdateScan scan,
+        IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         for (var i = 0; i < work.Jobs.Count; ++i)
         {
-            ct.ThrowIfCancellationRequested();
+            await scan.RecheckSource(ct).ConfigureAwait(false);
             var job = work.Jobs[i];
             var package = GameFilePath.CombineUnderRoot(target.PackageRoot, job.Package.Path);
             if (work.Plan.ApprovedDownloads.Contains(job.Package.Path))
@@ -223,6 +224,8 @@ public sealed partial class PunishFullInstaller
             PunishUpdatePlanner.CheckEntry(new FileInfo(package));
             if (!FileDownloader.VerifyLocalFile(package, job.Package))
                 throw new InvalidDataException("更新包整文件 MD5 不匹配，请重新预检");
+            // 下载与校验期间官方可能开始搬移。复核放在坏包处理之外，保留好包，不触发原件回退。
+            await scan.RecheckSource(ct).ConfigureAwait(false);
             var scratch = Path.Combine(target.PackageRoot, "work-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(scratch);
             try
@@ -233,6 +236,7 @@ public sealed partial class PunishFullInstaller
             catch (InvalidDataException ex)
             {
                 ct.ThrowIfCancellationRequested();
+                await scan.RecheckSource(ct).ConfigureAwait(false);
                 // 仅记录本包下次需要原文件，绝不在本次确认之外自动发起额外下载。
                 using var marker = new FileStream(package + ".fallback", FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 throw new InvalidDataException("补丁未能生成正确文件，请重新预检并确认改用原文件", ex);

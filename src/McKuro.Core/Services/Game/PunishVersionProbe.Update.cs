@@ -46,12 +46,11 @@ public sealed partial class PunishVersionProbe
 
     private async Task<PunishInstallation> ReadSourceVersionAsync(string root, ReleaseIndex release, CancellationToken ct)
     {
-        PunishUpdatePlanner.CheckRoot(root);
-        var installed = await ReadInstalledVersionAsync(root, release, Profile.DefaultBundleName, ct).ConfigureAwait(false);
+        var result = await CheckLocalAsync(root, release, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        if (installed is null || ParseVersion(installed.Version) is not { } local || local >= release.Remote)
+        if (result.Status != PunishVersionStatus.UpdateAvailable || result.InstalledVersion is not { } version)
             throw new InvalidDataException("无法确认该渠道需要更新的旧版本");
-        return installed;
+        return new(version, result.RecordSource);
     }
 
     private static KuroPatchConfig SelectPatch(KuroResourcePack pack, string installed)

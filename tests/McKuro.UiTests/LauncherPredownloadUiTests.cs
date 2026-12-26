@@ -204,16 +204,24 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
-    private static string CreatePunishInstallation(DirectoryInfo temp, string version)
+    private static string CreatePunishInstallation(DirectoryInfo temp, string version, bool receipt = false)
     {
-        var root = temp.CreateSubdirectory(version).FullName;
+        var root = temp.CreateSubdirectory(receipt ? "PGR-10012" : version).FullName;
         File.WriteAllText(Path.Combine(root, "PGR.exe"), "old");
         File.WriteAllText(Path.Combine(root, "retired.bin"), "keep");
+        if (receipt) File.WriteAllText(Path.Combine(root, ".McKuro-PGR.install"), $"G148\n10012\n{version}\n" + new string('a', 32));
+        else AddOfficialRecords(root, version);
+        return root;
+    }
+
+    private static void AddOfficialRecords(string root, string version)
+    {
         File.WriteAllText(Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName), $$$"""
             {"appId":"10012","bundles":{"default":{"version":"{{{version}}}","resourcePacks":["default"]}}
             }
             """);
-        return root;
+        Directory.CreateDirectory(Path.Combine(root, "launcherDownloadConfig"));
+        File.WriteAllText(Path.Combine(root, "launcherDownloadConfig/default.json"), $$"""{"packName":"default","version":"{{version}}"}""");
     }
 
     [AvaloniaFact]
@@ -408,11 +416,11 @@ public sealed class LauncherPredownloadUiTests
         internal Button Confirm => View.FindControl<Button>("PunishConfirmCopyButton")!;
         internal TextBlock Summary => View.FindControl<TextBlock>("PunishCopyPlan")!;
 
-        internal CopyUi(bool corruptOutput = false, bool withInstaller = true, long extraSize = 5)
+        internal CopyUi(bool corruptOutput = false, bool withInstaller = true, long extraSize = 5, bool receipt = false)
         {
             AppServices.Initialize(_temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
             LanguageService.Load("zh-Hans");
-            Root = CreatePunishInstallation(_temp, "4.9.0");
+            Root = CreatePunishInstallation(_temp, "4.9.0", receipt);
             Parent = _temp.CreateSubdirectory("empty");
             var settings = new SettingsService(_temp.CreateSubdirectory("profile").FullName,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
@@ -480,13 +488,12 @@ public sealed class LauncherPredownloadUiTests
     [AvaloniaFact]
     public async Task PunishCopy_RecordSourceChangeClearsStaleEstimateAndRequiresNewCheck()
     {
-        await using var ui = new CopyUi();
+        await using var ui = new CopyUi(receipt: true);
         await ui.PreviewAsync();
         var source = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
         Assert.True(source.IsEffectivelyVisible);
-        Assert.Equal("来源：库洛安装记录", source.Text);
-        var markers = Directory.CreateDirectory(Path.Combine(ui.Root, "launcherDownloadConfig"));
-        File.WriteAllText(Path.Combine(markers.FullName, "default.json"), """{"packName":"default","version":"4.9.0"}""");
+        Assert.Equal("来源：McKuro 安装回执", source.Text);
+        AddOfficialRecords(ui.Root, "4.9.0");
         await ui.PrepareAsync();
         Assert.False(ui.Page.ShowUpdatePreview || ui.Page.CanConfirmCopy || ui.Confirm.IsEffectivelyVisible);
         Assert.False(source.IsEffectivelyVisible);
@@ -500,7 +507,7 @@ public sealed class LauncherPredownloadUiTests
         Assert.Equal("来源：库洛安装记录与分包记录", source.Text);
         Assert.True(source.IsEffectivelyVisible && ui.Page.ShowUpdatePreview);
         Assert.False(ui.Page.CanConfirmCopy);
-        File.WriteAllText(Path.Combine(markers.FullName, "default.json"), """{"packName":"default","version":"4.8.0"}""");
+        File.WriteAllText(Path.Combine(ui.Root, "launcherDownloadConfig/default.json"), """{"packName":"default","version":"4.8.0"}""");
         await ui.Page.CheckCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
         Assert.False(source.IsEffectivelyVisible || ui.Page.ShowUpdatePreview);
@@ -508,10 +515,46 @@ public sealed class LauncherPredownloadUiTests
     }
 
     [AvaloniaFact]
+    public async Task PunishCheck_MissingPackAndUnfinishedMoveWithdrawCopyUntilStable()
+    {
+        await using var ui = new CopyUi();
+        await ui.PreviewAsync();
+        await ui.PrepareAsync();
+        Assert.True(ui.Page.CanConfirmCopy);
+        var status = ui.View.FindControl<TextBlock>("PunishStatus")!;
+        var manifests = ui.Handler.ManifestCount;
+        File.Delete(Path.Combine(ui.Root, "launcherDownloadConfig/default.json"));
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("缺少分包版本记录", status.Text, StringComparison.Ordinal);
+        Assert.False(ui.Page.CanConfirmCopy || ui.Confirm.IsEffectivelyVisible || ui.Page.ShowUpdatePreview);
+        Assert.Equal("—", ui.Page.LocalVersion);
+        AddOfficialRecords(ui.Root, "4.9.0");
+        var cache = Directory.CreateDirectory(Path.Combine(ui.Root, "launcherDownload"));
+        var download = Path.Combine(cache.FullName, "launcherDownloadConfig.json");
+        File.WriteAllText(download, """{"appId":"10012","bundleStates":{"default":{"state":"moving"}}}""");
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("安装或修复尚未完成", status.Text, StringComparison.Ordinal);
+        Assert.False(ui.Page.ShowUpdatePreview || ui.Page.ShowCopy || ui.Page.CanConfirmCopy);
+        Assert.Equal("—", ui.Page.LocalVersion);
+        File.Delete(download);
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("4.9.0", ui.Page.LocalVersion);
+        Assert.True(ui.Page.ShowUpdatePreview);
+        Assert.False(ui.Page.CanConfirmCopy || ui.Page.ShowCopy);
+        Assert.Equal(manifests, ui.Handler.ManifestCount);
+        Assert.Equal(0, ui.Handler.AssetCount);
+        Assert.Empty(ui.Parent.EnumerateFileSystemInfos());
+    }
+
+    [AvaloniaFact]
     public async Task PunishCopy_CancelAfterNavigation_ResumesOnlyAfterConfirmationWithoutRelinking()
     {
         await using var ui = new CopyUi();
-        var original = Directory.GetFiles(ui.Root).ToDictionary(path => path, File.ReadAllBytes);
+        var original = Directory.GetFiles(ui.Root, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var entries = Directory.GetFileSystemEntries(ui.Root, "*", SearchOption.AllDirectories).Order().ToArray();
         var settings = File.ReadAllBytes(ui.SettingsPath);
         var game = ui.View.FindControl<ComboBox>("LauncherGamePicker")!;
         var channel = ui.View.FindControl<ComboBox>("PunishChannelPicker")!;
@@ -590,7 +633,7 @@ public sealed class LauncherPredownloadUiTests
         Assert.Equal("hello", File.ReadAllText(Path.Combine(ui.Target, "extra.bin")));
         Assert.False(File.Exists(Path.Combine(ui.Target, "retired.bin")));
         Assert.False(File.Exists(Path.Combine(ui.Target, OfficialLauncherRecordService.InstalledConfigFileName)));
-        Assert.Equal(original.Keys.Order(), Directory.GetFileSystemEntries(ui.Root).Order());
+        Assert.Equal(entries, Directory.GetFileSystemEntries(ui.Root, "*", SearchOption.AllDirectories).Order());
         foreach (var (path, bytes) in original) Assert.Equal(bytes, File.ReadAllBytes(path));
         Assert.Equal(ui.Root, ui.Page.GameRootDir);
         Assert.Equal("4.9.0", ui.Page.LocalVersion);

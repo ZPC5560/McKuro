@@ -99,6 +99,9 @@ public sealed class PunishNativePatchTests : IDisposable
         var record = Path.Combine(source.FullName, "launcherDownloadConfig.json");
         const string json = """{"appId":"10012","bundles":{"default":{"version":"4.9.0","resourcePacks":["default"]}}}""";
         File.WriteAllText(record, json);
+        var marker = Path.Combine(source.CreateSubdirectory("launcherDownloadConfig").FullName, "default.json");
+        const string pack = """{"packName":"default","version":"4.9.0"}""";
+        File.WriteAllText(marker, pack);
         var handler = new Payloads(scenario == "inconsistent");
         using var client = new HttpClient(handler);
         var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(client));
@@ -158,6 +161,7 @@ public sealed class PunishNativePatchTests : IDisposable
         Assert.Equal(Old, File.ReadAllText(scene));
         Assert.Equal(Exe, File.ReadAllText(Path.Combine(source.FullName, "PGR.exe")));
         Assert.Equal(json, File.ReadAllText(record));
+        Assert.Equal(pack, File.ReadAllText(marker));
         Assert.False(Directory.Exists(Path.Combine(source.FullName, "Extra")));
     }
 }

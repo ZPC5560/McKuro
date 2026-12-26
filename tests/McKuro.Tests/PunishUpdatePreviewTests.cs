@@ -104,11 +104,34 @@ public sealed partial class PunishUpdatePreviewTests : IDisposable
 
     private string At(string path) => Path.Combine(_root, path);
     private void Put(string path, string contents) => File.WriteAllText(At(path), contents);
-    private void SetVersion(string version = "4.9.0", string appId = "10012", string state = "") => Put(Record, $$$"""
-        {"appId":"{{{appId}}}","state":"{{{state}}}","bundles":{
-         "default":{"version":"{{{version}}}","resourcePacks":["default"]}}
-        }
-        """);
+    private const string Marker = "launcherDownloadConfig/default.json";
+    private const string DownloadState = "launcherDownload/launcherDownloadConfig.json";
+
+    private void SetVersion(string version = "4.9.0", string appId = "10012", string state = "")
+    {
+        Put(Record, $$$"""
+            {"appId":"{{{appId}}}","state":"{{{state}}}","version":"{{{version}}}","bundles":{
+             "default":{"version":"{{{version}}}","state":"{{{state}}}","resourcePacks":["default"]}}
+            }
+            """);
+        Directory.CreateDirectory(At("launcherDownloadConfig"));
+        Put(Marker, $$"""{"packName":"default","version":"{{version}}"}""");
+    }
+
+    private void UseReceipt()
+    {
+        File.Delete(At(Record));
+        File.Delete(At(Marker));
+        Directory.Delete(At("launcherDownloadConfig"));
+        Put(".McKuro-PGR.install", "G148\n10012\n4.9.0\n" + new string('a', 32));
+    }
+
+    private void SetDownloadState(string json)
+    {
+        Directory.CreateDirectory(At("launcherDownload"));
+        Put(DownloadState, json);
+    }
+
     private (string, string, DateTime)[] Snapshot() => Directory.EnumerateFileSystemEntries(_root, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal).Select(p => (p, File.Exists(p) ? File.ReadAllText(p) : "dir", File.GetLastWriteTimeUtc(p))).ToArray();
     private Task<PunishUpdatePreview> Preview(IProgress<DiffProgress>? progress = null, CancellationToken ct = default) =>
@@ -344,11 +367,7 @@ public sealed partial class PunishUpdatePreviewTests : IDisposable
     {
         if (fault == "emptyExe") Put("PGR.exe", "");
         if (fault == "mixedGame") Put("Wuthering Waves.exe", "other");
-        if (fault == "wrongMarker")
-        {
-            Directory.CreateDirectory(At("launcherDownloadConfig"));
-            Put("launcherDownloadConfig/default.json", """{"packName":"default","version":"4.8.0"}""");
-        }
+        if (fault == "wrongMarker") Put(Marker, """{"packName":"default","version":"4.8.0"}""");
         var before = Snapshot();
         await Assert.ThrowsAsync<InvalidDataException>(() => Preview());
         Assert.Single(_handler.Urls);
@@ -366,16 +385,86 @@ public sealed partial class PunishUpdatePreviewTests : IDisposable
     }
 
     [Fact]
-    public async Task SameVersionMarkerAppearsDuringScan_DiscardsPreview()
+    public async Task SameVersionOfficialRecordsAppearDuringScan_DiscardsReceiptPreview()
     {
+        UseReceipt();
         await Assert.ThrowsAsync<InvalidDataException>(() => Preview(new Inline(p =>
         {
-            if (p.Checked != p.Total) return;
-            Directory.CreateDirectory(At("launcherDownloadConfig"));
-            Put("launcherDownloadConfig/default.json", """{"packName":"default","version":"4.9.0"}""");
+            if (p.Checked == p.Total) SetVersion();
         })));
         var next = await Preview();
         Assert.Equal(("4.9.0", PunishRecordSource.OfficialBundleAndPack), (next.InstalledVersion, next.RecordSource));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("moving")]
+    [InlineData("repairing")]
+    [InlineData("pack")]
+    [InlineData("receipt")]
+    [InlineData("broken")]
+    [InlineData("absent-id")]
+    [InlineData("unknown-state")]
+    [InlineData("null-bundle")]
+    [InlineData("wrong-dictionary")]
+    [InlineData("channel")]
+    [InlineData("duplicate")]
+    [InlineData("case-collision")]
+    [InlineData("malformed")]
+    [InlineData("large")]
+    public async Task UnstableOfficialRecords_StopBeforeManifestRequests(string fault)
+    {
+        if (fault == "receipt") UseReceipt();
+        if (fault == "missing") File.Delete(At(Marker));
+        else SetDownloadState(fault switch
+        {
+            "moving" or "receipt" => """{"appId":"10012","state":"moving"}""",
+            "repairing" => """{"appId":"10012","bundleStates":{"DeFaUlt":{"state":"repairing"}}}""",
+            "pack" => """{"appId":"10012","state":"download_completed","packStates":{"DEFAULT":{"isMoving":true}}}""",
+            "broken" => "{",
+            "absent-id" => """{"state":""}""",
+            "unknown-state" => """{"appId":"10012","state":"unexpected"}""",
+            "null-bundle" => """{"appId":"10012","bundleStates":{"default":null}}""",
+            "wrong-dictionary" => """{"appId":"10012","packStates":[]}""",
+            "channel" => """{"appId":"10011","state":"download_completed"}""",
+            "duplicate" => """{"appId":"10012","state":"moving","state":""}""",
+            "case-collision" => """{"appId":"10012","packStates":{"DEFAULT":{"isMoving":false},"default":{}}}""",
+            "malformed" => """{"appId":"10012","packStates":{"default":{"isMoving":"false"}}}""",
+            "large" => """{"appId":"10012"}""" + new string(' ', 1024 * 1024),
+            _ => throw new ArgumentOutOfRangeException(nameof(fault)),
+        });
+        var before = Snapshot();
+        await Assert.ThrowsAsync<InvalidDataException>(() => Preview());
+        Assert.Single(_handler.Urls);
+        Assert.Equal(before, Snapshot());
+        var expected = fault switch
+        {
+            "missing" => PunishVersionStatus.MissingPackRecord,
+            "moving" or "repairing" or "pack" or "receipt" => PunishVersionStatus.OfficialInstallPending,
+            _ => PunishVersionStatus.Unknown,
+        };
+        var check = await _probe.CheckAsync(GameServerType.Official, _root);
+        Assert.Equal(expected, check.Status);
+        Assert.Null(check.InstalledVersion);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompletedPredownload_NeverSuppliesOrReplacesInstalledVersion(bool receipt)
+    {
+        if (receipt) UseReceipt();
+        SetDownloadState("""
+            {"appId":"10012","version":"9.0.0","isPreDownload":true,"state":"download_completed",
+             "bundleStates":{"default":{"state":"download_completed","isPreDownloadComplete":true}},
+             "packStates":{"default":{"version":"9.0.0","cacheDirName":"not-a-path","isMoving":false}}}
+            """);
+        var before = Snapshot();
+        var result = await Preview();
+        Assert.Equal(("4.9.0", "7.0.0"), (result.InstalledVersion, result.Version));
+        Assert.Equal(receipt ? PunishRecordSource.McKuroReceipt : PunishRecordSource.OfficialBundleAndPack, result.RecordSource);
+        Assert.Equal(3, _handler.Urls.Count);
+        Assert.Equal(before, Snapshot());
     }
 
     [Fact]
