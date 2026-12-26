@@ -50,7 +50,12 @@ public sealed class PackageTypeSettingsViewTests
             window.Close();
             AppServices.Settings.Current.SyncPackageTypeToGame = oldSync;
             AppServices.Settings.Save();
-            if (Directory.Exists(root.FullName)) Directory.Delete(root.FullName, true);
+            // 若本测试首次初始化了容器，先 Shutdown 释放 SQLite 连接与后台句柄，避免 Windows 下删目录报 McKuro.db 占用。
+            if (AppServices.AppDataDir == root.FullName)
+            {
+                AppServices.Shutdown();
+            }
+            try { if (Directory.Exists(root.FullName)) Directory.Delete(root.FullName, true); } catch (IOException) { }
         }
         await Task.CompletedTask;
     }
