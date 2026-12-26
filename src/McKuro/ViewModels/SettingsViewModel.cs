@@ -154,6 +154,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        RefreshOfficialLauncherOnEntry();
         // 更新包占用按需重算:目录内容只在下载/安装/清理时变化,进页刷新一次即可,
         // 不必常驻轮询(单次枚举最多几百个文件 + 几次 syscall)。
         RefreshUpdateCacheInfo();
@@ -1552,6 +1553,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         };
         UpdateServerTypeText();
         BuildCategories();
+        InitializeOfficialLauncherState();
     }
 
     private static string LanguageLabel(string code) => code == "en-US" ? "English (en-US)" : "简体中文 (zh-Hans)";

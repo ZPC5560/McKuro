@@ -61,6 +61,7 @@ public static class AppServices
     public static PunishFullInstaller PunishInstaller => Services.GetRequiredService<PunishFullInstaller>();
     public static ResourceLevelService ResourceLevels => Services.GetRequiredService<ResourceLevelService>();
     public static OfficialLauncherRecordService OfficialRecords => Services.GetRequiredService<OfficialLauncherRecordService>();
+    public static OfficialLauncherService OfficialLauncher => Services.GetRequiredService<OfficialLauncherService>();
     public static GachaApiClient GachaApi => Services.GetRequiredService<GachaApiClient>();
     public static GachaRecordStore GachaStore => Services.GetRequiredService<GachaRecordStore>();
     public static GachaAnalysisService GachaAnalysis => Services.GetRequiredService<GachaAnalysisService>();
@@ -347,7 +348,19 @@ public static class AppServices
         services.AddSingleton<PlatformCapabilities>();
         // AppDatabase 构造函数需要 dataDir(不可由容器解析),必须工厂注册
         services.AddSingleton(sp => new AppDatabase(dataDir));
-        services.AddSingleton<IGameCatalog>(GameCatalog.Default);
+        services.AddSingleton(sp => new OfficialLauncherGameCatalog(GameCatalog.Default));
+        services.AddSingleton<IGameCatalog>(sp => sp.GetRequiredService<OfficialLauncherGameCatalog>());
+        services.AddSingleton<OfficialLauncherConfigReader>(sp => new OfficialLauncherConfigReader(
+            sp.GetRequiredService<ILogger<OfficialLauncherConfigReader>>()));
+        services.AddSingleton<OfficialLauncherLocator>(sp => new OfficialLauncherLocator(
+            sp.GetRequiredService<OfficialLauncherConfigReader>(),
+            logger: sp.GetRequiredService<ILogger<OfficialLauncherLocator>>()));
+        services.AddSingleton(sp => new OfficialLauncherService(
+            sp.GetRequiredService<OfficialLauncherLocator>(),
+            sp.GetRequiredService<OfficialLauncherConfigReader>(),
+            sp.GetRequiredService<OfficialLauncherGameCatalog>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<ILogger<OfficialLauncherService>>()));
         services.AddSingleton<GameInstanceSet>();
         // 旧消费者（抽卡、时长、资源管理及所有写入服务）始终绑定鸣潮，而不是界面当前选择。
         services.AddSingleton(sp => sp.GetRequiredService<GameInstanceSet>().Waves.Paths);
@@ -391,7 +404,8 @@ public static class AppServices
             dataDir,
             sp.GetRequiredService<AppDatabase>(),
             settings: sp.GetRequiredService<ISettingsService>(),
-            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<GameUpdater>()));
+            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<GameUpdater>(),
+            catalog: sp.GetRequiredService<IGameCatalog>()));
         services.AddSingleton<ResourceLevelService>(sp => new ResourceLevelService(
             sp.GetRequiredService<GameManifestLoader>(),
             sp.GetRequiredService<DownloadEngine>(),

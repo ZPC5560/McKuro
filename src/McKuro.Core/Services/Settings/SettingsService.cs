@@ -29,6 +29,12 @@ public sealed class AppSettings
     /// <summary>鸣潮安装目录。</summary>
     public string GameRootDir { get => _waves.GameRootDir; set => _waves.GameRootDir = value; }
 
+    /// <summary>官方统一启动器安装目录或版本目录(可选;空 = 自动探测)。</summary>
+    public string OfficialLauncherDir { get; set; } = "";
+
+    /// <summary>是否用官方 KRApp.conf 覆盖分包协议端点。默认关闭，开启前只做只读识别展示。</summary>
+    public bool UseOfficialLauncherEndpoints { get; set; }
+
     /// <summary>库街区 Token(用户自行获取)。</summary>
     [JsonConverter(typeof(ProtectedStringConverter))]
     public string KujiequToken { get; set; } = "";

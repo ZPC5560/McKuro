@@ -52,7 +52,7 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
     private async Task<ReleaseIndex?> LoadReleaseIndexAsync(GameServerType server, CancellationToken ct, bool forInstall = false)
     {
         ct.ThrowIfCancellationRequested();
-        if (Profile.FindChannel(server) is not { } channel || Profile.DefaultBundleName is not { Length: > 0 } name)
+        if (catalog.ResolveChannelOrNull(KuroGame.Punish, server) is not { } channel || Profile.DefaultBundleName is not { Length: > 0 } name)
         {
             return null;
         }

@@ -838,6 +838,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             Dispatcher.UIThread.Post(() => r.OnGameDirectoryChanged(m.Value));
         });
+        WeakReferenceMessenger.Default.Register<LauncherViewModel, GameDirectoryLinkedMessage>(this, static (r, m) =>
+        {
+            if (m.Game == KuroGame.Waves) Dispatcher.UIThread.Post(() => r.OnGameDirectoryChanged(m.Value));
+        });
     }
 
     /// <summary>游戏目录变更处理:重新识别并自动加载(对齐 Haiyu 选目录后的自动识别)。</summary>

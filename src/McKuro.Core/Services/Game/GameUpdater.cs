@@ -106,7 +106,8 @@ public sealed partial class GameUpdater : IGameUpdater
         ISettingsService? settings = null,
         Func<GameServerType, string>? indexUrlProvider = null,
         ILogger<GameUpdater>? logger = null,
-        Func<GameServerType, string?>? packIndexUrlProvider = null)
+        Func<GameServerType, string?>? packIndexUrlProvider = null,
+        IGameCatalog? catalog = null)
         : this(
             loader,
             downloader,
@@ -133,7 +134,8 @@ public sealed partial class GameUpdater : IGameUpdater
         ISettingsService? settings = null,
         Func<GameServerType, string>? indexUrlProvider = null,
         ILogger<GameUpdater>? logger = null,
-        Func<GameServerType, string?>? packIndexUrlProvider = null)
+        Func<GameServerType, string?>? packIndexUrlProvider = null,
+        IGameCatalog? catalog = null)
     {
         // CheckUpdateAsync 也会迁移缓存、校正安装记录，不能用来做其他游戏的只读检查。
         if (paths.Profile.Game != KuroGame.Waves)
@@ -153,7 +155,10 @@ public sealed partial class GameUpdater : IGameUpdater
         // 调用方显式指定了自己的清单地址(测试、私有部署)时,不能偷偷连官方新版端点 ——
         // 否则单测会依赖外网,离线环境直接超时(实测 StreamingInstallTests 因此挂起)。
         _packIndexUrlProvider = packIndexUrlProvider
-            ?? (indexUrlProvider is null ? server => paths.Profile.FindChannel(server)?.IndexUrl : null);
+            ?? (indexUrlProvider is null
+                ? new Func<GameServerType, string?>(server => catalog?.ResolveChannelOrNull(paths.Profile.Game, server)?.IndexUrl
+                    ?? paths.Profile.FindChannel(server)?.IndexUrl)
+                : null);
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<GameUpdater>.Instance;
     }
 

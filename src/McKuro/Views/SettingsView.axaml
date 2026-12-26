@@ -543,6 +543,66 @@
                 </Grid>
             </Border>
 
+            <!-- 官方统一启动器只读识别与目录关联(P3) -->
+            <Border Classes="row">
+                <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                        <Border Classes="tile">
+                            <ic:FluentIcon Icon="Apps" IconVariant="Regular" IconSize="Size20"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.OfficialLauncher}" />
+                            <TextBlock Classes="rowDesc" TextWrapping="Wrap"
+                                       Text="{loc:Localize Key=Settings.OfficialLauncher.Desc}" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="{loc:Localize Key=Settings.OfficialDetect}"
+                                Command="{Binding DetectOfficialLauncherCommand}" IsEnabled="{Binding !IsOfficialLauncherBusy}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="44,0,0,0">
+                        <TextBox x:Name="OfficialLauncherDirInput" Text="{Binding OfficialLauncherDir, Mode=TwoWay}"
+                                 PlaceholderText="{loc:Localize Key=Settings.OfficialLauncherDir.Placeholder}" />
+                        <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}" Command="{Binding BrowseOfficialLauncherDirCommand}" />
+                        <Button Grid.Column="2" Content="{loc:Localize Key=Common.Clear}" Command="{Binding ClearOfficialLauncherDirCommand}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto" Margin="44,0,0,0" ColumnSpacing="12">
+                        <TextBlock Text="{loc:Localize Key=Settings.OfficialEndpoints}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <ToggleSwitch Grid.Column="1" OnContent="" OffContent="" IsChecked="{Binding UseOfficialLauncherEndpoints, Mode=TwoWay}" />
+                    </Grid>
+                    <StackPanel Margin="44,0,0,0" Spacing="4">
+                        <TextBlock Text="{Binding OfficialLauncherSourceText}" Classes="rowDesc" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasOfficialSource}" />
+                        <TextBlock Text="{Binding OfficialLauncherStatus}" Foreground="{DynamicResource SemiColorPrimary}"
+                                   TextWrapping="Wrap" IsVisible="{Binding HasOfficialStatus}" />
+                    </StackPanel>
+                    <ItemsControl Margin="44,0,0,0" ItemsSource="{Binding OfficialInstalledGames}" IsVisible="{Binding HasOfficialGames}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OfficialGameCardViewModel">
+                                <Border Background="{DynamicResource SemiColorBg2}" CornerRadius="8" Padding="10,8">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                        <StackPanel Spacing="3">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding ChannelText}" Foreground="{DynamicResource SemiColorText2}" />
+                                                <TextBlock Text="{Binding VersionText}" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Directory}" Classes="rowDesc" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" VerticalAlignment="Center"
+                                                Content="{loc:Localize Key=Settings.OfficialLink}"
+                                                Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).LinkOfficialGameCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
             <!-- 官方启动器安装记录(防"改用官方启动器被判未安装 → 整包重下") -->
             <Border Classes="row">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">

@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Messaging.Messages;
+using McKuro.Core.Services.Game;
 using McKuro.Services;
 
 namespace McKuro.ViewModels;
@@ -73,6 +74,14 @@ public sealed class GameDirectoryChangedMessage : ValueChangedMessage<string>
     public GameDirectoryChangedMessage(string gameRootDir) : base(gameRootDir)
     {
     }
+}
+
+/// <summary>指定游戏与渠道的安装目录关联变更（不与其他游戏共用）。</summary>
+public sealed class GameDirectoryLinkedMessage(KuroGame game, GameServerType server, string gameRootDir)
+    : ValueChangedMessage<string>(gameRootDir)
+{
+    public KuroGame Game { get; } = game;
+    public GameServerType Server { get; } = server;
 }
 
 /// <summary>

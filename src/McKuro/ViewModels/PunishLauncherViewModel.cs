@@ -1,6 +1,7 @@
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
 using McKuro.Services;
@@ -25,6 +26,21 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         _installer = installer;
         _channels = probe.Profile.Channels.Keys.Order().ToArray();
         ChannelNames = _channels.Select(channel => LanguageService.Get($"Server.{channel}")).ToArray();
+        WeakReferenceMessenger.Default.Register<PunishLauncherViewModel, GameDirectoryLinkedMessage>(this, static (r, m) =>
+        {
+            if (m.Game != KuroGame.Punish || r.IsInstalling) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (r.IsInstalling) return;
+                if (Array.IndexOf(r._channels, m.Server) >= 0 && r.Profile.ServerType != m.Server)
+                {
+                    r.Profile.ServerType = m.Server;
+                    r._settings.Save();
+                    r.OnPropertyChanged(nameof(r.ChannelIndex));
+                }
+                r.SetDirectory(m.Value);
+            });
+        });
     }
 
     public IReadOnlyList<string> ChannelNames { get; }

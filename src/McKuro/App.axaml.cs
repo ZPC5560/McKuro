@@ -108,6 +108,17 @@ public partial class App : Application
         // 再由抽卡分析页按需触发网络刷新。失败静默,不影响启动。
         AppServices.GachaIcons.ApplyCachedCatalog();
 
+        // P3 官方分包端点覆盖:仅当用户在设置页显式开启时才在后台读取官方配置。
+        // 默认关闭时启动阶段不扫描任何官方目录,端点保持内置预设。
+        if (AppServices.Settings.Current.UseOfficialLauncherEndpoints)
+        {
+            _ = Task.Run(async () =>
+            {
+                try { await AppServices.OfficialLauncher.RefreshAsync().ConfigureAwait(false); }
+                catch (Exception) { /* 配置缺失或读取失败时 OfficialLauncherGameCatalog 保持内置预设 */ }
+            });
+        }
+
         // 更新包缓存兜底清理(用户反馈 2026-11):自更新把 zip 与解压目录都留在
         // %AppData%\McKuro\updates\,每次升级累加约 600 MB。首选清理点是替换脚本自己
         // (装完即删,见 UpdateLaunchScripts);这里再按龄淘汰 —— 覆盖两种情况:
