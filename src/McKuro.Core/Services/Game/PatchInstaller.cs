@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using McKuro.Core.Models.Game;
+using McKuro.Core.Services.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace McKuro.Core.Services.Game;
@@ -14,10 +15,20 @@ public sealed class PatchInstaller
     private readonly ILogger<PatchInstaller> _logger;
     private readonly UpdateInstaller _fileInstaller;
 
-    public PatchInstaller(UpdateInstaller fileInstaller, ILogger<PatchInstaller>? logger = null)
+    internal Func<bool>? UseManagedDiffProvider { get; }
+
+    /// <summary>测试注入用托管执行器（默认 null 走真实 ManagedDiffEngine）。</summary>
+    internal Func<string, string, string, CancellationToken, Task>? ManagedDiffOverride { get; set; }
+
+    private readonly ISettingsService? _settings;
+
+    public PatchInstaller(UpdateInstaller fileInstaller, ILogger<PatchInstaller>? logger = null,
+        ISettingsService? settings = null, Func<bool>? useManagedDiffProvider = null)
     {
         _fileInstaller = fileInstaller;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PatchInstaller>.Instance;
+        _settings = settings;
+        UseManagedDiffProvider = useManagedDiffProvider ?? (() => _settings?.Current.UseManagedDiff == true);
     }
 
     /// <summary>
@@ -40,7 +51,7 @@ public sealed class PatchInstaller
 
     internal async Task<PatchInstallResult> InstallPreparedAsync(GamePatchPlan plan, string stagingDir, string gameRootDir,
         IReadOnlyList<GameFileEntry> patchFiles, IProgress<DownloadProgress>? progress, CancellationToken ct,
-        PatchSession session, Action? onGameFolderModified)
+        PatchSession session, Action? onGameFolderModified, Func<bool>? useManagedDiff = null)
     {
         var modified = false;
         void MarkModified()
@@ -52,7 +63,8 @@ public sealed class PatchInstaller
             }
         }
 
-        var result = await InstallCoreAsync(plan, stagingDir, gameRootDir, patchFiles, progress, MarkModified, session, ct)
+        var result = await InstallCoreAsync(plan, stagingDir, gameRootDir, patchFiles, progress, MarkModified, session, ct,
+                useManagedDiff ?? UseManagedDiffProvider)
             .ConfigureAwait(false);
         return modified ? result.WithGameFolderModified() : result;
     }
@@ -65,7 +77,8 @@ public sealed class PatchInstaller
         IProgress<DownloadProgress>? progress,
         Action markModified,
         PatchSession session,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<bool>? useManagedDiff = null)
     {
         ct.ThrowIfCancellationRequested();
         var batches = InstallSpace.Batches(gameRootDir, plan.DiffGroups);
@@ -109,7 +122,7 @@ public sealed class PatchInstaller
             if (plan.DiffGroups.Count > 0)
             {
                 var groupResult = await InstallGroupsAsync(batches, stagingDir, gameRootDir, progress, markModified, session,
-                    (diff, output, token) => ApplyDiffAsync(hpatchz, gameRootDir, diff, output, token), ct)
+                    (diff, output, token) => ApplyGroupDiffAsync(hpatchz, gameRootDir, diff, output, token, useManagedDiff?.Invoke() == true), ct)
                     .ConfigureAwait(false);
                 if (!groupResult.Success)
                 {
@@ -294,6 +307,34 @@ public sealed class PatchInstaller
                 _logger.LogDebug(ex, "清理差分临时目录失败: {Path}", tempRoot);
             }
         }
+    }
+
+    /// <summary>
+    /// 分组差分分派：P5 开启时优先使用托管 Waves.Diff（输出在独立临时目录，不触碰输入源与游戏目录），
+    /// 若不支持该容器或托管合成失败，回退随附 hpatchz 覆盖同名产物。最终产物仍需通过原有逐文件 MD5 校验。
+    /// </summary>
+    internal async Task<PatchInstallResult> ApplyGroupDiffAsync(
+        string hpatchz, string oldRoot, string diffPath, string outputRoot, CancellationToken ct, bool useManagedDiff)
+    {
+        if (useManagedDiff && ManagedDiffEngine.IsManagedDiffSupported(diffPath))
+        {
+            try
+            {
+                var managed = ManagedDiffOverride;
+                if (managed is not null) await managed(oldRoot, diffPath, outputRoot, ct).ConfigureAwait(false);
+                else await ManagedDiffEngine.ApplyToDirectoryAsync(oldRoot, diffPath, outputRoot, ct: ct).ConfigureAwait(false);
+                return PatchInstallResult.Succeeded(0);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "托管差分引擎未成功（输出目录尚未提交到游戏目录），回退 hpatchz: {File}", Path.GetFileName(diffPath));
+            }
+        }
+        return await ApplyDiffAsync(hpatchz, oldRoot, diffPath, outputRoot, ct).ConfigureAwait(false);
     }
 
     private static async Task<PatchInstallResult> ExtractZipAsync(

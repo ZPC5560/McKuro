@@ -35,6 +35,9 @@ public sealed class AppSettings
     /// <summary>用户偏好的规格（"max" 或 "min"），仅作偏好记录；落地以实际文件与精简记录为准。</summary>
     public string PackageTypePreference { get; set; } = "max";
 
+    /// <summary>P5 灰度：分组差分优先使用托管 Waves.Diff 引擎，不支持或失败时回退随附 hpatchz。默认关闭。</summary>
+    public bool UseManagedDiff { get; set; }
+
     /// <summary>官方统一启动器安装目录或版本目录(可选;空 = 自动探测)。</summary>
     public string OfficialLauncherDir { get; set; } = "";
 

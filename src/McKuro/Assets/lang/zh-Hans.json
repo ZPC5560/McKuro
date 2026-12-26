@@ -126,6 +126,7 @@
   "P4.PackageType.Full": "全量 (max)",
   "P4.PackageType.Minimal": "精简 (min)",
   "P4.Status.Default": "默认关闭。仅在本地文件已按所选规格安装/补齐后写入，预下载未完成安装前不会改动游戏当前规格。",
+  "P5.UseManagedDiff": "分组差分使用托管引擎（实验性 Waves.Diff 灰度，失败自动回退 hpatchz）",
   "P4.Status.Disabled": "同步已关闭，不会修改游戏 PackageState.json，也不会附加 -krpkg。",
   "P4.Status.Applied": "已同步游戏 PackageState.json：{0}。",
   "P4.Status.NotLanded": "偏好已保存，但本地尚未按该规格安装/补齐，未改写游戏 PackageState.json。请先完成安装或「补全资源」。",

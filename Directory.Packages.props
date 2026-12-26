@@ -27,6 +27,7 @@
     <PackageVersion Include="Live2DCSharpSDK.Framework" Version="1.0.0" />
     <PackageVersion Include="Live2DCSharpSDK.App" Version="1.0.0" />
     <PackageVersion Include="Live2DCSharpSDK.OpenGL" Version="1.0.0" />
+    <PackageVersion Include="ZstdNet" Version="1.6.0" />
 
     <!-- Microsoft.Data.Sqlite 保持 10.0.10: 10.0.11+ 拉入 SQLitePCLRaw 2.1.12+, 其
          libe_sqlite3.so 依赖 GLIBC_2.34, 会在 glibc 2.28~2.33 的 Linux 发行版启动即崩。

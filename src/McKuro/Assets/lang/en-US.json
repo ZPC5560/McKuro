@@ -126,6 +126,7 @@
   "P4.PackageType.Full": "Full (max)",
   "P4.PackageType.Minimal": "Minimal (min)",
   "P4.Status.Default": "Off by default. Writes only when local files match the selected type. Pre-download alone never changes the installed type.",
+  "P5.UseManagedDiff": "Use managed diff engine for grouped patches (experimental Waves.Diff; falls back to hpatchz on failure)",
   "P4.Status.Disabled": "Sync is off. PackageState.json will not be modified and -krpkg will not be passed.",
   "P4.Status.Applied": "PackageState.json synced: {0}.",
   "P4.Status.NotLanded": "Preference saved, but local files have not been installed/completed for this type. PackageState.json left unchanged.",

@@ -63,6 +63,15 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _fastVerifyEnabled;
 
+    [ObservableProperty]
+    private bool _useManagedDiff;
+
+    partial void OnUseManagedDiffChanged(bool value)
+    {
+        AppServices.Settings.Current.UseManagedDiff = value;
+        AppServices.Settings.Save();
+    }
+
     /// <summary>快速校验即时保存(改动即生效,无需点保存)。</summary>
     partial void OnFastVerifyEnabledChanged(bool value)
     {
@@ -1482,6 +1491,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _downloadConcurrency = s.DownloadConcurrency;
         _limitSpeedMbps = s.LimitSpeedMbps;
         _fastVerifyEnabled = s.FastVerifyEnabled;
+        _useManagedDiff = s.UseManagedDiff;
         _installResidueCheckEnabled = s.InstallResidueCheckEnabled;
         _useDx11 = s.UseDx11;
         _disableDlss = s.DisableDlss;

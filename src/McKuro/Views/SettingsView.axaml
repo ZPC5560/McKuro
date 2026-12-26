@@ -543,6 +543,23 @@
                 </Grid>
             </Border>
 
+            <!-- P5 托管差分引擎灰度开关(默认关闭走 hpatchz) -->
+            <Border Classes="row">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <Border Classes="tile">
+                        <ic:FluentIcon Icon="Cube" IconVariant="Regular" IconSize="Size20"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=P5.UseManagedDiff}" TextWrapping="Wrap" />
+                        <TextBlock Classes="rowDesc" TextWrapping="Wrap"
+                                   Text="默认使用官方 hpatchz。开启后分组差分优先使用内置托管引擎，不支持或失败会自动回退。" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="2" OnContent="" OffContent=""
+                                  IsChecked="{Binding UseManagedDiff, Mode=TwoWay}" />
+                </Grid>
+            </Border>
+
             <!-- 官方统一启动器只读识别与目录关联(P3) -->
             <Border Classes="row">
                 <StackPanel Spacing="12">

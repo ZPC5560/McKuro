@@ -103,7 +103,7 @@ public sealed partial class PunishFullInstaller
             ct.ThrowIfCancellationRequested();
             if (!job.Outputs.Any(e => needed.Contains(e.Path) && current?.Contains(e.Path) != true)) continue;
             var path = GameFilePath.CombineUnderRoot(target.PackageRoot, job.Package.Path);
-            if ((job.Group is not null && ApplyGroup is null) || File.Exists(path + ".fallback"))
+            if ((job.Group is not null && ApplyGroup is null && !settings.Current.UseManagedDiff) || File.Exists(path + ".fallback"))
             {
                 fallback++;
                 continue;
@@ -245,7 +245,7 @@ public sealed partial class PunishFullInstaller
             try
             {
                 await PunishPatchOutput.ApplyAsync(sourceRoot, target.StagingRoot, scratch, package,
-                    job.Group, job.Zip, ApplyGroup, ct).ConfigureAwait(false);
+                    job.Group, job.Zip, SelectApplyGroup(), ct).ConfigureAwait(false);
             }
             catch (InvalidDataException ex)
             {
@@ -313,6 +313,30 @@ public sealed partial class PunishFullInstaller
             CurrentFile = "", FileIndex = i, FileTotal = total, BytesDownloaded = 0, BytesTotal = 0, SpeedBps = 0,
             StageText = CoreStrings.F(key, fallback, i + 1, total), StagePercent = 100d * i / total,
         });
+
+    private Func<string, string, string, CancellationToken, Task<bool>>? SelectApplyGroup()
+    {
+        var hasDefault = ApplyGroup is null || ReferenceEquals(ApplyGroup.Target, null) && ApplyGroup.Method.Name == nameof(RunGroupAsync);
+        if (ApplyGroup is null && settings.Current.UseManagedDiff) return ApplyManagedThenHpatchzAsync;
+        if (hasDefault && settings.Current.UseManagedDiff) return ApplyManagedThenHpatchzAsync;
+        return ApplyGroup;
+    }
+
+    private async Task<bool> ApplyManagedThenHpatchzAsync(string input, string package, string output, CancellationToken ct)
+    {
+        if (settings.Current.UseManagedDiff && ManagedDiffEngine.IsManagedDiffSupported(package))
+        {
+            try
+            {
+                await ManagedDiffEngine.ApplyToDirectoryAsync(input, package, output, ct: ct).ConfigureAwait(false);
+                return true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { }
+        }
+        if (!OperatingSystem.IsWindows() || !File.Exists(PatchTool)) return false;
+        return await RunGroupAsync(input, package, output, ct).ConfigureAwait(false);
+    }
 
     private static async Task<bool> RunGroupAsync(string input, string package, string output, CancellationToken ct)
     {

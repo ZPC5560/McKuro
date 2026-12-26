@@ -24,6 +24,7 @@
     <!-- Abstractions 系列已内置于 net11.0 共享框架(NU1510):显式引用会被标记为多余,
          依赖方从框架解析即可,故移除 -->
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <ProjectReference Include="..\ThirdParty\Waves.Diff\Waves.Diff.csproj" />
   </ItemGroup>
 
   <ItemGroup>
