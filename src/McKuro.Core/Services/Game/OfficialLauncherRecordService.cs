@@ -56,6 +56,10 @@ public sealed class OfficialLauncherRecordService
         ISettingsService? settings = null,
         ILogger<OfficialLauncherRecordService>? logger = null)
     {
+        if (paths.Profile.Game != KuroGame.Waves)
+        {
+            throw new NotSupportedException("仅支持写入鸣潮安装记录。");
+        }
         _paths = paths;
         _loader = loader;
         _settings = settings;
@@ -137,7 +141,7 @@ public sealed class OfficialLauncherRecordService
         CancellationToken ct = default)
     {
         var root = _paths.GameRootDir;
-        var indexUrl = KuroEndpoints.ResourcePackIndexForServerType(serverType);
+        var indexUrl = _paths.Profile.FindChannel(serverType)?.IndexUrl;
         if (string.IsNullOrEmpty(root) || indexUrl is null)
         {
             // WeGame 等渠道没有该协议端点,官方启动器也不是 KRLauncher —— 这里没有可写的东西。
@@ -233,14 +237,8 @@ public sealed class OfficialLauncherRecordService
             .ToList();
 
     /// <summary>各渠道的官方 appId(= resId)。国际服 / B站 / 官服分别是 50004 / 10004 / 10003。</summary>
-    internal static string? ResolveAppId(GameServerType serverType) => serverType switch
-    {
-        GameServerType.Official => "10003",
-        GameServerType.Bilibili => "10004",
-        GameServerType.Global => "50004",
-        GameServerType.Unknown => "10003", // 未识别渠道:按官服假设,与端点选择的保守方向一致
-        _ => null,
-    };
+    internal static string? ResolveAppId(GameServerType serverType) =>
+        GameCatalog.Default.Get(KuroGame.Waves).FindChannel(serverType)?.ResId;
 
     // ---------- 写入 ----------
 
@@ -587,7 +585,7 @@ public sealed class OfficialLauncherRecordService
         // 与组装记录(调用方传入的渠道)同一判定点:设置为「自动」(Unknown)时按游戏目录检测,
         // 否则国际服/B 服用户会拿国服索引生成 LocalGameResources.json(L3)。
         var serverType = GameServerResolver.Resolve(_settings, _paths);
-        var indexUrl = KuroEndpoints.ResourcePackIndexForServerType(serverType);
+        var indexUrl = _paths.Profile.FindChannel(serverType)?.IndexUrl;
         if (string.IsNullOrEmpty(root) || indexUrl is null)
         {
             return [];

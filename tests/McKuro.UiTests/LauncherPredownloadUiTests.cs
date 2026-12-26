@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Settings;
 using McKuro.Services;
 using McKuro.ViewModels;
 using McKuro.Views;
@@ -43,6 +44,8 @@ public sealed class LauncherPredownloadUiTests
         };
         public int InstallCalls { get; private set; }
         public int PreDownloadCalls { get; private set; }
+        public int LaunchCalls { get; private set; }
+        public int CheckCalls { get; private set; }
         public PredownloadSpec? LastSpec { get; private set; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -53,8 +56,13 @@ public sealed class LauncherPredownloadUiTests
             await Task.Delay(200, ct);
             return (true, "done");
         }
-        public Task<UpdateCheckResult> CheckUpdateAsync(LauncherRefresh refresh, CancellationToken ct = default) => Task.FromResult(Next);
-        public Task<UpdateCheckResult> CheckUpdateAsync(GameServerType serverType, CancellationToken ct = default) => Task.FromResult(Next);
+        public Task<UpdateCheckResult> CheckUpdateAsync(LauncherRefresh refresh, CancellationToken ct = default)
+            => CheckUpdateAsync(refresh.ServerType, ct);
+        public Task<UpdateCheckResult> CheckUpdateAsync(GameServerType serverType, CancellationToken ct = default)
+        {
+            CheckCalls++;
+            return Task.FromResult(Next);
+        }
         public async Task<(bool Success, string? StagingDir, string? Message)> PreDownloadAsync(GameServerType serverType, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default, PredownloadSpec spec = PredownloadSpec.Full)
         {
             PreDownloadCalls++;
@@ -75,7 +83,7 @@ public sealed class LauncherPredownloadUiTests
         public Task<(bool Success, string? Message)> TopUpOptionalResourcesAsync(GameServerType serverType, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default) => Task.FromResult((false, (string?)null));
         public Task<(long DownloadBytes, long DiskBytes)> GetPredownloadEstimateAsync(GameServerType serverType, CancellationToken ct = default) => Task.FromResult((0L, 0L));
         public Task<PredownloadInfo?> GetPredownloadInfoAsync(GameServerType serverType, CancellationToken ct = default) => Task.FromResult<PredownloadInfo?>(null);
-        public bool LaunchGame(out string? error) { error = null; return true; }
+        public bool LaunchGame(out string? error) { LaunchCalls++; error = null; return true; }
         public string? ResolveLaunchExePath() => "Wuthering Waves.exe";
         public IReadOnlyList<LocalFileVersion> GetLocalGraphicsComponentVersions() => [];
         public Task<IReadOnlyList<LocalFileVersion>> GetLocalGraphicsComponentVersionsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<LocalFileVersion>>([]);
@@ -86,6 +94,178 @@ public sealed class LauncherPredownloadUiTests
         public Task<ResidueScanResult> ScanResidueAsync(CancellationToken ct = default, IProgress<ResidueScanProgress>? progress = null) => throw new NotSupportedException();
         public Task<ResidueScanResult> ScanResidueForCleanupAsync(CancellationToken ct = default, IProgress<ResidueScanProgress>? progress = null) => throw new NotSupportedException();
         public (long FreedBytes, int Failures) DeleteResidue(ResidueScanResult result) => (0, 0);
+    }
+
+    private sealed class ChannelHandler : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+        public TaskCompletionSource DelayedResponse { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken FirstToken { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            Requests.Add(path);
+            if (Requests.Count == 1)
+            {
+                FirstToken = ct;
+                await DelayedResponse.Task;
+            }
+            var version = path.EndsWith("/G279/tw/index.json", StringComparison.Ordinal) ? "7.2.0" : "7.0.0";
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"bundles":{"default":{"resourcePacks":["default"]}},"resourcePacks":{"default":{"version":"VERSION"}}}"""
+                    .Replace("VERSION", version, StringComparison.Ordinal)),
+            };
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task GamePicker_IsolatesReadOnlyChannelsAndRejectsStaleWavesCommands()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-picker-");
+        var logs = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
+        AppServices.Initialize(temp.FullName, logs);
+        LanguageService.Load("zh-Hans");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        var handler = new ChannelHandler();
+        using var http = new HttpClient(handler);
+        var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
+        var page = new PunishLauncherViewModel(settings, probe);
+        var updater = new FakeUpdater();
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page);
+        var view = new LauncherView { DataContext = vm };
+        var window = new Window { Width = 788, Height = 520, Content = view };
+        try
+        {
+            window.Show();
+            var game = view.FindControl<ComboBox>("LauncherGamePicker")!;
+            var channel = view.FindControl<ComboBox>("PunishChannelPicker")!;
+            var waves = view.FindControl<Grid>("WavesSurface")!;
+            var punish = view.FindControl<ScrollViewer>("PunishSurface")!;
+            var check = view.FindControl<Button>("PunishCheckButton")!;
+            Assert.Equal(0, game.SelectedIndex);
+            Assert.True(waves.IsEffectivelyVisible);
+            Assert.False(punish.IsEffectivelyVisible);
+            Assert.Empty(handler.Requests);
+            vm.IsDownloading = true;
+            Assert.False(game.IsEffectivelyEnabled);
+            vm.GameIndex = 1;
+            Assert.False(vm.IsPunishSelected);
+            vm.IsDownloading = false;
+
+            game.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(vm.IsPunishSelected);
+            Assert.False(waves.IsEffectivelyVisible);
+            Assert.True(punish.IsEffectivelyVisible);
+            Assert.True(check.IsEffectivelyVisible && check.Bounds.Width > 0);
+            Assert.False(view.FindControl<Button>("LaunchGameButton")!.IsEffectivelyVisible);
+            Assert.Equal(4, channel.ItemCount);
+            Assert.Equal("官服", channel.SelectedItem);
+            Assert.False(check.IsEffectivelyEnabled);
+            Assert.EndsWith("/G148/official/index.json", Assert.Single(handler.Requests), StringComparison.Ordinal);
+            channel.SelectedIndex = 3;
+            await WaitUntilAsync(() => !page.IsChecking);
+            Assert.True(handler.FirstToken.IsCancellationRequested);
+            Assert.Equal("台服", channel.SelectedItem);
+            Assert.True(check.IsEffectivelyEnabled);
+            handler.DelayedResponse.SetResult();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("7.2.0", view.FindControl<TextBlock>("PunishServerVersion")!.Text);
+            Assert.Equal(LanguageService.Get("Launcher.Punish.NoDirectory"), page.Status);
+
+            // 通过旧命令引用调用也不得启动、检查或写入鸣潮。
+            updater.Done.SetResult(); // 若保护失效，应以调用次数失败，不能卡在模拟下载上。
+            await vm.CheckGameUpdateCommand.ExecuteAsync(null);
+            await vm.InstallCommand.ExecuteAsync(null);
+            await vm.PreDownloadCommand.ExecuteAsync(null);
+            vm.LaunchCommand.Execute(null);
+            Assert.Equal(0, updater.CheckCalls);
+            Assert.Equal(0, updater.InstallCalls);
+            Assert.Equal(0, updater.PreDownloadCalls);
+            Assert.Equal(0, updater.LaunchCalls);
+
+            var root = temp.CreateSubdirectory("pgr");
+            File.WriteAllText(Path.Combine(root.FullName, "PGR.exe"), "fixture");
+            page.SetDirectory(root.FullName);
+            await WaitUntilAsync(() => !page.IsChecking);
+            Assert.Equal(LanguageService.Get("Launcher.Punish.Unknown"), page.Status);
+            channel.SelectedIndex = 1;
+            Assert.Empty(page.GameRootDir);
+            channel.SelectedIndex = 3;
+            Assert.Equal(root.FullName, page.GameRootDir);
+            await WaitUntilAsync(() => !page.IsChecking);
+            Click(window, check);
+            await WaitUntilAsync(() => !page.IsChecking);
+            Assert.Equal(6, handler.Requests.Count);
+            Assert.EndsWith("/G279/tw/index.json", handler.Requests[^1], StringComparison.Ordinal);
+            Assert.Single(root.EnumerateFileSystemInfos());
+            Assert.Empty(settings.Current.GameRootDir);
+            page.ClearDirectoryCommand.Execute(null);
+            await WaitUntilAsync(() => !page.IsChecking);
+            Assert.Empty(page.GameRootDir);
+            Assert.Equal("PGR.exe", Assert.Single(root.EnumerateFileSystemInfos()).Name);
+            game.SelectedIndex = 0;
+            Assert.True(waves.IsEffectivelyVisible);
+            Assert.False(punish.IsEffectivelyVisible);
+            Assert.False(vm.IsPunishSelected);
+            Assert.NotEqual("7.2.0", vm.ServerVersionText);
+            page.ChannelIndex = 1;
+            Assert.Equal(GameServerType.Tw, settings.Current.ForGame(KuroGame.Punish).ServerType);
+            Assert.Equal(7, handler.Requests.Count);
+        }
+        finally
+        {
+            handler.DelayedResponse.TrySetResult();
+            vm.SetPageActive(false);
+            window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task GamePicker_RoundTripDiscardsPendingWavesConfirmation()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-pgr-return-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        var handler = new ChannelHandler();
+        using var http = new HttpClient(handler);
+        var page = new PunishLauncherViewModel(settings, new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http)));
+        var updater = new FakeUpdater();
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page);
+        try
+        {
+            await vm.CheckUpdateCommand.ExecuteAsync(null);
+            var confirm = new TaskCompletionSource<PredownloadSpec?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            vm.ConfirmPredownloadSpecAsync = _ => confirm.Task;
+            var pending = vm.PreDownloadCommand.ExecuteAsync(null);
+            Assert.False(pending.IsCompleted);
+            vm.GameIndex = 1;
+            Assert.True(page.IsChecking);
+            vm.GameIndex = 0;
+            Assert.True(handler.FirstToken.IsCancellationRequested);
+            Assert.False(page.IsChecking);
+            handler.DelayedResponse.SetResult();
+            updater.Done.SetResult();
+            confirm.SetResult(PredownloadSpec.Full);
+            await pending;
+            Assert.Equal(0, updater.PreDownloadCalls);
+            Assert.Equal(1, updater.CheckCalls);
+            Assert.Equal("3.8.0", vm.ServerVersionText);
+        }
+        finally
+        {
+            handler.DelayedResponse.TrySetResult();
+            updater.Done.TrySetResult();
+            vm.SetPageActive(false);
+            temp.Delete(recursive: true);
+        }
     }
 
     [AvaloniaFact]

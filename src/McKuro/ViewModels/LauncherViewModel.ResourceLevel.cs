@@ -80,7 +80,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private void ToggleResourceLevelPicker()
     {
-        if (!ShowResourceLevelPill)
+        if (IsPunishSelected || !ShowResourceLevelPill)
         {
             return;
         }
@@ -124,7 +124,7 @@ public sealed partial class LauncherViewModel
     public bool ResourceLevelSupported => ResourceLevelService.SupportsResourceLevels(ServerType);
 
     /// <summary>当前是否可交互(没有任何长操作在进行;与其它长操作共用 <see cref="IsOperationRunning"/>)。</summary>
-    public bool ResourceLevelEnabled => !IsOperationRunning;
+    public bool ResourceLevelEnabled => CanStartOperation;
 
     partial void OnIsSwitchingResourceLevelChanged(bool value)
     {
@@ -145,6 +145,7 @@ public sealed partial class LauncherViewModel
 
     private async Task RefreshResourceLevelsCoreAsync(LauncherRefresh refresh)
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported || !IsInstalled || !ResourceLevelSupported)
         {
             SetResourceLevelPanelReady(false);
@@ -248,7 +249,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private async Task SelectResourceLevelAsync(ResourceLevelItem? item)
     {
-        if (item is null || IsOperationRunning)
+        if (item is null || !CanStartOperation)
         {
             return;
         }
@@ -280,13 +281,14 @@ public sealed partial class LauncherViewModel
             return;
         }
 
+        var selection = _selectionGeneration;
         var confirmed = await ConfirmLevelSwitchAsync(item);
         if (!confirmed)
         {
             return;
         }
         // 确认弹窗期间可能已有别的长操作开始(如自动检查/菜单修复):落地前再判一次门
-        if (IsOperationRunning)
+        if (selection != _selectionGeneration || !CanStartOperation)
         {
             return;
         }
@@ -386,7 +388,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private async Task TogglePackManagerAsync()
     {
-        if (!_resourceLevelPanelReady || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack)
+        if (IsPunishSelected || !_resourceLevelPanelReady || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack)
         {
             return;
         }
@@ -405,6 +407,7 @@ public sealed partial class LauncherViewModel
 
     private async Task RefreshResourcePacksCoreAsync(LauncherRefresh refresh)
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported || !IsInstalled || !ResourceLevelSupported)
         {
             ResourcePackItems.Clear();
@@ -476,7 +479,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private async Task DeleteResourcePackAsync(ResourcePackItem? item)
     {
-        if (item is null || !item.CanDelete || IsOperationRunning)
+        if (item is null || !item.CanDelete || !CanStartOperation)
         {
             return;
         }
@@ -495,8 +498,9 @@ public sealed partial class LauncherViewModel
             return;
         }
 
+        var selection = _selectionGeneration;
         var confirmed = await ConfirmPackDeleteAsync(item);
-        if (!confirmed)
+        if (!confirmed || selection != _selectionGeneration || !CanStartOperation || GameMonitor.State != GameSessionState.Idle)
         {
             return;
         }

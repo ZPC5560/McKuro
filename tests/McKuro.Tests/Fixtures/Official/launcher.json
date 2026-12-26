@@ -1,0 +1,10 @@
+{
+  "appId": "10003",
+  "games": [
+    { "gameId": "G152", "resId": "10003", "gameIdentity": "Aki", "gameExeName": "Wuthering Waves.exe" },
+    { "gameId": "G148", "resId": "10012", "gameIdentity": "Haru", "gameExeName": "PGR.exe" }
+  ],
+  "reservationGames": [
+    { "gameId": "G290", "gameIdentity": "Nami", "gameStatus": "reservation" }
+  ]
+}

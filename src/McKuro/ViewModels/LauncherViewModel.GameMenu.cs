@@ -18,7 +18,7 @@ public sealed partial class LauncherViewModel
 
     /// <summary>切换左侧功能菜单。</summary>
     [RelayCommand]
-    private void ToggleGameMenu() => IsGameMenuOpen = !IsGameMenuOpen;
+    private void ToggleGameMenu() => IsGameMenuOpen = !IsPunishSelected && !IsGameMenuOpen;
 
     /// <summary>关闭左侧功能菜单(选中任一项后调用)。</summary>
     private void CloseGameMenu() => IsGameMenuOpen = false;
@@ -71,6 +71,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private async Task OpenGameResourceAsync()
     {
+        if (IsPunishSelected) return;
         CloseGameMenu();
         if (!NativeGameManagementSupported)
         {
@@ -87,6 +88,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private void CreateDesktopShortcut()
     {
+        if (IsPunishSelected) return;
         CloseGameMenu();
         if (!DesktopShortcutService.IsSupported)
         {
@@ -135,6 +137,7 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private void ForceExitGame()
     {
+        if (IsPunishSelected) return;
         CloseGameMenu();
         if (!CanForceExitGame)
         {

@@ -288,10 +288,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
         IsBusy || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack;
 
     /// <summary>能否发起新的长操作(菜单项「检查更新」与安装按钮的 IsEnabled)。</summary>
-    public bool CanStartOperation => !IsOperationRunning;
+    public bool CanStartOperation => !IsPunishSelected && !IsOperationRunning;
 
     /// <summary>已安装且没有长操作在进行(菜单项「选择版本/修复/检查重复文件」的 IsEnabled)。</summary>
-    public bool CanStartInstalledOperation => IsInstalled && !IsOperationRunning;
+    public bool CanStartInstalledOperation => IsInstalled && CanStartOperation;
 
     /// <summary>任一忙碌标志变化后统一刷新依赖它们的计算属性(否则绑定不会更新,L26)。</summary>
     private void NotifyOperationStateChanged()
@@ -342,7 +342,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [ObservableProperty]
     private string _topUpSizeText = "";
 
-    public bool ShowTopUpButton => CanTopUpResources && IsInstalled && !HasUpdate && !IsOperationRunning;
+    public bool ShowTopUpButton => CanTopUpResources && IsInstalled && !HasUpdate && CanStartOperation;
 
     partial void OnCanTopUpResourcesChanged(bool value) => OnPropertyChanged(nameof(ShowTopUpButton));
 
@@ -405,6 +405,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     private async Task RefreshTopUpStateCoreAsync(LauncherRefresh refresh)
     {
+        if (IsPunishSelected) return;
         var generation = ++_topUpRefreshGeneration;
         var root = AppServices.Settings.Current.GameRootDir;
         bool IsCurrent() => generation == _topUpRefreshGeneration && refresh.ServerType == ServerType
@@ -472,6 +473,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private void TogglePreDownload()
     {
+        if (IsPunishSelected) return;
         if (IsDownloading)
         {
             // 非下载阶段(校验/差分合成/解压/资源安装)没有可暂停的字节读取,
@@ -558,7 +560,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <summary>启动按钮可用性:已安装、无正在进行的游戏会话、且没有操作在改写游戏文件。</summary>
     private void UpdateLaunchButtonEnabled()
     {
-        LaunchButtonEnabled = IsInstalled
+        LaunchButtonEnabled = !IsPunishSelected && IsInstalled
             && !IsModifyingGameFiles
             && GameMonitor.State == GameSessionState.Idle;
     }
@@ -715,6 +717,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     /// <summary>背景视频开关(用户设置)。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayWavesVideo))]
     private bool _videoEnabled = true;
 
     /// <summary>
@@ -794,9 +797,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <param name="downloadEngine">仅测试可注入独立下载引擎(含暂停门)。</param>
     /// <param name="gameMonitor">仅测试可注入受控进程监控。</param>
     /// <param name="nativeGameManagementSupported">仅测试用独立能力快照，生产仍使用当前平台能力。</param>
+    /// <param name="punish">可注入隔离的战双版本页；它不持有可写更新器。</param>
     internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null,
-        GameProcessMonitor? gameMonitor = null, bool? nativeGameManagementSupported = null)
+        GameProcessMonitor? gameMonitor = null, bool? nativeGameManagementSupported = null,
+        PunishLauncherViewModel? punish = null)
     {
+        Punish = punish ?? new PunishLauncherViewModel(AppServices.Settings, AppServices.PunishVersions);
         _gameUpdater = gameUpdater ?? AppServices.GameUpdater;
         _downloadEngine = downloadEngine ?? AppServices.Downloader;
         _gameMonitor = gameMonitor;
@@ -832,6 +838,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <summary>游戏目录变更处理:重新识别并自动加载(对齐 Haiyu 选目录后的自动识别)。</summary>
     private void OnGameDirectoryChanged(string gameRoot)
     {
+        if (IsPunishSelected)
+        {
+            _needsReload = true;
+            return;
+        }
         RefreshState();
         if (!_hasLoadedOnce)
         {
@@ -858,6 +869,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        if (IsPunishSelected)
+        {
+            Punish.OnNavigatedTo();
+            _wavesNavigationDeferred = true;
+            return;
+        }
         var s = AppServices.Settings.Current;
         var isFirstLoad = !_hasLoadedOnce;
         _hasLoadedOnce = true;
@@ -1316,6 +1333,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <param name="insideOperation">由正在进行的长操作在收尾时调用(只防重入 IsBusy,不判下载门)。</param>
     private async Task CheckUpdateCoreAsync(bool interactive, bool insideOperation = false, LauncherRefresh? refresh = null)
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             if (interactive)
@@ -1465,7 +1483,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             StatusText = PlatformGameNotice;
             return;
         }
-        if (IsOperationRunning || PredownloadCompleted)
+        if (!CanStartOperation || PredownloadCompleted)
         {
             return;
         }
@@ -1474,6 +1492,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 拿不到规格信息(老渠道/无预载)时跳过弹窗,按默认规格走原逻辑。
         if (ConfirmPredownloadSpecAsync is not null && _predownloadInfo is { } specInfo && specInfo.SupportsMinimal)
         {
+            var selection = _selectionGeneration;
             var chosen = await ConfirmPredownloadSpecAsync(specInfo);
             if (chosen is null)
             {
@@ -1482,7 +1501,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             }
             // 选择窗是模态的，但期间可能已有更新/修复等长操作开始(例如别的入口/定时刷新)。
             // 落地前再判一次门，绝不把预下载标记盖到另一个任务的 IsDownloading 上。
-            if (IsOperationRunning || PredownloadCompleted || _predownloadInfo != specInfo)
+            if (selection != _selectionGeneration || !CanStartOperation || PredownloadCompleted || _predownloadInfo != specInfo)
             {
                 return;
             }
@@ -1566,13 +1585,13 @@ public sealed partial class LauncherViewModel : ViewModelBase
             StatusText = PlatformGameNotice;
             return;
         }
-        if (IsOperationRunning)
+        if (!CanStartOperation)
         {
             return;
         }
         // 还没选安装目录:直接给可操作的指引,而不是让 Core 返回一句"未设置游戏目录"就算完。
         // 全新安装场景下用户还没机会配目录(以前必须先装官方客户端才能选目录)。
-        var root = AppServices.Settings.Current.GameRootDir;
+        var root = AppServices.Paths.GameRootDir;
         if (string.IsNullOrWhiteSpace(root))
         {
             StatusText = LanguageService.Format("Launcher.PickDirFirst");
@@ -1584,8 +1603,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 有可复用预载包时不需要问:那份内容已按当初选的规格下好了。
         var serverType = ServerType;
         var level = AppServices.Settings.Current.ResourceLevel;
-        bool CanContinue() => !IsOperationRunning && serverType == ServerType
-            && root == AppServices.Settings.Current.GameRootDir && level == AppServices.Settings.Current.ResourceLevel;
+        var selection = _selectionGeneration;
+        bool CanContinue() => selection == _selectionGeneration && CanStartOperation && serverType == ServerType
+            && root == AppServices.Paths.GameRootDir && level == AppServices.Settings.Current.ResourceLevel;
         var chosenSpec = await ResolveInstallSpecAsync(serverType, CanContinue);
         if (chosenSpec is null || !CanContinue())
         {
@@ -1763,6 +1783,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task RepairGameAsync()
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -1852,6 +1873,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </param>
     private async Task CheckResidueCoreAsync(bool promptAlways, bool skipBusyGuard = false)
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -1937,6 +1959,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task SelectVersionAsync()
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -1960,8 +1983,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // 这时直接问 Core 要权威的 InstalledVersion,而不是放任下拉落到列表第一项
             // (= 服务端最新版):用户随手点「选定版本」就会把磁盘上根本没有的版本写成已装版本。
             // 注意不能从 GameVersionText 反推 —— 未装/未知时那里放的是本地化文案(如「已安装」),不是版本号。
+            var selection = _selectionGeneration;
             var installed = _lastCheck?.InstalledVersion
                 ?? (await _gameUpdater.CheckUpdateAsync(ServerType)).InstalledVersion;
+            if (selection != _selectionGeneration) return;
             var (version, verify) = await McKuro.Views.VersionSelectWindow.ShowAsync(
                 owner,
                 () => _gameUpdater.GetKnownVersionsAsync(ServerType),
@@ -1971,7 +1996,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 return;
             }
             // 弹窗前的 CheckUpdateAsync 不是模态的:这期间用户可能已开始安装/修复,写记录前再判一次门
-            if (IsOperationRunning)
+            if (selection != _selectionGeneration || !CanStartOperation)
             {
                 return;
             }
@@ -1999,6 +2024,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private void Launch()
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -2182,6 +2208,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private void OpenGameFolder()
     {
+        if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;

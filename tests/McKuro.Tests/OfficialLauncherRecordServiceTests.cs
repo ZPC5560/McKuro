@@ -240,6 +240,50 @@ public class OfficialLauncherRecordServiceTests : IDisposable
     // ---------- 写入 ----------
 
     [Fact]
+    public async Task Write_Waves_Official_Records_Match_Golden_Bytes()
+    {
+        CreateGameExe();
+        MarkInstalled("hd", "uhd");
+        // 本地 common 落后于索引；两个组合都应沿用它的实际版本。
+        File.WriteAllText(Path.Combine(_root, "launcherDownloadConfig", "common.json"),
+            """{"packName":"common","version":"3.7.0"}""");
+        var svc = CreateService(new()
+        {
+            [IndexUrl] = IndexJson(),
+            [Cdn + "c/common.json"] = PackJson(("Client/Content/common.pak", 10)),
+            [Cdn + "c/hd.json"] = PackJson(("Client/Content/HD/a.pak", 20)),
+            [Cdn + "c/uhd.json"] = PackJson(("Client/Content/UHD/b.pak", 30)),
+        });
+        var record = await svc.BuildInstallRecordAsync(GameServerType.Official);
+        Assert.NotNull(record);
+
+        // 写到空目录，避免幂等跳过分包写入、误把输入标记当成输出。
+        var target = Path.Combine(_root, "output");
+        Directory.CreateDirectory(target);
+        var install = await svc.WriteInstallRecordAsync(target, record);
+        Assert.False(install.HasFailed);
+        var index = await svc.WriteResourceIndexAsync(target, record);
+        Assert.False(index.HasFailed);
+
+        // 固定 McKuro 当前输出，不用生产序列化器生成期望值，也不忽略 BOM 或换行。
+        void AssertGolden(string relativePath, string expected) =>
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(Path.Combine(target, relativePath)));
+
+        AssertGolden("launcherDownloadConfig.json",
+            """{"appId":"10003","version":"","state":"","bundles":"""
+            + """{"HD":{"version":"3.7.0","state":"","resourcePacks":["common","hd"]}"""
+            + ""","UHD":{"version":"3.7.0","state":"","resourcePacks":["common","uhd"]}}}""");
+        AssertGolden("launcherDownloadConfig/common.json", """{"packName":"common","version":"3.7.0"}""");
+        AssertGolden("launcherDownloadConfig/hd.json", """{"packName":"hd","version":"3.7.1"}""");
+        AssertGolden("launcherDownloadConfig/uhd.json", """{"packName":"uhd","version":"3.7.1"}""");
+        AssertGolden("LocalGameResources.json",
+            """{"resource":["""
+            + """{"dest":"Client/Content/common.pak","size":10,"md5":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","fromFolder":null,"chunkInfos":null},"""
+            + """{"dest":"Client/Content/HD/a.pak","size":20,"md5":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","fromFolder":null,"chunkInfos":null},"""
+            + """{"dest":"Client/Content/UHD/b.pak","size":30,"md5":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","fromFolder":null,"chunkInfos":null}]}""");
+    }
+
+    [Fact]
     public async Task Write_Creates_Top_Level_Record_And_Pack_Versions()
     {
         CreateGameExe();

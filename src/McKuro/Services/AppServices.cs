@@ -57,6 +57,7 @@ public static class AppServices
     public static DownloadEngine Downloader => Services.GetRequiredService<DownloadEngine>();
     public static UpdateInstaller Installer => Services.GetRequiredService<UpdateInstaller>();
     public static IGameUpdater GameUpdater => Services.GetRequiredService<IGameUpdater>();
+    public static PunishVersionProbe PunishVersions => Services.GetRequiredService<PunishVersionProbe>();
     public static ResourceLevelService ResourceLevels => Services.GetRequiredService<ResourceLevelService>();
     public static OfficialLauncherRecordService OfficialRecords => Services.GetRequiredService<OfficialLauncherRecordService>();
     public static GachaApiClient GachaApi => Services.GetRequiredService<GachaApiClient>();
@@ -345,8 +346,12 @@ public static class AppServices
         services.AddSingleton<PlatformCapabilities>();
         // AppDatabase 构造函数需要 dataDir(不可由容器解析),必须工厂注册
         services.AddSingleton(sp => new AppDatabase(dataDir));
-        services.AddSingleton(sp => new GamePathResolver(
-            () => sp.GetRequiredService<ISettingsService>().Current.GameRootDir));
+        services.AddSingleton<IGameCatalog>(GameCatalog.Default);
+        services.AddSingleton<GameInstanceSet>();
+        // 旧消费者（抽卡、时长、资源管理及所有写入服务）始终绑定鸣潮，而不是界面当前选择。
+        services.AddSingleton(sp => sp.GetRequiredService<GameInstanceSet>().Waves.Paths);
+        services.AddSingleton(sp => new PunishVersionProbe(sp.GetRequiredService<IGameCatalog>(),
+            sp.GetRequiredService<GameInstanceSet>().Punish.Loader));
         services.AddSingleton<PlayTimeService>(sp => new PlayTimeService(
             sp.GetRequiredService<GamePathResolver>(),
             sp.GetRequiredService<AppDatabase>(),
@@ -369,15 +374,8 @@ public static class AppServices
             logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalGameDailyDataService>()));
 
         // ---- 游戏启动器(鸣潮) ----
-        // 传入 logger:便于确认「完整校验索引」是否被采用,以及其中有多少文件带分片信息
-        // (分片续传与快速校验都依赖它;回退 resource.json 时也值得留痕)。
-        services.AddSingleton<GameManifestLoader>(sp => new GameManifestLoader(
-            sp.GetRequiredService<HttpClient>(),
-            sp.GetRequiredService<ILoggerFactory>().CreateLogger<GameManifestLoader>()));
-        services.AddSingleton<DownloadEngine>(sp => new DownloadEngine(
-            sp.GetRequiredService<GameDownloadHttpClient>().Client,
-            8,
-            sp.GetRequiredService<ILoggerFactory>().CreateLogger<DownloadEngine>()));
+        services.AddSingleton(sp => sp.GetRequiredService<GameInstanceSet>().Waves.Loader);
+        services.AddSingleton(sp => sp.GetRequiredService<GameInstanceSet>().Waves.Downloader);
         services.AddSingleton<UpdateInstaller>();
         services.AddSingleton<PatchInstaller>();
         services.AddSingleton<IGameUpdater>(sp => new GameUpdater(

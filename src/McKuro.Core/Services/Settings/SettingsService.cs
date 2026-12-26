@@ -12,8 +12,22 @@ namespace McKuro.Core.Services.Settings;
 /// <summary>应用设置。</summary>
 public sealed class AppSettings
 {
-    /// <summary>游戏安装目录。</summary>
-    public string GameRootDir { get; set; } = "";
+    // 鸣潮只通过旧的顶层字段读写 JSON,不再写第二份副本。旧版回滚和原有迁移逻辑均可沿用。
+    private readonly GameSettings _waves = new();
+
+    [JsonInclude]
+    internal PunishGameSettings Punish { get; set => field = value ?? new(); } = new();
+
+    /// <summary>取得指定游戏的可写设置,不改变启动器当前游戏。</summary>
+    public GameSettings ForGame(KuroGame game) => game switch
+    {
+        KuroGame.Waves => _waves,
+        KuroGame.Punish => Punish,
+        _ => throw new ArgumentOutOfRangeException(nameof(game), game, null),
+    };
+
+    /// <summary>鸣潮安装目录。</summary>
+    public string GameRootDir { get => _waves.GameRootDir; set => _waves.GameRootDir = value; }
 
     /// <summary>库街区 Token(用户自行获取)。</summary>
     [JsonConverter(typeof(ProtectedStringConverter))]
@@ -22,8 +36,8 @@ public sealed class AppSettings
     /// <summary>玩家角色 ID。</summary>
     public string RoleId { get; set; } = "";
 
-    /// <summary>服务器渠道(自动检测失败时手动指定)。</summary>
-    public GameServerType ServerType { get; set; } = GameServerType.Unknown;
+    /// <summary>鸣潮服务器渠道(自动检测失败时手动指定)。</summary>
+    public GameServerType ServerType { get => _waves.ServerType; set => _waves.ServerType = value; }
 
     /// <summary>并发下载数。</summary>
     public int DownloadConcurrency { get; set; } = 8;
@@ -57,13 +71,13 @@ public sealed class AppSettings
     /// 决定启动参数 <c>-krqlv=&lt;值&gt;</c>;该参数是鸣潮 3.x 起必需的引导参数,
     /// 缺失时游戏会直接崩溃退出。空 = 未设置(按官方默认 hd 处理)。
     /// </summary>
-    public string ResourceLevel { get; set; } = "";
+    public string ResourceLevel { get => _waves.ResourceLevel; set => _waves.ResourceLevel = value; }
 
     /// <summary>自定义启动参数(追加到命令行末尾;其中的 -krqlv 由 <see cref="ResourceLevel"/> 统一管理)。</summary>
-    public string StartGameArguments { get; set; } = "";
+    public string StartGameArguments { get => _waves.StartGameArguments; set => _waves.StartGameArguments = value; }
 
     /// <summary>启动 exe 文件名(空 = 自动:Wuthering Waves.exe → Client-Win64-Shipping.exe)。</summary>
-    public string StartGameExeName { get; set; } = "";
+    public string StartGameExeName { get => _waves.StartGameExeName; set => _waves.StartGameExeName = value; }
 
     // ---------- 自定义启动程序(mod 加载器等外部程序) ----------
 
@@ -730,6 +744,7 @@ public sealed class SettingsService : ISettingsService
 }
 
 [JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(PunishGameSettings))]
 [JsonSerializable(typeof(KuroAccount))]
 [JsonSerializable(typeof(List<KuroAccount>))]
 [JsonSerializable(typeof(CloudAccount))]

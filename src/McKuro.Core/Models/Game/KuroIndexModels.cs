@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using McKuro.Core.Services.Game;
 
 namespace McKuro.Core.Models.Game;
 
@@ -250,32 +251,33 @@ public static class KuroEndpoints
     public const string PunishGlobalIndex =
         "https://prod-alicdn-gamestarter.kurogame.com/launcher/game/G143/50015_LWdk9D2Ep9mpJmqBZZkcPBU2YNraEWBQ/index.json";
 
-    public static string ForServerType(McKuro.Core.Services.Game.GameServerType type) => type switch
+    /// <summary>旧协议鸣潮端点。历史上的 WeGame、Unknown 仍用旧版官服，不能用于战双。</summary>
+    public static string ForServerType(GameServerType type) => type switch
     {
-        McKuro.Core.Services.Game.GameServerType.Bilibili => BilibiliIndex,
-        McKuro.Core.Services.Game.GameServerType.Global => GlobalIndex,
-        _ => CnIndex,
+        GameServerType.Official or GameServerType.Unknown or GameServerType.WeGame => CnIndex,
+        GameServerType.Bilibili => BilibiliIndex,
+        GameServerType.Global => GlobalIndex,
+        _ => throw new NotSupportedException($"鸣潮不支持旧协议渠道 {type}"),
     };
 
-    /// <summary>战双各渠道 index.json 地址。</summary>
-    public static string ForPunishServerType(McKuro.Core.Services.Game.GameServerType type) => type switch
+    /// <summary>仅保留战双旧协议的三个历史入口。分包检测应使用 <see cref="ForGame"/>。</summary>
+    public static string ForPunishServerType(GameServerType type) => type switch
     {
-        McKuro.Core.Services.Game.GameServerType.Bilibili => PunishBilibiliIndex,
-        McKuro.Core.Services.Game.GameServerType.Global => PunishGlobalIndex,
-        _ => PunishCnIndex,
+        GameServerType.Official => PunishCnIndex,
+        GameServerType.Bilibili => PunishBilibiliIndex,
+        GameServerType.Global => PunishGlobalIndex,
+        _ => throw new NotSupportedException($"战双不支持旧协议渠道 {type}"),
     };
 
     // ---- 新版协议(按资源等级拆分;含 resourcePacks/bundles) ----
 
     /// <summary>新版协议使用的 CN 官方 appKey(与旧协议的 appKey 不同)。</summary>
-    public const string CnOfficialAppKey = "10003_oLNgHF1CESo51DGHN2odtp40e3oI1HfZ";
+    public const string CnOfficialAppKey = GameCatalog.CnOfficialAppKey;
 
     /// <summary>
     /// CN 官方新版协议 index.json(含 resourcePacks/bundles,可据以切换资源等级)。
     /// </summary>
-    public const string CnResourcePackIndex =
-        "https://prod-cn-alicdn-gamestarter.kurogame.com/launcher/game/"
-        + CnOfficialAppKey + "/G152/official/index.json";
+    public const string CnResourcePackIndex = GameCatalog.CnResourcePackIndex;
 
     /// <summary>
     /// 哔哩哔哩渠道的新版协议 index.json。
@@ -284,9 +286,7 @@ public static class KuroEndpoints
     /// 与国服完全同构;各包 indexFile 的 <c>dest</c> 前缀同为 <c>Client/Content/{SD,HD,UHD}/</c>。
     /// </para>
     /// </summary>
-    public const string BilibiliResourcePackIndex =
-        "https://prod-cn-alicdn-gamestarter.kurogame.com/launcher/game/"
-        + "10004_IY6xmlAusbImBjWrpPj1OwNuirXEO44x/G152/bilibili/index.json";
+    public const string BilibiliResourcePackIndex = GameCatalog.BilibiliResourcePackIndex;
 
     /// <summary>
     /// 国际服新版协议 index.json。
@@ -298,12 +298,10 @@ public static class KuroEndpoints
     /// <para>实测(2026-10-27):200,<c>bundles</c> = HD/SD/UHD、<c>resourcePacks</c> = uhd/sd/hd/common,
     /// 包体积与国服同量级(3.7.1:common 40.17 GB / sd 21.97 GB),落位目录同构。</para>
     /// </summary>
-    public const string GlobalResourcePackIndex =
-        "https://prod-alicdn-gamestarter.kurogame.com/launcher/game/"
-        + "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e/G153/official/index.json";
+    public const string GlobalResourcePackIndex = GameCatalog.GlobalResourcePackIndex;
 
     /// <summary>
-    /// 取某渠道的新版协议端点(不支持时返回 null,调用方应回退到「不可切换等级」的逻辑)。
+    /// 取鸣潮某渠道的新版协议端点(不支持时返回 null,调用方应回退到「不可切换等级」的逻辑)。
     /// <para>
     /// <b>支持面(2026-10-27 逐主机实测,勿凭印象改):</b>
     /// 国服官方 / 哔哩哔哩 / 国际服三家都有该端点;WeGame <b>四个主机全部 404</b>,故仍不支持。
@@ -313,16 +311,10 @@ public static class KuroEndpoints
     /// (加载清单失败 → 返回 null)兜住,不会把用户带进必失败的路径。
     /// </para>
     /// </summary>
-    public static string? ResourcePackIndexForServerType(
-        McKuro.Core.Services.Game.GameServerType type) => type switch
-    {
-        McKuro.Core.Services.Game.GameServerType.Bilibili => BilibiliResourcePackIndex,
-        McKuro.Core.Services.Game.GameServerType.Global => GlobalResourcePackIndex,
-        McKuro.Core.Services.Game.GameServerType.WeGame => null,
-        _ => CnResourcePackIndex,
-    };
+    public static string? ResourcePackIndexForServerType(GameServerType type) =>
+        GameCatalog.Default.Get(KuroGame.Waves).FindChannel(type)?.IndexUrl;
 
-    /// <summary>按游戏类型获取 index.json 地址。</summary>
-    public static string ForGame(McKuro.Core.Services.Game.KuroGame game, McKuro.Core.Services.Game.GameServerType type) =>
-        game == McKuro.Core.Services.Game.KuroGame.Punish ? ForPunishServerType(type) : ForServerType(type);
+    /// <summary>按游戏和渠道获取分包协议 index.json；不支持的组合不能回退到另一款游戏。</summary>
+    public static string ForGame(KuroGame game, GameServerType type) =>
+        GameCatalog.Default.ResolveChannel(game, type).IndexUrl;
 }

@@ -273,7 +273,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         NavigationItems =
         [
             new NavigationItem { Title = LanguageService.Format("Nav.Home"),        Icon = Icon.Home,               Key = NavigationKeys.Home,      ViewModel = home },
-            new NavigationItem { Title = LanguageService.Format("Nav.Launcher"),    Icon = Icon.Play,               Key = NavigationKeys.Launcher, ViewModel = launcher },
+            new NavigationItem { Title = LanguageService.Format("Nav.GameLauncher"), Icon = Icon.Play,               Key = NavigationKeys.Launcher, ViewModel = launcher },
             new NavigationItem { Title = LanguageService.Format("Nav.Gacha"),       Icon = Icon.Gauge,              Key = NavigationKeys.Gacha,    ViewModel = gacha },
             new NavigationItem { Title = LanguageService.Format("Nav.Roles"),       Icon = Icon.Person,             Key = NavigationKeys.Roles,    ViewModel = roles },
             new NavigationItem { Title = LanguageService.Format("Nav.Sign"),        Icon = Icon.CalendarCheckmark,  Key = NavigationKeys.Sign,     ViewModel = sign },

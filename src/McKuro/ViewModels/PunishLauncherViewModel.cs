@@ -1,0 +1,167 @@
+using Avalonia.Platform.Storage;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Settings;
+using McKuro.Services;
+
+namespace McKuro.ViewModels;
+
+/// <summary>战双只读页。只持有版本探测器和应用设置，不接触鸣潮更新器、进程或下载状态。</summary>
+public sealed partial class PunishLauncherViewModel : ViewModelBase
+{
+    private readonly ISettingsService _settings;
+    private readonly PunishVersionProbe _probe;
+    private readonly GameServerType[] _channels;
+    private GameSettings Profile => _settings.Current.ForGame(KuroGame.Punish);
+    private CancellationTokenSource? _pending;
+    private int _selectionGeneration;
+    private bool _active;
+
+    internal PunishLauncherViewModel(ISettingsService settings, PunishVersionProbe probe)
+    {
+        _settings = settings;
+        _probe = probe;
+        _channels = probe.Profile.Channels.Keys.Order().ToArray();
+        ChannelNames = _channels.Select(channel => LanguageService.Get($"Server.{channel}")).ToArray();
+    }
+
+    public IReadOnlyList<string> ChannelNames { get; }
+    public string GameRootDir => Profile.GameRootDir;
+
+    public int ChannelIndex
+    {
+        get => Array.IndexOf(_channels, Profile.ServerType);
+        set
+        {
+            if (!_active || value < 0 || value >= _channels.Length || value == ChannelIndex) return;
+            ++_selectionGeneration;
+            Profile.ServerType = _channels[value];
+            _settings.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(GameRootDir));
+            _ = CheckAsync();
+        }
+    }
+
+    [ObservableProperty] private string _serverVersion = "—";
+    [ObservableProperty] private string _localVersion = "—";
+    [ObservableProperty] private string _status = "";
+    [ObservableProperty] private bool _isChecking;
+
+    public override void SetPageActive(bool active)
+    {
+        _active = active;
+        if (!active)
+        {
+            ++_selectionGeneration;
+            CancelCheck();
+        }
+    }
+
+    public override void OnNavigatedTo()
+    {
+        SetPageActive(true);
+        OnPropertyChanged(nameof(ChannelIndex));
+        OnPropertyChanged(nameof(GameRootDir));
+        _ = CheckAsync();
+    }
+
+    [RelayCommand]
+    private async Task BrowseAsync()
+    {
+        if (!_active || ChannelIndex < 0 || Avalonia.Application.Current?.ApplicationLifetime is not
+            Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner }) return;
+
+        var generation = _selectionGeneration;
+        var server = Profile.ServerType;
+        bool StillSelected() => _active && generation == _selectionGeneration && server == Profile.ServerType;
+        try
+        {
+            var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = LanguageService.Get("Launcher.Punish.PickFolder"), AllowMultiple = false,
+            });
+            if (StillSelected() && folders.Count > 0 && folders[0].TryGetLocalPath() is { } root)
+            {
+                SetDirectory(root);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            if (StillSelected()) Status = LanguageService.Get("Launcher.Punish.FolderError");
+        }
+    }
+
+    [RelayCommand]
+    private void ClearDirectory() => SetDirectory("");
+
+    internal void SetDirectory(string root)
+    {
+        if (!_active || ChannelIndex < 0) return;
+        ++_selectionGeneration;
+        Profile.GameRootDir = root;
+        _settings.Save();
+        OnPropertyChanged(nameof(GameRootDir));
+        _ = CheckAsync();
+    }
+
+    private void CancelCheck()
+    {
+        var previous = _pending;
+        _pending = null;
+        previous?.Cancel();
+        IsChecking = false;
+    }
+
+    [RelayCommand]
+    private async Task CheckAsync()
+    {
+        if (!_active) return;
+        CancelCheck();
+        ServerVersion = LocalVersion = "—";
+        if (ChannelIndex < 0)
+        {
+            Status = LanguageService.Get("Launcher.Punish.PickChannel");
+            return;
+        }
+        var server = Profile.ServerType;
+        var root = GameRootDir;
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        IsChecking = true;
+        Status = LanguageService.Get("Launcher.Checking");
+        try
+        {
+            var result = await _probe.CheckAsync(server, root, request.Token);
+            // 同一渠道也可能 A → B → A；取消只减少请求，结果归属以本轮对象为准。
+            if (_pending != request || server != Profile.ServerType || root != GameRootDir) return;
+            ServerVersion = result.ServerVersion ?? "—";
+            LocalVersion = result.InstalledVersion ?? "—";
+            Status = result.Status switch
+            {
+                PunishVersionStatus.NoDirectory => LanguageService.Get("Launcher.Punish.NoDirectory"),
+                PunishVersionStatus.NotInstalled => LanguageService.Format("Launcher.DirInvalid", _probe.Profile.ExeName),
+                PunishVersionStatus.Unknown => LanguageService.Get("Launcher.Punish.Unknown"),
+                PunishVersionStatus.Current => LanguageService.Get("Launcher.Latest"),
+                PunishVersionStatus.UpdateAvailable => LanguageService.Format("Launcher.NewVersion", result.ServerVersion),
+                PunishVersionStatus.Newer => LanguageService.Get("Launcher.Punish.Newer"),
+                _ => LanguageService.Get("Launcher.Punish.Failed"),
+            };
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            // 自动检查也从导航/属性变更触发，不允许异常逸出到 UI 线程或留下「检查中」。
+            if (_pending == request) Status = LanguageService.Get("Launcher.Punish.Failed");
+        }
+        finally
+        {
+            if (_pending == request)
+            {
+                _pending = null;
+                IsChecking = false;
+            }
+        }
+    }
+}

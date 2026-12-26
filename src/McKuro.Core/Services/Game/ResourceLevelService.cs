@@ -61,6 +61,10 @@ public sealed class ResourceLevelService
         ILogger<ResourceLevelService>? logger = null,
         Func<string?>? installedVersionProvider = null)
     {
+        if (!paths.Profile.HasResourceLevels)
+        {
+            throw new NotSupportedException("当前游戏不支持资源等级管理。");
+        }
         _loader = loader;
         _downloader = downloader;
         _paths = paths;
@@ -81,7 +85,7 @@ public sealed class ResourceLevelService
     private string? ResolveIndexUrl(GameServerType serverType) =>
         _indexUrlProvider is not null
             ? _indexUrlProvider(serverType)
-            : KuroEndpoints.ResourcePackIndexForServerType(serverType);
+            : _paths.Profile.FindChannel(serverType)?.IndexUrl;
 
     /// <summary>
     /// 读取各资源等级及其体积/是否已安装(供官方样式的「选择资源等级」面板展示),

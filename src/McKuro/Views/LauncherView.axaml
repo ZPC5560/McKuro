@@ -86,13 +86,14 @@
             <Setter Property="Opacity" Value="1" />
         </Style>
     </UserControl.Styles>
-    <Grid RowDefinitions="Auto,*,Auto">
+    <Panel>
+    <Grid x:Name="WavesSurface" RowDefinitions="Auto,*,Auto" IsVisible="{Binding !IsPunishSelected}">
         <!-- 全屏背景图(官方启动器封面,铺满无留白,内容叠加其上) -->
         <Grid Grid.RowSpan="3">
             <Border Background="{DynamicResource SemiColorBg1}" />
             <controls:VideoBackgroundControl VideoUrl="{Binding BackgroundVideoUrl}"
                                               FallbackImageUrl="{Binding BackgroundImageUrl}"
-                                              IsVideoEnabled="{Binding VideoEnabled}"
+                                              IsVideoEnabled="{Binding PlayWavesVideo}"
                                               Quality="{Binding VideoQuality}"
                                               HorizontalAlignment="Stretch"
                                               VerticalAlignment="Stretch" />
@@ -796,8 +797,60 @@
                            MaxLines="2"
                            VerticalAlignment="Center"
                            controls:VideoTextChrome.Shadow="True"
-                            Foreground="{DynamicResource McKuroTextOnVideo}" />
+                             Foreground="{DynamicResource McKuroTextOnVideo}" />
             </Grid>
         </Grid>
     </Grid>
+    <!-- 战双没有可写操作；不把鸣潮的进度、公告、启动菜单复用为战双页面。 -->
+    <ScrollViewer x:Name="PunishSurface" IsVisible="{Binding IsPunishSelected}" VerticalScrollBarVisibility="Auto" Margin="24,108,24,24">
+        <Border Classes="mcPanel" MaxWidth="560" Padding="26" CornerRadius="16"
+                VerticalAlignment="Center" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="16">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.Name}" FontSize="24" FontWeight="SemiBold" />
+                    <TextBlock Text="{loc:Localize Key=Launcher.Punish.ReadOnly}" FontSize="13"
+                               Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{loc:Localize Key=Settings.Server}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="PunishChannelPicker" Grid.Column="1" Width="160"
+                              AutomationProperties.Name="{loc:Localize Key=Settings.Server}"
+                              ItemsSource="{Binding Punish.ChannelNames}" SelectedIndex="{Binding Punish.ChannelIndex, Mode=TwoWay}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBox Text="{Binding Punish.GameRootDir, Mode=OneWay}" IsReadOnly="True"
+                             PlaceholderText="{loc:Localize Key=Launcher.Punish.PickFolder}"
+                             AutomationProperties.Name="{loc:Localize Key=Launcher.Punish.PickFolder}"
+                             ToolTip.Tip="{Binding Punish.GameRootDir}" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}" Command="{Binding Punish.BrowseCommand}" />
+                    <Button Grid.Column="2" Content="{loc:Localize Key=Launcher.Punish.Clear}"
+                            IsVisible="{Binding Punish.GameRootDir, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                            Command="{Binding Punish.ClearDirectoryCommand}" />
+                </Grid>
+                <Border Padding="16,12" CornerRadius="10" Background="{DynamicResource SemiColorBg2}">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" Foreground="{DynamicResource SemiColorText2}" FontSize="12" />
+                            <TextBlock Text="{Binding Punish.LocalVersion}" FontSize="20" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="{loc:Localize Key=Launcher.ServerVersion}" Foreground="{DynamicResource SemiColorText2}" FontSize="12" />
+                            <TextBlock x:Name="PunishServerVersion" Text="{Binding Punish.ServerVersion}" FontSize="20" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <TextBlock Text="{Binding Punish.Status}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Button x:Name="PunishCheckButton" Grid.Column="1" Classes="primary" Content="{loc:Localize Key=Common.CheckUpdate}"
+                            IsEnabled="{Binding !Punish.IsChecking}" Command="{Binding Punish.CheckCommand}" />
+                </Grid>
+            </StackPanel>
+        </Border>
+    </ScrollViewer>
+    <!-- 避开顶部自动隐藏操作栏和左侧的游戏菜单。 -->
+    <ComboBox x:Name="LauncherGamePicker" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,64,28,0"
+              AutomationProperties.Name="{loc:Localize Key=Launcher.GamePicker}" MinWidth="160"
+              IsEnabled="{Binding !IsOperationRunning}" ItemsSource="{Binding GameNames}"
+              SelectedIndex="{Binding GameIndex, Mode=TwoWay}" />
+    </Panel>
 </UserControl>

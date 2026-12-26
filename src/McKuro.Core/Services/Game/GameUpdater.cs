@@ -135,6 +135,11 @@ public sealed partial class GameUpdater : IGameUpdater
         ILogger<GameUpdater>? logger = null,
         Func<GameServerType, string?>? packIndexUrlProvider = null)
     {
+        // CheckUpdateAsync 也会迁移缓存、校正安装记录，不能用来做其他游戏的只读检查。
+        if (paths.Profile.Game != KuroGame.Waves)
+        {
+            throw new NotSupportedException("仅鸣潮可使用安装和更新服务。");
+        }
         _loader = loader;
         _downloader = downloader;
         _installer = installer;
@@ -148,7 +153,7 @@ public sealed partial class GameUpdater : IGameUpdater
         // 调用方显式指定了自己的清单地址(测试、私有部署)时,不能偷偷连官方新版端点 ——
         // 否则单测会依赖外网,离线环境直接超时(实测 StreamingInstallTests 因此挂起)。
         _packIndexUrlProvider = packIndexUrlProvider
-            ?? (indexUrlProvider is null ? KuroEndpoints.ResourcePackIndexForServerType : null);
+            ?? (indexUrlProvider is null ? server => paths.Profile.FindChannel(server)?.IndexUrl : null);
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<GameUpdater>.Instance;
     }
 

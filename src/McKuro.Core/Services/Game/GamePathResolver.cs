@@ -15,6 +15,8 @@ public enum GameServerType
     /// <summary>国际服</summary>
     Global,
     Unknown,
+    /// <summary>战双台服。追加在末尾以保留旧设置里的渠道数值。</summary>
+    Tw,
 }
 
 /// <summary>游戏类型。</summary>
@@ -37,11 +39,10 @@ public enum KuroGame
 ///   DiffData/&lt;版本&gt;/           旧版预下载暂存
 /// 战双目录结构(Windows 端):
 ///   PGR.exe
-///   Client/Binaries/Win64/Client-Win64-Shipping.exe
 /// </summary>
 public sealed class GamePathResolver
 {
-    public const string ExeRootName = "Wuthering Waves.exe";
+    public const string ExeRootName = GameCatalog.WavesExeName;
     public const string ExeClientRelative = "Client/Binaries/Win64/Client-Win64-Shipping.exe";
     public const string LogRelative = "Client/Saved/Logs";
     public const string ClientLogRelative = "Client/Saved/Logs/Client.log";
@@ -60,33 +61,46 @@ public sealed class GamePathResolver
 
     private readonly Func<string?> _rootDirGetter;
 
+    public GameProfile Profile { get; }
+
     /// <summary>游戏主程序文件名(战双为 PGR.exe)。</summary>
-    public string GameExeName { get; }
+    public string GameExeName => Profile.ExeName;
 
     public GamePathResolver(Func<string?> rootDirGetter, string gameExeName = ExeRootName)
+        : this(LegacyProfile(gameExeName), rootDirGetter)
     {
+    }
+
+    public GamePathResolver(GameProfile profile, Func<string?> rootDirGetter)
+    {
+        Profile = profile;
         _rootDirGetter = rootDirGetter;
-        GameExeName = gameExeName;
+    }
+
+    private static GameProfile LegacyProfile(string gameExeName)
+    {
+        var isPunish = string.Equals(gameExeName, GameCatalog.PunishExeName, StringComparison.OrdinalIgnoreCase);
+        var profile = GameCatalog.Default.Get(isPunish ? KuroGame.Punish : KuroGame.Waves);
+        return profile.ExeName == gameExeName ? profile : profile with { ExeName = gameExeName };
     }
 
     public string? GameRootDir => _rootDirGetter();
 
-    public bool IsGameInstalled => GameRootDir is not null && File.Exists(Path.Combine(GameRootDir, GameExeName));
+    public bool IsGameInstalled => File.Exists(RootExePath);
 
-    public string? ClientExePath =>
-        GameRootDir is null ? null : Path.Combine(GameRootDir, ExeClientRelative);
+    public string? RootExePath => GameRootDir is { Length: > 0 } root ? Path.Combine(root, GameExeName) : null;
 
-    public string? RootExePath =>
-        GameRootDir is null ? null : Path.Combine(GameRootDir, GameExeName);
+    // 战双没有鸣潮的 Shipping 回退路径，也不能据此读取鸣潮日志和本地角色库。
+    private string? WavesPath(string relative) =>
+        Profile.Game == KuroGame.Waves && GameRootDir is { } root ? Path.Combine(root, relative) : null;
 
-    public string? ClientLogPath =>
-        GameRootDir is null ? null : Path.Combine(GameRootDir, ClientLogRelative);
+    public string? ClientExePath => WavesPath(ExeClientRelative);
 
-    public string? LogDir =>
-        GameRootDir is null ? null : Path.Combine(GameRootDir, LogRelative);
+    public string? ClientLogPath => WavesPath(ClientLogRelative);
 
-    public string? LocalStorageDbPath =>
-        GameRootDir is null ? null : Path.Combine(GameRootDir, LocalStorageRelative);
+    public string? LogDir => WavesPath(LogRelative);
+
+    public string? LocalStorageDbPath => WavesPath(LocalStorageRelative);
 
     /// <summary>
     /// 预下载暂存根目录(游戏目录下 DiffData)。游戏目录未设置时为 null,
@@ -237,15 +251,15 @@ public sealed class GamePathResolver
         return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
     }
 
-    /// <summary>检测服务器/渠道类型(依据 SDK 目录)。</summary>
+    /// <summary>鸣潮按 SDK 目录检测渠道；战双目录布局尚未验证，须显式选择渠道。</summary>
     public GameServerType DetectServerType()
     {
-        if (GameRootDir is null)
+        if (Profile.Game != KuroGame.Waves || GameRootDir is not { } root)
         {
             return GameServerType.Unknown;
         }
 
-        string clientBinaries = Path.Combine(GameRootDir, "Client", "Binaries", "Win64");
+        string clientBinaries = Path.Combine(root, "Client", "Binaries", "Win64");
         if (Directory.Exists(Path.Combine(clientBinaries, "ThirdParty", "KrPcSdk_Mainland", "KRSDKRes", "Bilibili")))
         {
             return GameServerType.Bilibili;

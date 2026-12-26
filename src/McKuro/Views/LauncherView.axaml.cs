@@ -38,7 +38,7 @@ public partial class LauncherView : UserControl
         _slideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         _slideTimer.Tick += (_, _) =>
         {
-            if (DataContext is LauncherViewModel vm && vm.Slideshows.Count > 1)
+            if (DataContext is LauncherViewModel { IsPunishSelected: false } vm && vm.Slideshows.Count > 1)
             {
                 SlideCarousel.SelectedIndex = (SlideCarousel.SelectedIndex + 1) % vm.Slideshows.Count;
             }

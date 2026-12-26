@@ -1,0 +1,34 @@
+using System.Text.Json.Serialization;
+using McKuro.Core.Services.Game;
+
+namespace McKuro.Core.Services.Settings;
+
+/// <summary>单款游戏的安装与启动设置。通过 <see cref="AppSettings.ForGame"/> 取得。</summary>
+public class GameSettings
+{
+    /// <summary>当前渠道的安装目录。战双须先选渠道,再读写目录。</summary>
+    public virtual string GameRootDir { get; set; } = "";
+
+    public GameServerType ServerType { get; set; } = GameServerType.Unknown;
+    public string ResourceLevel { get; set; } = "";
+    public string StartGameArguments { get; set; } = "";
+    public string StartGameExeName { get; set; } = "";
+}
+
+/// <summary>战双保留上次选择的渠道,各渠道独立安装,不借用其他渠道的目录。</summary>
+public sealed class PunishGameSettings : GameSettings
+{
+    public PunishGameSettings() => ServerType = GameServerType.Official;
+
+    [JsonInclude]
+    internal Dictionary<GameServerType, string> ChannelDirectories { get; set => field = value ?? []; } = [];
+
+    // 目录只保存到映射中,避免反序列化属性顺序影响目录所属渠道。
+    [JsonIgnore]
+    public override string GameRootDir
+    {
+        get => ChannelDirectories.GetValueOrDefault(ServerType) ?? "";
+        // 后台保存可能正在枚举旧映射，切换目录时不要就地改写它。
+        set => ChannelDirectories = new(ChannelDirectories) { [ServerType] = value };
+    }
+}

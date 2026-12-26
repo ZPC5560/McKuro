@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <None Include="Fixtures\up_pool_synthetic.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\Official\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
