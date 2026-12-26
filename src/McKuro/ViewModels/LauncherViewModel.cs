@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Launcher;
 using McKuro.Core.Services.Settings;
 using McKuro.Services;
 
@@ -782,6 +783,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private readonly DownloadEngine _downloadEngine;
     private readonly GameProcessMonitor? _gameMonitor;
     private readonly bool? _nativeGameManagementSupported;
+    private readonly Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>>? _launcherBackgroundLoader;
 
     /// <summary>本 VM 持有的下载引擎。</summary>
     private DownloadEngine DownloadEngine => _downloadEngine ?? AppServices.Downloader;
@@ -800,14 +802,22 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <param name="punish">可注入隔离的战双页，不共享鸣潮的安装和下载状态。</param>
     internal LauncherViewModel(IGameUpdater? gameUpdater, DownloadEngine? downloadEngine = null,
         GameProcessMonitor? gameMonitor = null, bool? nativeGameManagementSupported = null,
-        PunishLauncherViewModel? punish = null)
+        PunishLauncherViewModel? punish = null,
+        Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>>? launcherBackgroundLoader = null)
     {
         _nativeGameManagementSupported = nativeGameManagementSupported;
+        _launcherBackgroundLoader = launcherBackgroundLoader
+            ?? (gameUpdater is null && downloadEngine is null && gameMonitor is null
+                && nativeGameManagementSupported is null && punish is null
+                ? static (game, server, ct) => AppServices.LauncherInfo.GetLauncherBackgroundAsync(game, server, ct)
+                : null);
         Punish = punish ?? new PunishLauncherViewModel(AppServices.Settings, AppServices.PunishVersions,
             NativeGameManagementSupported ? AppServices.PunishInstaller : null);
         Punish.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(Punish.IsInstalling)) NotifyOperationStateChanged();
+            if (args.PropertyName == nameof(Punish.ChannelIndex) && IsPunishSelected)
+                _ = LoadPunishBackgroundAsync(force: true);
         };
         _gameUpdater = gameUpdater ?? AppServices.GameUpdater;
         _downloadEngine = downloadEngine ?? AppServices.Downloader;
@@ -894,6 +904,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         if (IsPunishSelected)
         {
             Punish.OnNavigatedTo();
+            RefreshPunishBackgroundForNavigation();
             _wavesNavigationDeferred = true;
             return;
         }

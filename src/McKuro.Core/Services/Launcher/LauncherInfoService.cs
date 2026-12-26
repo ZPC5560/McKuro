@@ -108,15 +108,36 @@ public sealed class LauncherInfoService
         return client;
     }
 
-    private static ChannelConfig GetServerConfig(GameServerType serverType) => serverType switch
+    private static ChannelConfig GetServerConfig(GameServerType serverType) => GetServerConfig(KuroGame.Waves, serverType);
+
+    private static ChannelConfig GetServerConfig(KuroGame game, GameServerType serverType)
     {
-        GameServerType.Bilibili => Bilibili,
-        GameServerType.Global => Global,
-        _ => Official, // 官服 / WeGame / Unknown 默认官服配置
-    };
+        if (game == KuroGame.Waves)
+        {
+            return serverType switch
+            {
+                GameServerType.Bilibili => Bilibili,
+                GameServerType.Global => Global,
+                _ => Official, // 鸣潮官服 / WeGame / Unknown 默认官服配置
+            };
+        }
+
+        // 其它游戏的启动器 CDN 配置与游戏目录预设同源，避免复制或猜测 appId/appKey/gameId。
+        var channel = GameCatalog.Default.ResolveChannel(game, serverType);
+        return new ChannelConfig(
+            channel.LauncherAppId,
+            channel.LauncherAppKey,
+            channel.GameId,
+            channel.ServerCode,
+            LegacyAppId: "",
+            LegacyAppKey: "");
+    }
 
     /// <summary>该渠道是否已知新接口配置(官方启动器 3.0 改版后的 /launcher/app 路径)。</summary>
     public static bool HasNewApi(GameServerType serverType) => GetServerConfig(serverType).HasNewApi;
+
+    /// <summary>该游戏渠道是否配置了官方启动器 3.0 新接口。</summary>
+    public static bool HasNewApi(KuroGame game, GameServerType serverType) => GetServerConfig(game, serverType).HasNewApi;
 
     /// <summary>启动器内容语言包名:国际服(G153)按界面语言取 en(英文)或 zh-Hant(繁中,实测仅此两种);
     /// 国服/B站服只有 zh-Hans 语言包。语言包不存在时调用方的多主机重试与兜底逻辑负责回退。</summary>
@@ -125,6 +146,12 @@ public sealed class LauncherInfoService
         GameServerType.Global => CoreStrings.CurrentLanguage == "en-US" ? "en" : "zh-Hant",
         _ => "zh-Hans",
     };
+
+    private static string GetLanguage(KuroGame game, GameServerType serverType)
+    {
+        if (game == KuroGame.Waves) return GetLanguage(serverType);
+        return GameCatalog.Default.ResolveChannel(game, serverType).Language;
+    }
 
     // ---------- URL 构造(生产判定点:新增渠道/接口改版只需改这里,单测直接断言字符串) ----------
 
@@ -174,6 +201,25 @@ public sealed class LauncherInfoService
         return useNewApi
             ? $"{host}/launcher/game/{cfg.AppId}_{cfg.AppKey}/{cfg.GameId}/{cfg.ServerCode}/background/{code}/{language}.json"
             : $"{host}/launcher/{cfg.LegacyAppId}_{cfg.LegacyAppKey}/{cfg.GameId}/background/{code}/{language}.json";
+    }
+
+    /// <summary>按游戏渠道构造 index.json URL；PGR 使用 KRApp.conf / GameCatalog 中的 G148 等配置。</summary>
+    public static string BuildGameIndexUrl(string host, KuroGame game, GameServerType serverType, bool useNewApi)
+    {
+        if (game == KuroGame.Waves) return BuildGameIndexUrl(host, serverType, useNewApi);
+        if (!useNewApi) throw new NotSupportedException($"{game} 尚未配置官方启动器旧接口");
+        var cfg = GetServerConfig(game, serverType);
+        return $"{host}/launcher/game/{cfg.AppId}_{cfg.AppKey}/{cfg.GameId}/{cfg.ServerCode}/index.json";
+    }
+
+    /// <summary>按游戏渠道构造背景 JSON URL。</summary>
+    public static string BuildBackgroundUrl(
+        string host, KuroGame game, GameServerType serverType, string code, string language, bool useNewApi)
+    {
+        if (game == KuroGame.Waves) return BuildBackgroundUrl(host, serverType, code, language, useNewApi);
+        if (!useNewApi) throw new NotSupportedException($"{game} 尚未配置官方启动器旧接口");
+        var cfg = GetServerConfig(game, serverType);
+        return $"{host}/launcher/game/{cfg.AppId}_{cfg.AppKey}/{cfg.GameId}/{cfg.ServerCode}/background/{code}/{language}.json";
     }
 
     // ---------- 拉取 ----------
@@ -236,15 +282,21 @@ public sealed class LauncherInfoService
     /// </summary>
     public async Task<LauncherBackgroundData?> GetLauncherBackgroundAsync(
         GameServerType serverType, CancellationToken ct = default)
-    {
-        var language = GetLanguage(serverType);
+        => await GetLauncherBackgroundAsync(KuroGame.Waves, serverType, ct).ConfigureAwait(false);
 
-        if (HasNewApi(serverType))
+    /// <summary>拉取指定游戏与渠道的背景数据；PGR 等新接口游戏使用 GameCatalog 的官方配置。</summary>
+    public async Task<LauncherBackgroundData?> GetLauncherBackgroundAsync(
+        KuroGame game, GameServerType serverType, CancellationToken ct = default)
+    {
+        var language = GetLanguage(game, serverType);
+        var hasNewApi = HasNewApi(game, serverType);
+
+        if (hasNewApi)
         {
             foreach (var host in Hosts)
             {
                 var index = await TryGetJsonAsync(
-                    BuildGameIndexUrl(host, serverType, useNewApi: true),
+                    BuildGameIndexUrl(host, game, serverType, useNewApi: true),
                     LauncherInfoJsonContext.Default.LauncherIndex, ct).ConfigureAwait(false);
                 var code = index?.ResolveBackgroundCode();
                 if (string.IsNullOrWhiteSpace(code))
@@ -253,7 +305,7 @@ public sealed class LauncherInfoService
                 }
 
                 var background = await TryGetJsonAsync(
-                    BuildBackgroundUrl(host, serverType, code, language, useNewApi: true),
+                    BuildBackgroundUrl(host, game, serverType, code, language, useNewApi: true),
                     LauncherInfoJsonContext.Default.LauncherBackgroundData, ct).ConfigureAwait(false);
                 if (background is not null)
                 {
@@ -261,6 +313,9 @@ public sealed class LauncherInfoService
                 }
             }
         }
+
+        // PGR 等新接入游戏尚无旧 appKey 配置；只对已知拥有旧接口的鸣潮渠道兜底。
+        if (game != KuroGame.Waves) return null;
 
         // 旧接口兜底
         foreach (var host in Hosts)

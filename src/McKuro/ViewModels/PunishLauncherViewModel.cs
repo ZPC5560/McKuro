@@ -55,6 +55,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     public IReadOnlyList<string> ChannelNames { get; }
     public string GameRootDir => Profile.GameRootDir;
+    internal GameServerType CurrentServerType => Profile.ServerType;
 
     public int ChannelIndex
     {

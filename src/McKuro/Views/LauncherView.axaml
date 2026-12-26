@@ -87,6 +87,18 @@
         </Style>
     </UserControl.Styles>
     <Panel>
+    <!-- 战双独立背景:复用鸣潮的 mpv 控件、首帧回退与全局视频设置,仅在战双启动页可见。 -->
+    <Grid x:Name="PunishBackgroundSurface" IsVisible="{Binding IsPunishSelected}" IsHitTestVisible="False">
+        <Border Background="{DynamicResource SemiColorBg1}" />
+        <controls:VideoBackgroundControl x:Name="PunishBackgroundVideo"
+                                          VideoUrl="{Binding PunishBackgroundVideoUrl}"
+                                          FallbackImageUrl="{Binding PunishBackgroundImageUrl}"
+                                          IsVideoEnabled="{Binding PunishBackgroundVideoEnabled}"
+                                          Quality="{Binding VideoQuality}"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Stretch" />
+        <Border Background="#26000000" />
+    </Grid>
     <Grid x:Name="WavesSurface" RowDefinitions="Auto,*,Auto" IsVisible="{Binding !IsPunishSelected}">
         <!-- 全屏背景图(官方启动器封面,铺满无留白,内容叠加其上) -->
         <Grid Grid.RowSpan="3">

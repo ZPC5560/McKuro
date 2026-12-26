@@ -1,3 +1,8 @@
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Game;
 using McKuro.Services;
 
@@ -14,6 +19,18 @@ public sealed partial class LauncherViewModel
     public PunishLauncherViewModel Punish { get; }
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
     public bool PlayWavesVideo => !IsPunishSelected && VideoEnabled;
+
+    [ObservableProperty] private string _punishBackgroundImageUrl = "";
+    [ObservableProperty] private string _punishBackgroundVideoUrl = "";
+    [ObservableProperty] private bool _punishBackgroundVideoEnabled;
+
+    private string _officialPunishBackgroundVideoUrl = "";
+    private string _officialPunishBackgroundImageUrl = "";
+    private bool _officialPunishBackgroundHasVideo;
+    private bool _officialPunishBackgroundKnown;
+    private GameServerType _loadedPunishBackgroundServer = GameServerType.Unknown;
+    private int _punishBackgroundRequestId;
+    internal Task PunishBackgroundLoad { get; private set; } = Task.CompletedTask;
 
     public int GameIndex => IsPunishSelected ? 1 : 0;
 
@@ -49,7 +66,11 @@ public sealed partial class LauncherViewModel
         if (IsPunishSelected)
         {
             Punish.SetPageActive(_pageVisible);
-            if (_pageVisible) Punish.OnNavigatedTo();
+            if (_pageVisible)
+            {
+                Punish.OnNavigatedTo();
+                RefreshPunishBackgroundForNavigation();
+            }
             return;
         }
 
@@ -77,6 +98,86 @@ public sealed partial class LauncherViewModel
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(GameIndex));
+        if (active && IsPunishSelected) RefreshPunishBackgroundForNavigation();
+    }
+
+    private void RefreshPunishBackgroundForNavigation()
+    {
+        var quality = QualityFromSettings();
+        if (VideoQuality != quality) VideoQuality = quality;
+
+        // 背景视频设置与鸣潮共用:关视频时显示官方首帧/静态图;自定义模式用本地或 Wallpaper Engine 视频。
+        ApplyPunishBackgroundOverride();
+        var server = Punish.CurrentServerType;
+        if ((!_officialPunishBackgroundKnown || _loadedPunishBackgroundServer != server)
+            && PunishBackgroundLoad.IsCompleted)
+            _ = LoadPunishBackgroundAsync(force: true);
+    }
+
+    private Task LoadPunishBackgroundAsync(bool force = false)
+    {
+        if (_launcherBackgroundLoader is null) return Task.CompletedTask;
+        var server = Punish.CurrentServerType;
+        if (!force && _officialPunishBackgroundKnown && _loadedPunishBackgroundServer == server)
+            return Task.CompletedTask;
+
+        if (server != _loadedPunishBackgroundServer)
+        {
+            _officialPunishBackgroundKnown = false;
+            _officialPunishBackgroundHasVideo = false;
+            _officialPunishBackgroundVideoUrl = "";
+            _officialPunishBackgroundImageUrl = "";
+            PunishBackgroundVideoUrl = "";
+            PunishBackgroundImageUrl = "";
+            ApplyPunishBackgroundOverride();
+        }
+
+        var requestId = ++_punishBackgroundRequestId;
+        PunishBackgroundLoad = LoadPunishBackgroundCoreAsync(server, requestId);
+        return PunishBackgroundLoad;
+    }
+
+    private async Task LoadPunishBackgroundCoreAsync(GameServerType server, int requestId)
+    {
+        try
+        {
+            var background = await _launcherBackgroundLoader!(KuroGame.Punish, server, CancellationToken.None);
+            if (requestId != _punishBackgroundRequestId || server != Punish.CurrentServerType || background is null)
+                return;
+
+            _officialPunishBackgroundVideoUrl = background.BackgroundFileType == 2
+                ? background.BackgroundFile ?? ""
+                : "";
+            _officialPunishBackgroundImageUrl = !string.IsNullOrWhiteSpace(background.FirstFrameImage)
+                ? background.FirstFrameImage
+                : background.BackgroundFileType == 1 ? background.BackgroundFile ?? "" : "";
+            _officialPunishBackgroundHasVideo = background.BackgroundFileType == 2
+                && !string.IsNullOrWhiteSpace(_officialPunishBackgroundVideoUrl);
+            _officialPunishBackgroundKnown = true;
+            _loadedPunishBackgroundServer = server;
+            ApplyPunishBackgroundOverride();
+        }
+        catch (Exception)
+        {
+            // 背景素材是装饰性内容;接口失败时保留当前图/自定义视频,不影响启动页操作。
+        }
+    }
+
+    private void ApplyPunishBackgroundOverride()
+    {
+        var settings = AppServices.Settings.Current;
+        var state = ResolveBackgroundState(
+            settings,
+            customFileExists: !string.IsNullOrWhiteSpace(settings.CustomBackgroundVideoPath)
+                              && File.Exists(settings.CustomBackgroundVideoPath),
+            officialKnown: _officialPunishBackgroundKnown,
+            officialVideoUrl: _officialPunishBackgroundVideoUrl,
+            officialImageUrl: _officialPunishBackgroundImageUrl,
+            officialHasVideo: _officialPunishBackgroundHasVideo);
+
+        if (state.VideoUrl is { } videoUrl) PunishBackgroundVideoUrl = videoUrl;
+        if (state.ImageUrl is { } imageUrl) PunishBackgroundImageUrl = imageUrl;
+        PunishBackgroundVideoEnabled = state.VideoEnabled;
     }
 
     private void OnNavigatedToWavesContent()
