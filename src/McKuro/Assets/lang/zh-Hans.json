@@ -130,6 +130,7 @@
   "P4.Status.Applied": "已同步游戏 PackageState.json：{0}。",
   "P4.Status.NotLanded": "偏好已保存，但本地尚未按该规格安装/补齐，未改写游戏 PackageState.json。请先完成安装或「补全资源」。",
   "P4.Status.NotReady": "暂无法确认本地落地规格或写入失败（目录未就绪/文件损坏/重定向），未改写游戏状态。",
+  "P4.Status.StateWriteFailedParamOk": "PackageState.json 因目录权限或文件保护未改写；启动参数已按当前已落地的规格生效，不影响带规格启动。",
   "Common.DownloadInstall": "下载并安装",
   "Common.OpenLogDir": "打开日志目录",
   "Common.CleanNow": "立即清理",

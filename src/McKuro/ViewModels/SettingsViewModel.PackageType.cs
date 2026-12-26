@@ -66,6 +66,6 @@ public sealed partial class SettingsViewModel
             ? LanguageService.Format("P4.Status.Applied", LanguageService.Get(spec == PredownloadSpec.Minimal ? "P4.PackageType.Minimal" : "P4.PackageType.Full"))
             : landed != PackageTypeSyncPolicy.FromPredownloadSpec(spec)
                 ? LanguageService.Get("P4.Status.NotLanded")
-                : LanguageService.Get("P4.Status.NotReady");
+                : LanguageService.Get("P4.Status.StateWriteFailedParamOk");
     }
 }

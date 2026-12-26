@@ -542,6 +542,12 @@ public sealed class OfficialPatchInteropTests : IDisposable
         Assert.Equal(GamePackageType.Full, await store.ReadAsync(Game(""), stateRel, "HD"));
         Assert.Equal(GamePackageType.Full, updater.GetLandedPackageTypeSync());
         Assert.Contains("-krpkg=max", NewUpdater(svc).BuildLaunchCommandLine());
+
+        // 5) 实测场景：游戏目录 PackageState.json 因 ACL 权限只读无法写入时，启动参数仍按本地落地规格下发
+        settings.ResourceLevel = "hd";
+        var landedUpdater = NewUpdater(svc);
+        Assert.Equal(GamePackageType.Full, landedUpdater.GetLandedPackageTypeSync());
+        Assert.True(await landedUpdater.ApplyPackageTypePreferenceAsync(PredownloadSpec.Full));
     }
 
     private sealed class FakeCdn : HttpMessageHandler

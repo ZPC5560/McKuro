@@ -130,6 +130,7 @@
   "P4.Status.Applied": "PackageState.json synced: {0}.",
   "P4.Status.NotLanded": "Preference saved, but local files have not been installed/completed for this type. PackageState.json left unchanged.",
   "P4.Status.NotReady": "Could not confirm the installed package type or write failed. Game state left unchanged.",
+  "P4.Status.StateWriteFailedParamOk": "PackageState.json was left unchanged (folder permissions or file protection); launch arguments already follow the installed package type.",
   "Common.DownloadInstall": "Download & Install",
   "Common.OpenLogDir": "Open Log Folder",
   "Common.CleanNow": "Clean up now",
