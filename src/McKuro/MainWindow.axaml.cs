@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Classes.Set("motion", _motionEnabled);
         Pages.PageTransition = _motionEnabled ? new CrossFade(TimeSpan.FromMilliseconds(180)) : null;
-        NavList.SizeChanged += (_, e) => NavList.Classes.Set("compact", e.NewSize.Height < 12 * 38);
+        NavList.SizeChanged += (_, e) => NavList.Classes.Set("compact", e.NewSize.Height < 12 * 40);
         // 窗口可缩放但保持固定比例(1180:650)
         SizeChanged += OnWindowSizeChanged;
         // 一次性防抖:到期先停表再纠正(DispatcherTimer 默认重复触发,不停会每 120ms 纠正一次直到退出)
@@ -1719,7 +1719,8 @@ public partial class MainWindow : Window
                 return;
             }
             bool moved = Math.Abs(info.Value.raw.X - PillTranslate.X) > 0.5
-                      || Math.Abs(info.Value.raw.Y + 3 - PillTranslate.Y) > 0.5;
+                      || Math.Abs(info.Value.raw.Y - PillTranslate.Y) > 0.5
+                      || info.Value.container.Bounds.Size != new Size(NavPill.Width, NavPill.Height);
             if (moved)
             {
                 SnapNavPill();
@@ -1857,7 +1858,7 @@ public partial class MainWindow : Window
         {
             return (PillTranslate.Y, PillTranslate.Y);
         }
-        return (first.Value.raw.Y + 3, last.Value.raw.Y + 3);
+        return (first.Value.raw.Y, last.Value.raw.Y);
     }
 
     private void OnNavPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -1904,7 +1905,7 @@ public partial class MainWindow : Window
         {
             if (ReadNavTarget(i) is { } info)
             {
-                targets.Add(info.raw.Y + 3);
+                targets.Add(info.raw.Y);
             }
         }
         var index = NavPillGesture.FindSnapIndex(PillTranslate.Y, targets, velocity);
@@ -1955,7 +1956,7 @@ public partial class MainWindow : Window
     {
         NavPill.IsVisible = true;
         NavPill.Width = container.Bounds.Width;
-        NavPill.Height = Math.Max(0, container.Bounds.Height - 6);
+        NavPill.Height = container.Bounds.Height;
     }
 
     /// <summary>选中项变化:定位新容器并启动滑动(容器未就绪则挂起,绝不直接跳位)。</summary>
@@ -1975,7 +1976,7 @@ public partial class MainWindow : Window
         }
         ApplyNavPillSize(info.Value.container);
         _pillTargetX = info.Value.raw.X;
-        _pillTargetY = info.Value.raw.Y + 3;
+        _pillTargetY = info.Value.raw.Y;
         _pillTargetPending = false;
         StartNavGlide();
     }
@@ -1992,7 +1993,7 @@ public partial class MainWindow : Window
         }
         ApplyNavPillSize(info.Value.container);
         _pillTargetX = info.Value.raw.X;
-        _pillTargetY = info.Value.raw.Y + 3;
+        _pillTargetY = info.Value.raw.Y;
         _pillTargetPending = false;
         if (_pillTimer is not null)
         {
@@ -2036,7 +2037,7 @@ public partial class MainWindow : Window
                 return;
             }
             _pillTargetX = info.Value.raw.X;
-            _pillTargetY = info.Value.raw.Y + 3;
+            _pillTargetY = info.Value.raw.Y;
             var dx = _pillTargetX - PillTranslate.X;
             var dy = _pillTargetY - PillTranslate.Y;
             if (elapsed.ElapsedMilliseconds >= 280 || (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5))
@@ -2117,5 +2118,5 @@ public partial class MainWindow : Window
         }
     }
 
-    private TranslateTransform PillTranslate => ((TransformGroup)NavPill.RenderTransform!).Children[0] as TranslateTransform ?? throw new InvalidOperationException();
-    private ScaleTransform PillScale => ((TransformGroup)NavPill.RenderTransform!).Children[1] as ScaleTransform ?? throw new InvalidOperationException();}
+    private TranslateTransform PillTranslate => ((TransformGroup)NavPill.RenderTransform!).Children[1] as TranslateTransform ?? throw new InvalidOperationException();
+    private ScaleTransform PillScale => ((TransformGroup)NavPill.RenderTransform!).Children[0] as ScaleTransform ?? throw new InvalidOperationException();}

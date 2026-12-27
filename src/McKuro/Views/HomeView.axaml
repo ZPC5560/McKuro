@@ -178,11 +178,12 @@
             <Border Background="{DynamicResource McKuroHomeScrim}" />
             <Border Background="{DynamicResource McKuroGlassFillStrong}">
                 <Border.OpacityMask>
-                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <RadialGradientBrush Center="0%,0%" GradientOrigin="0%,0%" RadiusX="80%" RadiusY="130%">
                         <GradientStop Color="Black" Offset="0" />
-                        <GradientStop Color="#EE000000" Offset="0.25" />
-                        <GradientStop Color="Transparent" Offset="0.62" />
-                    </LinearGradientBrush>
+                        <GradientStop Color="#F5000000" Offset="0.5" />
+                        <GradientStop Color="#A6000000" Offset="0.7" />
+                        <GradientStop Color="Transparent" Offset="1" />
+                    </RadialGradientBrush>
                 </Border.OpacityMask>
             </Border>
         </Panel>
@@ -258,15 +259,6 @@
                                 <TextBlock x:Name="ServerStatus" Tag="{Binding ServerTypeText}" FontSize="14" Foreground="{DynamicResource McKuroTextMuted}" />
                             </StackPanel>
                         </Viewbox>
-                        <Button Command="{Binding OpenLauncherCommand}" HorizontalAlignment="Left" Margin="0,30,0,0"
-                                Height="46" Padding="23,0" Classes="primary"
-                                Background="{DynamicResource McKuroBadgeFill}" Foreground="White"
-                                AutomationProperties.Name="{loc:Localize Key=Home.OpenLauncher}">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <ic:FluentIcon Icon="Play" IconVariant="Filled" IconSize="Size16" VerticalAlignment="Center" />
-                                <TextBlock Text="{loc:Localize Key=Home.OpenLauncher}" FontSize="15" FontWeight="SemiBold" />
-                            </StackPanel>
-                        </Button>
                     </StackPanel>
 
                     <ScrollViewer x:Name="TodayScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">

@@ -394,6 +394,68 @@ public sealed class UnifiedGameSwitcherTests
     }
 
     [AvaloniaFact]
+    public void NavigationGlass_BendsOnlyTheEdgeOfTheBackdrop()
+    {
+        // x=13 本来是黑色，只有左缘折射到 x>=16 的白色区域时才会变亮。
+        var panel = new Panel { Background = Avalonia.Media.Brushes.Black };
+        panel.Children.Add(new Border { Margin = new Thickness(16, 0, 0, 0), Background = Avalonia.Media.Brushes.White });
+        panel.Children.Add(new McKuro.Controls.NavGlassLens { Margin = new Thickness(12), CornerRadius = new CornerRadius(8) });
+        var window = new Window { Width = 88, Height = 72, Content = panel };
+        try
+        {
+            window.Show();
+            using var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            using var pixels = frame.Lock();
+            int Sample(int x) => System.Runtime.InteropServices.Marshal.ReadByte(pixels.Address, 36 * pixels.RowBytes + x * 4);
+            Assert.Equal(0, Sample(10));
+            Assert.True(Sample(13) > 200, $"Edge: {Sample(13)}");
+            Assert.Equal(255, Sample(44));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task NavigationGlass_EnclosesIconAndLabelAcrossWindowSizes()
+    {
+        EnsureInit();
+        var vm = new MainWindowViewModel(new WeakReferenceMessenger());
+        var window = new MainWindow { DataContext = vm };
+        try
+        {
+            window.Show();
+            var list = window.FindControl<ListBox>("NavList")!;
+            var glass = window.FindControl<Border>("NavPill")!;
+            foreach (var (width, height, key) in new[]
+            {
+                (1180, 656, NavigationKeys.Account),
+                (1104, 618, NavigationKeys.PlayTime),
+                (900, 509, NavigationKeys.Settings),
+            })
+            {
+                window.Width = width;
+                window.Height = height;
+                window.RequestedThemeVariant = height == 618 ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+                vm.NavigateToKey(key);
+                window.UpdateLayout();
+                var item = (ListBoxItem)list.ContainerFromIndex(list.SelectedIndex)!;
+                for (var i = 0; i < 60 && item.TranslatePoint(default, glass) != default(Point); i++)
+                    await Task.Delay(16);
+                window.UpdateLayout();
+                var content = item.GetVisualDescendants().OfType<StackPanel>().Single();
+                var point = content.TranslatePoint(default, glass)!.Value;
+                Assert.True(glass.IsEffectivelyVisible);
+                Assert.Equal(item.Bounds.Size, glass.Bounds.Size);
+                Assert.Equal(height != 509, content.Children.OfType<Viewbox>().Single().IsEffectivelyVisible);
+                Assert.True(point.X >= 4 && point.Y >= 2);
+                Assert.InRange(Math.Abs(glass.Bounds.Width - content.Bounds.Width - 2 * point.X), 0, 1);
+                Assert.InRange(Math.Abs(glass.Bounds.Height - content.Bounds.Height - 2 * point.Y), 0, 1);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void WavesOnlyPages_HideAndRestoreInOrder_AndRejectStaleNavigation()
     {
         EnsureInit();

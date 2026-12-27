@@ -521,10 +521,6 @@ public sealed partial class HomeViewModel : ViewModelBase
         : IsPunishHomeSelected ? "Home.Punish.NotBoundHint" : "Home.Waves.NotBoundHint");
 
     [RelayCommand]
-    private void OpenLauncher()
-        => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Launcher));
-
-    [RelayCommand]
     private void OpenAccountPage()
         => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Account));
 

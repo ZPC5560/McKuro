@@ -220,16 +220,30 @@
                         HorizontalAlignment="Left" VerticalAlignment="Top"
                         Width="64" Height="48" CornerRadius="{StaticResource McKuroCornerRadius}"
                         RenderTransformOrigin="50%, 50%"
-                        Background="{DynamicResource McKuroGlassFillStrong}"
-                        BorderBrush="#4A8CA3C4" BorderThickness="1"
-                        BoxShadow="inset 0 1 0 0 #66FFFFFF, 0 3 12 0 #2E0A1428"
+                        BoxShadow="0 2 6 0 #33203D66"
                         IsVisible="False">
                     <Border.RenderTransform>
                         <TransformGroup>
-                            <TranslateTransform />
                             <ScaleTransform />
+                            <TranslateTransform />
                         </TransformGroup>
                     </Border.RenderTransform>
+                    <Panel>
+                        <controls:NavGlassLens CornerRadius="{StaticResource McKuroCornerRadius}" />
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroAccent}" Opacity="0.12" />
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" BorderThickness="1.25"
+                                BoxShadow="inset 0 2 2 0 #A6FFFFFF, inset 0 -2 3 0 #4A436C9E">
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                    <GradientStop Color="#A375A5CF" Offset="0" />
+                                    <GradientStop Color="#FFFFFFFF" Offset="0.18" />
+                                    <GradientStop Color="#AB90B4DA" Offset="0.38" />
+                                    <GradientStop Color="#804C77A3" Offset="0.68" />
+                                    <GradientStop Color="#F2FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                        </Border>
+                    </Panel>
                 </Border>
                 <DockPanel>
                     <!-- 顶部账号头像:登录后显示库街区真实头像(磁盘缓存),未登录/无缓存显示声痕翼标志。
@@ -274,7 +288,7 @@
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:NavigationItem">
-                                <StackPanel Spacing="1" ToolTip.Tip="{Binding Title}">
+                                <StackPanel Spacing="1" VerticalAlignment="Center" ToolTip.Tip="{Binding Title}">
                                     <ic:FluentIcon Icon="{Binding Icon}" IconVariant="Regular" IconSize="Size20"
                                                    HorizontalAlignment="Center" />
                                     <Viewbox MaxWidth="54" StretchDirection="DownOnly" HorizontalAlignment="Center">
@@ -289,8 +303,10 @@
                                      常态即固定圆角,避免仅在 :pointerover 改圆角导致指针停在四角时
                                      命中区域随圆角收缩/还原反复进出 :pointerover 而闪烁 -->
                                 <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="3,0" />
+                                <Setter Property="Margin" Value="0,1" />
                                 <Setter Property="MinHeight" Value="24" />
+                                <Setter Property="MaxHeight" Value="54" />
+                                <Setter Property="VerticalContentAlignment" Value="Center" />
                                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                                 <Setter Property="Background" Value="Transparent" />
                                 <Setter Property="AutomationProperties.Name" Value="{Binding ((vm:NavigationItem)DataContext).Title, RelativeSource={RelativeSource Self}}" />
@@ -316,7 +332,7 @@
                             <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                                 <Setter Property="Background" Value="Transparent" />
                             </Style>
-                            <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                            <Style Selector="ListBoxItem:pointerover:not(:selected) /template/ ContentPresenter">
                                 <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFillHover}" />
                                 <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
                             </Style>
