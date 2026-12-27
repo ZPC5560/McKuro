@@ -145,6 +145,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public bool IsPunishGameSelected => SelectedGameIndex == 1;
     public bool IsWavesGameSelected => SelectedGameIndex == 0;
+    public bool IsWavesGameEnabled => AppServices.Settings.Current.WavesGameEnabled;
+    public bool IsPunishGameEnabled => AppServices.Settings.Current.PunishGameEnabled;
+    public bool AreBothGamesEnabled => IsWavesGameEnabled && IsPunishGameEnabled;
     public string CurrentGameLabel => LanguageService.Get(IsPunishGameSelected ? "Launcher.Punish.Name" : "Launcher.Punish.WavesLabel");
 
     public IRelayCommand<string> SwitchGameCommand { get; private set; } = null!;
@@ -154,7 +157,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void InitializeGlobalGameSwitching()
     {
-        var initial = AppServices.Settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+        var settings = AppServices.Settings.Current;
+        var repairedAvailability = EnsureAtLeastOneGameEnabled();
+        var initial = settings.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+        if (!IsGameEnabled(initial))
+            initial = IsGameEnabled(KuroGame.Waves) ? KuroGame.Waves : KuroGame.Punish;
+        var repairedSelection = settings.SelectedGame != (int)initial;
+        if (repairedSelection)
+        {
+            settings.SelectedGame = (int)initial;
+        }
+        if (repairedAvailability || repairedSelection) AppServices.Settings.Save();
         _initializingGame = true;
         try { SelectedGameIndex = (int)initial; }
         finally { _initializingGame = false; }
@@ -170,33 +183,97 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             if (m.Value is KuroGame.Punish or KuroGame.Waves) r.SwitchGlobalGame(m.Value);
         });
+        _messenger.Register<MainWindowViewModel, GameAvailabilityChangedMessage>(this,
+            static (r, message) => r.OnGameAvailabilityChanged(message.Value));
     }
 
     partial void OnSelectedGameIndexChanged(int value)
     {
-        if (!_initializingGame && value is 0 or 1)
+        if (!_initializingGame && !_applyingGlobalGameSwitch && value is 0 or 1)
             SwitchGlobalGame(value == 1 ? KuroGame.Punish : KuroGame.Waves);
     }
 
     private bool _initializingGame;
+    private bool _applyingGlobalGameSwitch;
 
     public void SwitchGlobalGame(KuroGame game)
+        => SwitchGlobalGameCore(game, allowDuringOperation: false);
+
+    private void SwitchGlobalGameCore(KuroGame game, bool allowDuringOperation)
     {
+        if (EnsureAtLeastOneGameEnabled()) NotifyGameAvailabilityBindings();
+        if (!IsGameEnabled(game))
+        {
+            // A stale command/message cannot select a disabled game. If the selected context
+            // has already become unavailable, the availability handler will force the fallback.
+            var current = _launcher.SelectedGlobalGame;
+            if (IsGameEnabled(current))
+                SelectedGameIndex = (int)current;
+            else
+                SwitchGlobalGameCore(IsGameEnabled(KuroGame.Waves) ? KuroGame.Waves : KuroGame.Punish,
+                    allowDuringOperation: true);
+            return;
+        }
         var targetIndex = game == KuroGame.Punish ? 1 : 0;
         if (targetIndex == SelectedGameIndex && _launcher.SelectedGlobalGame == game) return;
-        if (!_launcher.CanChangeGameNow)
+        if (!allowDuringOperation && !_launcher.CanChangeGameNow)
         {
             SelectedGameIndex = _launcher.GameIndex;
             ShowToast(LanguageService.Get("Launcher.GameSwitch.Busy"));
             return;
         }
         var changed = SelectedGameIndex != targetIndex || _launcher.SelectedGlobalGame != game;
-        SelectedGameIndex = targetIndex;
+        _applyingGlobalGameSwitch = true;
+        try { SelectedGameIndex = targetIndex; }
+        finally { _applyingGlobalGameSwitch = false; }
         AppServices.Settings.Current.SelectedGame = targetIndex;
         AppServices.Settings.Save();
         ApplyGameToAllPages(game, initialActiveOnly: false);
         if (changed)
             System.Console.Error.WriteLine($"MCKURO-GAME switched -> {(game == KuroGame.Punish ? "Punish" : "Waves")}");
+    }
+
+    private bool IsGameEnabled(KuroGame game) => game switch
+    {
+        KuroGame.Waves => AppServices.Settings.Current.WavesGameEnabled,
+        KuroGame.Punish => AppServices.Settings.Current.PunishGameEnabled,
+        _ => false,
+    };
+
+    private void OnGameAvailabilityChanged(GameAvailabilitySnapshot availability)
+    {
+        var settings = AppServices.Settings.Current;
+        // The settings page saves before sending. Do not apply a stale notification from a view
+        // that no longer owns the current settings state.
+        if (availability.WavesGameEnabled != settings.WavesGameEnabled
+            || availability.PunishGameEnabled != settings.PunishGameEnabled)
+            return;
+        // Defensive runtime repair; the settings view model also refuses the last disable.
+        EnsureAtLeastOneGameEnabled();
+        NotifyGameAvailabilityBindings();
+
+        var selected = _launcher.SelectedGlobalGame;
+        if (IsGameEnabled(selected)) return;
+        var next = IsGameEnabled(KuroGame.Waves) ? KuroGame.Waves : KuroGame.Punish;
+        // Disabling the currently selected game is an explicit user action. It must leave
+        // the disabled context even while that game's operation continues in its own runner.
+        SwitchGlobalGameCore(next, allowDuringOperation: true);
+    }
+
+    private static bool EnsureAtLeastOneGameEnabled()
+    {
+        var settings = AppServices.Settings.Current;
+        if (settings.WavesGameEnabled || settings.PunishGameEnabled) return false;
+        settings.WavesGameEnabled = true;
+        AppServices.Settings.Save();
+        return true;
+    }
+
+    private void NotifyGameAvailabilityBindings()
+    {
+        OnPropertyChanged(nameof(IsWavesGameEnabled));
+        OnPropertyChanged(nameof(IsPunishGameEnabled));
+        OnPropertyChanged(nameof(AreBothGamesEnabled));
     }
 
     private void ApplyGameToAllPages(KuroGame game, bool initialActiveOnly)
@@ -386,7 +463,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var tower = new TowerViewModel();
         _tower = tower;
         var account = new AccountViewModel();
-        var settings = _settings = new SettingsViewModel();
+        var settings = _settings = new SettingsViewModel(_messenger);
 
         // 导航标题走 LanguageService(App 启动时已按设置加载语言;重启后切换生效)
         NavigationItems =
@@ -608,9 +685,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public void NavigateToKey(string key)
     {
-        // 从战双提醒卡跳主页时自动切到战双；从鸣潮提醒卡跳深塔/海墟时切回鸣潮。
-        if (string.Equals(key, NavigationKeys.Tower, StringComparison.Ordinal) || key.StartsWith("Tower#", StringComparison.Ordinal))
-            SwitchGlobalGame(KuroGame.Waves);
         var (pageKey, tabIndex) = NavigationKeys.ParseTowerTab(key);
         if (!_navByKey.TryGetValue(pageKey, out var nav))
         {

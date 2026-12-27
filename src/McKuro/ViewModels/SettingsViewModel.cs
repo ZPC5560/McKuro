@@ -16,21 +16,88 @@ namespace McKuro.ViewModels;
 /// <summary>设置页。</summary>
 public sealed partial class SettingsViewModel : ViewModelBase
 {
+    private readonly IMessenger _messenger;
     private KuroGame _selectedGame = KuroGame.Waves;
     private bool _syncingGameSettings;
+    private bool _syncingGameAvailability;
+    private GameServerType[] _selectedServerChannels = [];
+
+    /// <summary>鸣潮是否可从全局切换栏选择；每款游戏至少保留一款启用。</summary>
+    [ObservableProperty]
+    private bool _wavesGameEnabled = true;
+
+    /// <summary>战双是否可从全局切换栏选择；每款游戏至少保留一款启用。</summary>
+    [ObservableProperty]
+    private bool _punishGameEnabled = true;
+
+    public bool CanDisableWavesGame => PunishGameEnabled;
+    public bool CanDisablePunishGame => WavesGameEnabled;
+
+    partial void OnWavesGameEnabledChanged(bool value) => OnGameAvailabilityChanged(KuroGame.Waves, value);
+    partial void OnPunishGameEnabledChanged(bool value) => OnGameAvailabilityChanged(KuroGame.Punish, value);
+
+    private void OnGameAvailabilityChanged(KuroGame game, bool enabled)
+    {
+        if (_syncingGameAvailability) return;
+
+        var settings = AppServices.Settings.Current;
+        var otherEnabled = game == KuroGame.Waves ? settings.PunishGameEnabled : settings.WavesGameEnabled;
+        if (!enabled && !otherEnabled)
+        {
+            // ToggleSwitch 已先把绑定值置 false；弹回最后一个已启用项，且不写盘。
+            _syncingGameAvailability = true;
+            try
+            {
+                if (game == KuroGame.Waves) WavesGameEnabled = true;
+                else PunishGameEnabled = true;
+            }
+            finally
+            {
+                _syncingGameAvailability = false;
+            }
+            NotifyGameAvailabilityBindings();
+            StatusText = LanguageService.Get("Settings.GameAvailability.KeepOneEnabled");
+            return;
+        }
+
+        if (game == KuroGame.Waves) settings.WavesGameEnabled = enabled;
+        else settings.PunishGameEnabled = enabled;
+        AppServices.Settings.Save();
+        NotifyGameAvailabilityBindings();
+        _messenger.Send(new GameAvailabilityChangedMessage(settings.WavesGameEnabled, settings.PunishGameEnabled));
+    }
+
+    private void NotifyGameAvailabilityBindings()
+    {
+        OnPropertyChanged(nameof(CanDisableWavesGame));
+        OnPropertyChanged(nameof(CanDisablePunishGame));
+    }
 
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
     public bool IsWavesSelected => !IsPunishSelected;
-    public string GameContextTitle => LanguageService.Get(IsPunishSelected ? "Launcher.Punish.Name" : "Launcher.Punish.WavesLabel");
+    public string GameContextTitle => LanguageService.Get(IsPunishSelected ? "Settings.PunishGameDir" : "Settings.GameDir");
 
     /// <summary>主窗口游戏切换时同步设置页的目录、渠道和启动参数上下文。</summary>
     public void ApplyGlobalGame(KuroGame game)
     {
+        var appSettings = AppServices.Settings.Current;
+        _syncingGameAvailability = true;
+        try
+        {
+            WavesGameEnabled = appSettings.WavesGameEnabled;
+            PunishGameEnabled = appSettings.PunishGameEnabled;
+        }
+        finally
+        {
+            _syncingGameAvailability = false;
+        }
+        NotifyGameAvailabilityBindings();
+
         _selectedGame = game;
         _syncingGameSettings = true;
         try
         {
-            var settings = AppServices.Settings.Current.ForGame(game);
+            var settings = appSettings.ForGame(game);
             GameRootDir = settings.GameRootDir;
             StartGameArguments = settings.StartGameArguments;
             StartGameExeName = settings.StartGameExeName;
@@ -38,6 +105,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
             ServerTypes.Clear();
             if (game == KuroGame.Waves)
             {
+                _selectedServerChannels =
+                [
+                    GameServerType.Unknown,
+                    GameServerType.Official,
+                    GameServerType.Bilibili,
+                    GameServerType.WeGame,
+                    GameServerType.Global,
+                ];
                 ServerTypes.Add(LanguageService.Format("Server.Auto"));
                 ServerTypes.Add(LanguageService.Format("Server.Official"));
                 ServerTypes.Add(LanguageService.Format("Server.Bilibili"));
@@ -54,9 +129,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
             }
             else
             {
-                var channels = GameCatalog.Default.Get(game).Channels.Keys.Order().ToArray();
-                foreach (var server in channels) ServerTypes.Add(ServerLabel(server));
-                SelectedServerIndex = Math.Max(0, Array.IndexOf(channels, settings.ServerType));
+                _selectedServerChannels = GameCatalog.Default.Get(game).Channels.Keys.Order().ToArray();
+                foreach (var server in _selectedServerChannels) ServerTypes.Add(ServerLabel(server));
+                SelectedServerIndex = Math.Max(0, Array.IndexOf(_selectedServerChannels, settings.ServerType));
             }
         }
         finally
@@ -1552,10 +1627,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
         SelectedCategory = Categories[0];
     }
 
-    public SettingsViewModel()
+    public SettingsViewModel(IMessenger? messenger = null)
     {
+        _messenger = messenger ?? WeakReferenceMessenger.Default;
         var s = AppServices.Settings.Current;
         _selectedGame = s.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+        _wavesGameEnabled = s.WavesGameEnabled;
+        _punishGameEnabled = s.PunishGameEnabled;
         _gameRootDir = s.GameRootDir;
         _downloadConcurrency = s.DownloadConcurrency;
         _limitSpeedMbps = s.LimitSpeedMbps;
@@ -1653,14 +1731,21 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 4 => GameServerType.Global,
                 _ => GameServerType.Unknown,
             }
-            : (value >= 0 && value < GameCatalog.Default.Get(_selectedGame).Channels.Count
-                ? GameCatalog.Default.Get(_selectedGame).Channels.Keys.ElementAt(value)
+            : (value >= 0 && value < _selectedServerChannels.Length
+                ? _selectedServerChannels[value]
                 : GameServerType.Unknown);
-        AppServices.Settings.Current.ForGame(_selectedGame).ServerType = server;
+        var profile = AppServices.Settings.Current.ForGame(_selectedGame);
+        profile.ServerType = server;
+        if (_selectedGame == KuroGame.Punish)
+        {
+            _syncingGameSettings = true;
+            try { GameRootDir = profile.GameRootDir; }
+            finally { _syncingGameSettings = false; }
+        }
         AppServices.Settings.Save();
         if (_selectedGame == KuroGame.Punish)
             WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(
-                KuroGame.Punish, server, AppServices.Settings.Current.ForGame(KuroGame.Punish).GameRootDir));
+                KuroGame.Punish, server, profile.GameRootDir));
     }
 
     private void UpdateServerTypeText()
@@ -1694,10 +1779,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
         // 「已有游戏」与「准备新装到空目录」都是合法选择,只有"看起来是别的目录"才拒绝。
         if (_selectedGame == KuroGame.Punish)
         {
-            var profile = AppServices.Settings.Current.ForGame(KuroGame.Punish);
-            profile.GameRootDir = dir;
-            AppServices.Settings.Save();
+            GameRootDir = dir;
             StatusText = LanguageService.Format("Status.DirSet");
+            var profile = AppServices.Settings.Current.ForGame(KuroGame.Punish);
             WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(
                 KuroGame.Punish, profile.ServerType, dir));
             return;

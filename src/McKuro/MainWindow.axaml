@@ -279,6 +279,7 @@
                     <!-- 全局唯一游戏切换入口（参考官方启动器左栏图标切换）：鸣潮 / 战双图标常驻顶部，一键全局切换所有已适配页面 -->
                     <StackPanel DockPanel.Dock="Top" HorizontalAlignment="Center" Margin="0,10,0,4" Spacing="0">
                         <Button x:Name="GameSwitchWavesButton" Classes="gameSwitchBtn" Classes.active="{Binding IsWavesGameSelected}"
+                                IsVisible="{Binding IsWavesGameEnabled}"
                                 Command="{Binding SwitchGameCommand}" CommandParameter="Waves"
                                 ToolTip.Tip="{loc:Localize Key=Launcher.GameSwitch.ToWaves}"
                                 AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToWaves}">
@@ -287,6 +288,7 @@
                             </Border>
                         </Button>
                         <Button x:Name="GameSwitchPunishButton" Classes="gameSwitchBtn" Classes.active="{Binding IsPunishGameSelected}"
+                                IsVisible="{Binding IsPunishGameEnabled}"
                                 Command="{Binding SwitchGameCommand}" CommandParameter="Punish"
                                 ToolTip.Tip="{loc:Localize Key=Launcher.GameSwitch.ToPunish}"
                                 AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}">
@@ -294,7 +296,8 @@
                                 <Image Source="avares://McKuro/Assets/pgr_icon.png" Stretch="UniformToFill" />
                             </Border>
                         </Button>
-                        <Border Width="32" Height="1" Background="{DynamicResource SemiColorBorder}" Margin="0,2,0,8" Opacity="0.6" />
+                        <Border Width="32" Height="1" Background="{DynamicResource SemiColorBorder}" Margin="0,2,0,8" Opacity="0.6"
+                                IsVisible="{Binding AreBothGamesEnabled}" />
                     </StackPanel>
                     <!-- 顶部账号头像:登录后显示库街区真实头像(磁盘缓存),未登录/无缓存显示守岸人默认图标。
                          同时是「临时固定导航栏」的开关:点击固定(不再自动收起),再次点击取消固定。

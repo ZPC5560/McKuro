@@ -1,4 +1,5 @@
 using McKuro.Core.Models.Roles;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Roles;
 using McKuro.Core.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,6 +34,110 @@ public class SettingsServiceTests : IDisposable
         var s2 = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
         Assert.Equal(@"C:\Games\Wuwa", s2.Current.GameRootDir);
         Assert.Equal(12, s2.Current.DownloadConcurrency);
+    }
+
+    [Fact]
+    public void AvailableGames_DefaultOn_And_LegacyJsonKeepsBothEnabled()
+    {
+        var defaults = new AppSettings();
+        Assert.True(defaults.WavesGameEnabled);
+        Assert.True(defaults.PunishGameEnabled);
+
+        File.WriteAllText(Path.Combine(_dir, "settings.json"),
+            """{"SelectedGame":1,"GameRootDir":"C:\\Waves","Punish":{"ChannelDirectories":{"Official":"C:\\PGR"}}}""");
+
+        var loaded = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+
+        Assert.True(loaded.Current.WavesGameEnabled);
+        Assert.True(loaded.Current.PunishGameEnabled);
+        Assert.Equal(1, loaded.Current.SelectedGame);
+        Assert.Equal(@"C:\Waves", loaded.Current.ForGame(KuroGame.Waves).GameRootDir);
+        Assert.Equal(@"C:\PGR", loaded.Current.ForGame(KuroGame.Punish).GameRootDir);
+    }
+
+    [Fact]
+    public void AvailableGames_RoundTripIndependently_AndNormalizeInvalidSelection()
+    {
+        var service = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+        var wavesProfile = service.Current.ForGame(KuroGame.Waves);
+        var punishProfile = service.Current.ForGame(KuroGame.Punish);
+        wavesProfile.StartGameArguments = "--keep-waves-args";
+        wavesProfile.StartGameExeName = "WavesKeep.exe";
+        punishProfile.StartGameArguments = "--keep-punish-args";
+        punishProfile.StartGameExeName = "PunishKeep.exe";
+        punishProfile.ServerType = GameServerType.Official;
+        punishProfile.GameRootDir = @"C:\PGR-official";
+        punishProfile.ServerType = GameServerType.Tw;
+        punishProfile.GameRootDir = @"C:\PGR-tw";
+
+        service.Current.WavesGameEnabled = true;
+        service.Current.PunishGameEnabled = false;
+        service.Current.SelectedGame = 0;
+        service.Save();
+        service.Reload();
+        Assert.True(service.Current.WavesGameEnabled);
+        Assert.False(service.Current.PunishGameEnabled);
+        Assert.Equal(0, service.Current.SelectedGame);
+        Assert.Equal("--keep-waves-args", service.Current.ForGame(KuroGame.Waves).StartGameArguments);
+        Assert.Equal("WavesKeep.exe", service.Current.ForGame(KuroGame.Waves).StartGameExeName);
+        Assert.Equal("--keep-punish-args", service.Current.ForGame(KuroGame.Punish).StartGameArguments);
+        Assert.Equal("PunishKeep.exe", service.Current.ForGame(KuroGame.Punish).StartGameExeName);
+        Assert.Equal(GameServerType.Tw, service.Current.ForGame(KuroGame.Punish).ServerType);
+
+        service.Current.WavesGameEnabled = false;
+        service.Current.PunishGameEnabled = true;
+        service.Current.SelectedGame = 0; // 点选已禁用的 Waves 时重载应回到 Punish。
+        service.Current.ForGame(KuroGame.Waves).GameRootDir = @"C:\Waves";
+        service.Save();
+
+        service.Reload();
+
+        Assert.False(service.Current.WavesGameEnabled);
+        Assert.True(service.Current.PunishGameEnabled);
+        Assert.Equal(1, service.Current.SelectedGame);
+        Assert.Equal(@"C:\Waves", service.Current.ForGame(KuroGame.Waves).GameRootDir);
+        Assert.Equal("--keep-waves-args", service.Current.ForGame(KuroGame.Waves).StartGameArguments);
+        Assert.Equal("WavesKeep.exe", service.Current.ForGame(KuroGame.Waves).StartGameExeName);
+        Assert.Equal("--keep-punish-args", service.Current.ForGame(KuroGame.Punish).StartGameArguments);
+        Assert.Equal("PunishKeep.exe", service.Current.ForGame(KuroGame.Punish).StartGameExeName);
+        Assert.Equal(GameServerType.Tw, service.Current.ForGame(KuroGame.Punish).ServerType);
+        var loadedPunish = service.Current.ForGame(KuroGame.Punish);
+        loadedPunish.ServerType = GameServerType.Official;
+        Assert.Equal(@"C:\PGR-official", loadedPunish.GameRootDir);
+        loadedPunish.ServerType = GameServerType.Tw;
+        Assert.Equal(@"C:\PGR-tw", loadedPunish.GameRootDir);
+
+        service.Current.WavesGameEnabled = false;
+        service.Current.PunishGameEnabled = false;
+        service.Current.SelectedGame = 1;
+        service.Save();
+        service.Reload();
+
+        Assert.False(service.Current.WavesGameEnabled);
+        Assert.True(service.Current.PunishGameEnabled); // 保留原选中游戏，至少一款可用。
+        Assert.Equal(1, service.Current.SelectedGame);
+        Assert.Equal(@"C:\Waves", service.Current.ForGame(KuroGame.Waves).GameRootDir);
+        Assert.Equal("--keep-waves-args", service.Current.ForGame(KuroGame.Waves).StartGameArguments);
+        Assert.Equal("WavesKeep.exe", service.Current.ForGame(KuroGame.Waves).StartGameExeName);
+        Assert.Equal("--keep-punish-args", service.Current.ForGame(KuroGame.Punish).StartGameArguments);
+        Assert.Equal("PunishKeep.exe", service.Current.ForGame(KuroGame.Punish).StartGameExeName);
+        Assert.Equal(GameServerType.Tw, service.Current.ForGame(KuroGame.Punish).ServerType);
+
+        service.Current.WavesGameEnabled = false;
+        service.Current.PunishGameEnabled = true;
+        service.Current.SelectedGame = 17;
+        service.Save();
+        service.Reload();
+
+        Assert.False(service.Current.WavesGameEnabled);
+        Assert.True(service.Current.PunishGameEnabled);
+        Assert.Equal(1, service.Current.SelectedGame); // Unknown enum values use the only enabled game.
+        Assert.Equal(@"C:\Waves", service.Current.ForGame(KuroGame.Waves).GameRootDir);
+        Assert.Equal("--keep-waves-args", service.Current.ForGame(KuroGame.Waves).StartGameArguments);
+        Assert.Equal("WavesKeep.exe", service.Current.ForGame(KuroGame.Waves).StartGameExeName);
+        Assert.Equal("--keep-punish-args", service.Current.ForGame(KuroGame.Punish).StartGameArguments);
+        Assert.Equal("PunishKeep.exe", service.Current.ForGame(KuroGame.Punish).StartGameExeName);
+        Assert.Equal(GameServerType.Tw, service.Current.ForGame(KuroGame.Punish).ServerType);
     }
 
     /// <summary>

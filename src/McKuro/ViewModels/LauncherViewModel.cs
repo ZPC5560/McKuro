@@ -666,7 +666,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     /// <summary>封面轮播图(官方启动器信息)。</summary>
     public ObservableCollection<SlideshowItem> Slideshows { get; } = [];
-    public bool HasPunishSlides => IsPunishSelected && Slideshows.Count > 0;
+    /// <summary>战双独立的官方轮播；不得与鸣潮 Waves 数据集合共用。</summary>
+    public ObservableCollection<SlideshowItem> PunishSlideshows { get; } = [];
+    public bool HasPunishSlides => IsPunishSelected && PunishSlideshows.Count > 0;
 
     /// <summary>轮播图是否显示(可隐藏,参考 Haiyu 左下角卡片)。</summary>
     [ObservableProperty]
@@ -1122,7 +1124,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
         try
         {
             var server = ServerType;
-            var info = await AppServices.LauncherInfo.GetLauncherInfoAsync(server);
+            var info = _launcherInfoLoader is null
+                ? await AppServices.LauncherInfo.GetLauncherInfoAsync(server)
+                : await _launcherInfoLoader(KuroGame.Waves, server, CancellationToken.None);
             if (requestId != _launcherInfoRequestId)
             {
                 return;

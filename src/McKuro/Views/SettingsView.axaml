@@ -505,6 +505,34 @@
 <StackPanel Spacing="10">
     <Border Classes="section">
         <StackPanel>
+            <!-- 启用的游戏:至少保留一款,切换入口由主窗口按此状态裁决。 -->
+            <Border Classes="row">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <Border Classes="tile">
+                        <ic:FluentIcon Icon="Apps" IconVariant="Regular" IconSize="Size20"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.GameAvailability.Title}" />
+                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameAvailability.Desc}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" MinWidth="250" Spacing="6" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock Text="{loc:Localize Key=Settings.GameAvailability.Waves}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="WavesGameEnabledSwitch" Grid.Column="1" OnContent="" OffContent=""
+                                          IsChecked="{Binding WavesGameEnabled, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanDisableWavesGame}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <TextBlock Text="{loc:Localize Key=Settings.GameAvailability.Punish}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="PunishGameEnabledSwitch" Grid.Column="1" OnContent="" OffContent=""
+                                          IsChecked="{Binding PunishGameEnabled, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanDisablePunishGame}" />
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- 游戏安装目录 -->
             <Border Classes="row">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
@@ -513,8 +541,7 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.GameDir}" />
-                        <TextBlock Classes="rowDesc" Text="{Binding GameContextTitle}" />
+                        <TextBlock Classes="rowTitle" Text="{Binding GameContextTitle}" />
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameDir.Desc}" />
                     </StackPanel>
                     <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" MinWidth="320"

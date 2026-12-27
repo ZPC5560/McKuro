@@ -257,7 +257,13 @@ public sealed class AppSettings
     /// <summary>战双游玩时长统计进程会话时归属的指挥官标签（<c>serverId:roleId</c>，空 = 本地未指定指挥官）。</summary>
     public string PunishPlayTimeRoleKey { get; set; } = "";
 
-    /// <summary>全局当前游戏（0 = 鸣潮，1 = 战双；主窗口左侧游戏切换栏唯一入口读写，仅控制页面展示与数据上下文）。</summary>
+    /// <summary>鸣潮在应用中的功能是否启用（关闭后隐藏全局切换入口；不删除既有设置与数据）。</summary>
+    public bool WavesGameEnabled { get; set; } = true;
+
+    /// <summary>战双在应用中的功能是否启用（关闭后隐藏全局切换入口；不删除既有设置与数据）。</summary>
+    public bool PunishGameEnabled { get; set; } = true;
+
+    /// <summary>全局当前游戏（0 = 鸣潮，1 = 战双；必须指向当前启用的游戏）。</summary>
     public int SelectedGame { get; set; }
 
     /// <summary>稳定设备 ID(首次生成持久化,库街区 did 头需跨启动不变,否则触发极验风控)。</summary>
@@ -683,7 +689,33 @@ public sealed class SettingsService : ISettingsService
         MigrateResourceLevel(settings);
         MigrateCloudAccounts(settings);
         MigrateAppUpdateRepo(settings);
+        MigrateEnabledGames(settings);
         return settings;
+    }
+
+    /// <summary>
+    /// 为旧配置补上「两款默认启用」，并修复手改/旧配置中的非法组合。
+    /// 如果两款都被关闭，优先恢复原先选中的游戏；选择值无效时恢复鸣潮。
+    /// 此迁移只改开关与全局选择，不触碰任一游戏目录、渠道或账号数据。
+    /// </summary>
+    private static void MigrateEnabledGames(AppSettings settings)
+    {
+        if (!settings.WavesGameEnabled && !settings.PunishGameEnabled)
+        {
+            if (settings.SelectedGame == 1)
+                settings.PunishGameEnabled = true;
+            else
+                settings.WavesGameEnabled = true;
+        }
+
+        settings.SelectedGame = settings.SelectedGame switch
+        {
+            0 when settings.WavesGameEnabled => 0,
+            1 when settings.PunishGameEnabled => 1,
+            0 when settings.PunishGameEnabled => 1,
+            1 when settings.WavesGameEnabled => 0,
+            _ => settings.WavesGameEnabled ? 0 : 1,
+        };
     }
 
     /// <summary>

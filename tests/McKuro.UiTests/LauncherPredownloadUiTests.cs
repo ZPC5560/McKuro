@@ -586,7 +586,6 @@ public sealed class LauncherPredownloadUiTests
         var entries = Directory.GetFileSystemEntries(ui.Root, "*", SearchOption.AllDirectories).Order().ToArray();
         var settings = File.ReadAllBytes(ui.SettingsPath);
         var game = new GameSwitchProbe(ui.Launcher);
-        var channel = ui.View.FindControl<ComboBox>("PunishChannelPicker")!;
         var cancel = ui.View.FindControl<Button>("PunishCancelPreviewButton")!;
         var progress = ui.View.FindControl<ProgressBar>("PunishCopyProgress")!;
         await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
@@ -628,7 +627,7 @@ public sealed class LauncherPredownloadUiTests
         Dispatcher.UIThread.RunJobs();
         Assert.True(progress.IsEffectivelyVisible && cancel.IsEffectivelyVisible && cancel.IsEffectivelyEnabled);
         Assert.False(game.IsEffectivelyEnabled);
-        Assert.False(channel.IsEffectivelyEnabled);
+        Assert.Null(ui.View.FindControl<ComboBox>("PunishChannelPicker"));
         Assert.False(ui.View.FindControl<Button>("PunishCheckButton")!.IsEffectivelyEnabled);
         ui.Launcher.ApplyStandaloneGameForTest(0);
         ui.Page.ChannelIndex = 1;
@@ -641,7 +640,7 @@ public sealed class LauncherPredownloadUiTests
         Assert.Equal(LanguageService.Get("Launcher.Punish.CopyStopped"), ui.Summary.Text);
         Assert.False(ui.Confirm.IsEffectivelyVisible);
         Assert.False(Directory.Exists(ui.Target));
-        Assert.True(game.IsEffectivelyEnabled && channel.IsEffectivelyEnabled);
+        Assert.True(game.IsEffectivelyEnabled);
         await ui.Page.ConfirmCopyCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(1, ui.Handler.ExtraCount);
 
@@ -1027,7 +1026,6 @@ public sealed class LauncherPredownloadUiTests
         {
             window.Show();
             var game = new GameSwitchProbe(vm);
-            var channel = view.FindControl<ComboBox>("PunishChannelPicker")!;
             var prepare = view.FindControl<Button>("PunishPrepareButton")!;
             var confirm = view.FindControl<Button>("PunishConfirmButton")!;
             var stop = view.FindControl<Button>("PunishStopButton")!;
@@ -1044,8 +1042,9 @@ public sealed class LauncherPredownloadUiTests
             Assert.Contains("库洛启动器", Assert.Single(LocateNotices(view)), StringComparison.Ordinal);
             Assert.Empty(parent.EnumerateFileSystemInfos());
             Assert.Equal(0, handler.DownloadCount);
-            channel.SelectedIndex = 1;
-            channel.SelectedIndex = 0;
+            Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
+            page.ChannelIndex = 1;
+            page.ChannelIndex = 0;
             await WaitUntilAsync(() => page.CanCheck);
             await page.ConfirmInstallCommand.ExecuteAsync(null);
             Assert.False(confirm.IsEffectivelyVisible);
@@ -1055,7 +1054,7 @@ public sealed class LauncherPredownloadUiTests
             Click(window, confirm);
             await WaitUntilAsync(() => handler.DownloadCount == 1);
             Assert.False(game.IsEffectivelyEnabled);
-            Assert.False(channel.IsEffectivelyEnabled);
+            Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
             Assert.False(Directory.Exists(target));
             vm.ApplyStandaloneGameForTest(0);
             page.ChannelIndex = 1;
@@ -1085,7 +1084,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal("7.0.0", page.LocalVersion);
             Assert.Equal("来源：McKuro 安装回执", record.Text);
             Assert.Single(LocateNotices(view));
-            channel.SelectedIndex = 1;
+            page.ChannelIndex = 1;
             Assert.Empty(page.GameRootDir);
             Assert.False(record.IsEffectivelyVisible);
             Assert.True(prepare.IsEffectivelyVisible);
@@ -1114,14 +1113,31 @@ public sealed class LauncherPredownloadUiTests
         var page = new PunishLauncherViewModel(settings, probe);
         var updater = new FakeUpdater();
         using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
-        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page);
+        var infoRequests = new List<KuroGame>();
+        Task<LauncherInfo?> LoadInfo(KuroGame game, GameServerType _, CancellationToken __)
+        {
+            infoRequests.Add(game);
+            return Task.FromResult<LauncherInfo?>(new LauncherInfo
+            {
+                Slideshow = [new SlideshowItem { Url = $"https://cdn.test/{game}.jpg", CarouselNotes = game.ToString() }],
+            });
+        }
+        AppServices.Settings.Current.SelectedGame = 0;
+        AppServices.Settings.Save();
+        var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page,
+            launcherInfoLoader: LoadInfo);
         var view = new LauncherView { DataContext = vm };
         var window = new Window { Width = 788, Height = 520, Content = view };
         try
         {
             window.Show();
+            vm.SetPageActive(true);
+            vm.OnNavigatedTo();
+            await WaitUntilAsync(() => vm.Slideshows.Count == 1);
+            Assert.Equal("Waves", vm.Slideshows[0].CarouselNotes);
+            Assert.Empty(vm.PunishSlideshows);
+
             var game = new GameSwitchProbe(vm);
-            var channel = view.FindControl<ComboBox>("PunishChannelPicker")!;
             var waves = view.FindControl<Grid>("WavesSurface")!;
             var punish = view.FindControl<ScrollViewer>("PunishSurface")!;
             var check = view.FindControl<Button>("PunishCheckButton")!;
@@ -1143,14 +1159,19 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(punish.IsEffectivelyVisible);
             Assert.True(check.IsEffectivelyVisible && check.Bounds.Width > 0);
             Assert.False(view.FindControl<Button>("LaunchGameButton")!.IsEffectivelyVisible);
-            Assert.Equal(4, channel.ItemCount);
-            Assert.Equal("官服", channel.SelectedItem);
+            Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
+            Assert.Equal(4, page.ChannelNames.Count);
+            Assert.Equal("官服", page.ChannelNames[page.ChannelIndex]);
             Assert.False(check.IsEffectivelyEnabled);
+            await vm.PunishLauncherInfoLoad;
+            Assert.Equal("Punish", Assert.Single(vm.PunishSlideshows).CarouselNotes);
+            Assert.Equal("Waves", Assert.Single(vm.Slideshows).CarouselNotes);
+            Assert.Equal(new[] { KuroGame.Waves, KuroGame.Punish }, infoRequests);
             Assert.EndsWith("/G148/official/index.json", Assert.Single(handler.Requests), StringComparison.Ordinal);
-            channel.SelectedIndex = 3;
+            page.ChannelIndex = 3;
             await WaitUntilAsync(() => !page.IsChecking);
             Assert.True(handler.FirstToken.IsCancellationRequested);
-            Assert.Equal("台服", channel.SelectedItem);
+            Assert.Equal("台服", page.ChannelNames[page.ChannelIndex]);
             Assert.True(check.IsEffectivelyEnabled);
             handler.DelayedResponse.SetResult();
             Dispatcher.UIThread.RunJobs();
@@ -1173,9 +1194,9 @@ public sealed class LauncherPredownloadUiTests
             page.SetDirectory(root.FullName);
             await WaitUntilAsync(() => !page.IsChecking);
             Assert.Equal(LanguageService.Get("Launcher.Punish.Unknown"), page.Status);
-            channel.SelectedIndex = 1;
+            page.ChannelIndex = 1;
             Assert.Empty(page.GameRootDir);
-            channel.SelectedIndex = 3;
+            page.ChannelIndex = 3;
             Assert.Equal(root.FullName, page.GameRootDir);
             await WaitUntilAsync(() => !page.IsChecking);
             Click(window, check);

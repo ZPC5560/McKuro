@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Services.Game;
 using McKuro.Services;
 using McKuro.ViewModels;
@@ -35,6 +36,25 @@ public sealed class UnifiedGameSwitcherTests
     {
         EnsureInit();
         var settings = AppServices.Settings.Current;
+        var wavesProfile = settings.ForGame(KuroGame.Waves);
+        var punishProfile = settings.ForGame(KuroGame.Punish);
+        var originalWavesDirectory = wavesProfile.GameRootDir;
+        var originalWavesArguments = wavesProfile.StartGameArguments;
+        var originalWavesExe = wavesProfile.StartGameExeName;
+        var originalWavesServer = wavesProfile.ServerType;
+        var originalPunishDirectory = punishProfile.GameRootDir;
+        var originalPunishArguments = punishProfile.StartGameArguments;
+        var originalPunishExe = punishProfile.StartGameExeName;
+        var originalPunishServer = punishProfile.ServerType;
+
+        wavesProfile.GameRootDir = @"C:\test-waves-root";
+        wavesProfile.StartGameArguments = "--waves-test-args";
+        wavesProfile.StartGameExeName = "WavesTest.exe";
+        wavesProfile.ServerType = GameServerType.Official;
+        punishProfile.StartGameArguments = "--punish-test-args";
+        punishProfile.StartGameExeName = "PunishTest.exe";
+        punishProfile.ServerType = GameServerType.Tw;
+        punishProfile.GameRootDir = @"C:\test-punish-root";
         settings.SelectedGame = 0;
         AppServices.Settings.Save();
 
@@ -70,12 +90,24 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Contains("active", punishBtn.Classes);
             Assert.DoesNotContain("active", wavesBtn.Classes);
 
+            var towerNav = vm.NavigationItems.Single(n => n.Key == NavigationKeys.Tower);
+            var tower = Assert.IsType<TowerViewModel>(towerNav.ViewModel);
+            Assert.True(tower.IsPunishSelected);
+            Assert.Equal(LanguageService.Get("Tower.Punish.Title"), tower.PageTitle);
+            Assert.Equal(LanguageService.Get("Tower.Punish.ExploreUnavailable"), tower.PunishExploreStatus);
+            Assert.Empty(tower.PunishChallenges);
+            Assert.Equal(LanguageService.Format("Nav.ChallengeExplore"), towerNav.Title);
+
             var roles = Assert.IsType<RolesViewModel>(rolesNav.ViewModel);
             Assert.True(roles.IsPunishSelected);
             Assert.True(roles.Punish.Catalogue is not null);
             var rolesTexts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
-            Assert.Contains("未登录库街区", rolesTexts);
             Assert.Contains("我的指挥官", rolesTexts);
+
+            vm.NavigateToKey(NavigationKeys.Tower);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, settings.SelectedGame);
+            Assert.Same(tower, vm.CurrentPage);
 
             // 逐个导航检查同步状态（切换游戏一次后切页无需任何二次切换操作）。
             foreach (var item in vm.NavigationItems)
@@ -91,6 +123,36 @@ public sealed class UnifiedGameSwitcherTests
                     case ActivityViewModel activity: Assert.True(activity.IsPunishSelected); break;
                     case PlayTimeViewModel playTime: Assert.True(playTime.IsPunishSelected); break;
                     case AccountViewModel account: Assert.True(account.IsPunishAccountSelected); break;
+                    case SettingsViewModel settingsItem:
+                        Assert.True(settingsItem.IsPunishSelected);
+                        Assert.Equal(LanguageService.Get("Settings.PunishGameDir"), settingsItem.GameContextTitle);
+                        Assert.Equal(@"C:\test-punish-root", settingsItem.GameRootDir);
+                        Assert.Equal("--punish-test-args", settingsItem.StartGameArguments);
+                        Assert.Equal("PunishTest.exe", settingsItem.StartGameExeName);
+                        Assert.Equal(LanguageService.Format("Server.Tw"), settingsItem.ServerTypeText);
+                        Assert.Equal(4, settingsItem.ServerTypes.Count);
+                        Assert.DoesNotContain("WeGame", settingsItem.ServerTypes);
+                        Assert.False(settingsItem.IsWavesSelected);
+                        var expectedPunishChannels = new[]
+                        {
+                            GameServerType.Official,
+                            GameServerType.Bilibili,
+                            GameServerType.Global,
+                            GameServerType.Tw,
+                        };
+                        for (var channelIndex = 0; channelIndex < expectedPunishChannels.Length; channelIndex++)
+                        {
+                            settingsItem.SelectedServerIndex = channelIndex;
+                            Assert.Equal(expectedPunishChannels[channelIndex], punishProfile.ServerType);
+                            Assert.Equal(
+                                expectedPunishChannels[channelIndex] == GameServerType.Tw ? @"C:\test-punish-root" : "",
+                                settingsItem.GameRootDir);
+                        }
+                        break;
+                    case TowerViewModel towerItem:
+                        Assert.True(towerItem.IsPunishSelected);
+                        Assert.Equal(LanguageService.Get("Tower.Punish.Title"), towerItem.PageTitle);
+                        break;
                 }
             }
 
@@ -100,6 +162,18 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Equal(0, settings.SelectedGame);
             Assert.True(vm.IsWavesGameSelected);
             Assert.False(roles.IsPunishSelected);
+            Assert.False(tower.IsPunishSelected);
+            Assert.Equal(LanguageService.Get("Tower.Title"), tower.PageTitle);
+            Assert.Empty(tower.PunishExploreStatus);
+            Assert.Equal(LanguageService.Format("Nav.Tower"), towerNav.Title);
+            var settingsVm = Assert.IsType<SettingsViewModel>(vm.NavigationItems.Single(n => n.Key == NavigationKeys.Settings).ViewModel);
+            Assert.False(settingsVm.IsPunishSelected);
+            Assert.True(settingsVm.IsWavesSelected);
+            Assert.Equal(LanguageService.Get("Settings.GameDir"), settingsVm.GameContextTitle);
+            Assert.Equal(@"C:\test-waves-root", settingsVm.GameRootDir);
+            Assert.Equal("--waves-test-args", settingsVm.StartGameArguments);
+            Assert.Equal("WavesTest.exe", settingsVm.StartGameExeName);
+            Assert.Equal(LanguageService.Format("Server.Official"), settingsVm.ServerTypeText);
 
             // 下载/安装忙门：拒绝切换且保持设置与界面一致。
             var launcher = Assert.IsType<LauncherViewModel>(vm.NavigationItems.First(n => n.Key == NavigationKeys.Launcher).ViewModel);
@@ -112,9 +186,206 @@ public sealed class UnifiedGameSwitcherTests
         finally
         {
             settings.SelectedGame = 0;
+            wavesProfile.GameRootDir = originalWavesDirectory;
+            wavesProfile.StartGameArguments = originalWavesArguments;
+            wavesProfile.StartGameExeName = originalWavesExe;
+            wavesProfile.ServerType = originalWavesServer;
+            punishProfile.GameRootDir = originalPunishDirectory;
+            punishProfile.StartGameArguments = originalPunishArguments;
+            punishProfile.StartGameExeName = originalPunishExe;
+            punishProfile.ServerType = originalPunishServer;
             AppServices.Settings.Save();
             window.Close();
             Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public void AvailabilityToggles_KeepAtLeastOneGameEnabled_AndPersistChanges()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var wavesProfile = settings.ForGame(KuroGame.Waves);
+        var punishProfile = settings.ForGame(KuroGame.Punish);
+        var originalWavesEnabled = settings.WavesGameEnabled;
+        var originalPunishEnabled = settings.PunishGameEnabled;
+        var originalSelectedGame = settings.SelectedGame;
+        var originalWavesDirectory = wavesProfile.GameRootDir;
+        var originalPunishDirectory = punishProfile.GameRootDir;
+
+        settings.WavesGameEnabled = true;
+        settings.PunishGameEnabled = true;
+        wavesProfile.GameRootDir = @"C:\availability-waves";
+        punishProfile.GameRootDir = @"C:\availability-punish";
+        settings.SelectedGame = 0;
+        AppServices.Settings.Save();
+
+        CommunityToolkit.Mvvm.Messaging.IMessenger messenger = new CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger();
+        var vm = new MainWindowViewModel(messenger);
+        var window = new MainWindow { DataContext = vm, Width = 1180, Height = 700 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var wavesButton = window.FindControl<Button>("GameSwitchWavesButton")!;
+            var punishButton = window.FindControl<Button>("GameSwitchPunishButton")!;
+
+            var settingsPage = vm.SettingsPage;
+            vm.NavigateTo(vm.NavigationItems.Single(n => n.Key == NavigationKeys.Settings));
+            settingsPage.SelectCategoryCommand.Execute(settingsPage.Categories.Single(c => c.Key == SettingsCategoryKeys.Game));
+            settingsPage.SelectSubTabCommand.Execute(SettingsCategoryKeys.GameDir);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var wavesToggle = Assert.IsType<ToggleSwitch>(FindInCurrentVisualTree(window, "WavesGameEnabledSwitch"));
+            var punishToggle = Assert.IsType<ToggleSwitch>(FindInCurrentVisualTree(window, "PunishGameEnabledSwitch"));
+            Assert.True(wavesToggle.IsEffectivelyEnabled);
+            Assert.True(punishToggle.IsEffectivelyEnabled);
+            Assert.True(wavesButton.IsEffectivelyVisible);
+            Assert.True(punishButton.IsEffectivelyVisible);
+
+            // Disabling the inactive game hides only its switcher; its saved directory remains intact.
+            settingsPage.PunishGameEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.False(settings.PunishGameEnabled);
+            Assert.Equal(0, settings.SelectedGame);
+            Assert.True(wavesButton.IsEffectivelyVisible);
+            Assert.False(punishButton.IsEffectivelyVisible);
+            Assert.False(wavesToggle.IsEffectivelyEnabled); // The last enabled game cannot be disabled.
+            Assert.True(punishToggle.IsEffectivelyEnabled); // The disabled game can always be re-enabled.
+            Assert.Equal(@"C:\availability-punish", punishProfile.GameRootDir);
+            settingsPage.WavesGameEnabled = false; // Defensive VM guard also rejects programmatic last-disable attempts.
+            Assert.True(settings.WavesGameEnabled);
+            Assert.True(settingsPage.WavesGameEnabled);
+
+            // Commands cannot select an unavailable game even if the hidden button is invoked by code.
+            vm.SwitchGameCommand.Execute("Punish");
+            Assert.Equal(0, settings.SelectedGame);
+            Assert.True(vm.IsWavesGameSelected);
+            vm.SelectedGameIndex = 1;
+            Assert.Equal(0, vm.SelectedGameIndex);
+            messenger.Send(new CurrentGameChangedMessage(KuroGame.Punish));
+            vm.SwitchGameToggleCommand.Execute(null);
+            Assert.Equal(0, settings.SelectedGame);
+            Assert.True(vm.IsWavesGameSelected);
+
+            settingsPage.PunishGameEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(punishButton.IsEffectivelyVisible);
+            Assert.True(wavesToggle.IsEffectivelyEnabled);
+            Assert.True(punishToggle.IsEffectivelyEnabled);
+
+            // Disabling the active game leaves its operation running but moves every page to the other game.
+            var launcher = Assert.IsType<LauncherViewModel>(vm.NavigationItems.Single(n => n.Key == NavigationKeys.Launcher).ViewModel);
+            launcher.IsDownloading = true;
+            vm.SelectedGameIndex = 1;
+            Assert.Equal(0, vm.SelectedGameIndex);
+            messenger.Send(new CurrentGameChangedMessage(KuroGame.Punish));
+            vm.SwitchGameToggleCommand.Execute(null);
+            Assert.Equal(0, settings.SelectedGame);
+            Assert.True(vm.IsWavesGameSelected);
+            settingsPage.WavesGameEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(launcher.IsDownloading);
+            Assert.False(settings.WavesGameEnabled);
+            Assert.True(settings.PunishGameEnabled);
+            Assert.Equal(1, settings.SelectedGame);
+            Assert.True(vm.IsPunishGameSelected);
+            Assert.True(settingsPage.IsPunishSelected);
+            Assert.Equal(@"C:\availability-punish", settingsPage.GameRootDir);
+            Assert.True(Assert.IsType<RolesViewModel>(vm.NavigationItems.Single(n => n.Key == NavigationKeys.Roles).ViewModel).IsPunishSelected);
+            Assert.False(wavesButton.IsEffectivelyVisible);
+            Assert.True(punishButton.IsEffectivelyVisible);
+            Assert.Equal(@"C:\availability-waves", wavesProfile.GameRootDir);
+            Assert.Equal(@"C:\availability-punish", punishProfile.GameRootDir);
+            launcher.IsDownloading = false;
+
+            // Reject the last disable and keep the current PGR context.
+            settingsPage.PunishGameEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(settings.PunishGameEnabled);
+            Assert.False(settings.WavesGameEnabled);
+            Assert.Equal(1, settings.SelectedGame);
+            Assert.Contains(LanguageService.Get("Settings.GameAvailability.KeepOneEnabled"), settingsPage.StatusText);
+
+            settingsPage.WavesGameEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(wavesButton.IsEffectivelyVisible);
+            Assert.True(punishButton.IsEffectivelyVisible);
+            Assert.Equal(1, settings.SelectedGame); // Enabling an inactive game does not switch context.
+
+            settingsPage.PunishGameEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.False(punishButton.IsEffectivelyVisible);
+            Assert.Equal(0, settings.SelectedGame); // Disabling the selected game automatically falls back.
+            Assert.True(vm.IsWavesGameSelected);
+            Assert.True(settingsPage.IsWavesSelected);
+            Assert.Equal(@"C:\availability-waves", settingsPage.GameRootDir);
+            Assert.False(settings.PunishGameEnabled);
+            AppServices.Settings.Reload();
+            settings = AppServices.Settings.Current;
+            wavesProfile = settings.ForGame(KuroGame.Waves);
+            punishProfile = settings.ForGame(KuroGame.Punish);
+            Assert.True(settings.WavesGameEnabled);
+            Assert.False(settings.PunishGameEnabled);
+            Assert.Equal(0, settings.SelectedGame);
+            Assert.Equal(@"C:\availability-waves", wavesProfile.GameRootDir);
+            Assert.Equal(@"C:\availability-punish", punishProfile.GameRootDir);
+        }
+        finally
+        {
+            settings.WavesGameEnabled = originalWavesEnabled;
+            settings.PunishGameEnabled = originalPunishEnabled;
+            settings.SelectedGame = originalSelectedGame;
+            wavesProfile.GameRootDir = originalWavesDirectory;
+            punishProfile.GameRootDir = originalPunishDirectory;
+            AppServices.Settings.Save();
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Startup_FallsBackToEnabledGame_WhenStoredAvailabilityIsInvalid()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var originalWavesEnabled = settings.WavesGameEnabled;
+        var originalPunishEnabled = settings.PunishGameEnabled;
+        var originalSelectedGame = settings.SelectedGame;
+        try
+        {
+            settings.WavesGameEnabled = false;
+            settings.PunishGameEnabled = false;
+            settings.SelectedGame = 1;
+            AppServices.Settings.Save();
+
+            var vm = new MainWindowViewModel(new WeakReferenceMessenger());
+
+            Assert.True(settings.WavesGameEnabled);
+            Assert.False(settings.PunishGameEnabled);
+            Assert.Equal(0, settings.SelectedGame);
+            Assert.True(vm.IsWavesGameEnabled);
+            Assert.False(vm.IsPunishGameEnabled);
+            Assert.True(vm.IsWavesGameSelected);
+            Assert.True(vm.SettingsPage.WavesGameEnabled);
+            Assert.False(vm.SettingsPage.PunishGameEnabled);
+            Assert.False(vm.SettingsPage.CanDisableWavesGame);
+            Assert.True(vm.SettingsPage.CanDisablePunishGame);
+            vm.SwitchGlobalGame(KuroGame.Punish);
+            Assert.Equal(0, settings.SelectedGame);
+        }
+        finally
+        {
+            settings.WavesGameEnabled = originalWavesEnabled;
+            settings.PunishGameEnabled = originalPunishEnabled;
+            settings.SelectedGame = originalSelectedGame;
+            AppServices.Settings.Save();
         }
     }
 

@@ -818,7 +818,7 @@
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0"
                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <Grid RowDefinitions="Auto,*,Auto" Margin="16,10,16,0" MinHeight="560">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="10">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="24">
                  <StackPanel Spacing="4" VerticalAlignment="Top">
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.Name}" FontSize="24" FontWeight="SemiBold"
                                Foreground="{DynamicResource McKuroTextOnVideo}"
@@ -826,46 +826,34 @@
                     <TextBlock Text="{loc:Localize Key=Launcher.Punish.Scope}" FontSize="13"
                                Foreground="{DynamicResource McKuroTextOnVideo}" TextWrapping="Wrap" MaxWidth="560"
                                controls:VideoTextChrome.Shadow="True" />
-                    <Border Width="320" Height="100" Margin="0,8,0,0" CornerRadius="10"
-                            Background="{DynamicResource McKuroGlassFill}" ClipToBounds="True"
-                            IsVisible="{Binding HasPunishSlides}">
-                        <Carousel ItemsSource="{Binding Slideshows}">
-                            <Carousel.ItemTemplate>
-                                <DataTemplate x:DataType="game:SlideshowItem">
-                                    <controls:AsyncImage ImageUrl="{Binding Url}" DecodeHeight="200" Stretch="UniformToFill" />
-                                </DataTemplate>
-                            </Carousel.ItemTemplate>
-                        </Carousel>
-                    </Border>
                 </StackPanel>
-                <Grid Grid.Column="1" ColumnDefinitions="Auto,160" ColumnSpacing="12" VerticalAlignment="Top"
-                      controls:VideoTextChrome.Shadow="True">
-                    <TextBlock Text="{loc:Localize Key=Settings.Server}" VerticalAlignment="Center"
-                               Foreground="{DynamicResource McKuroTextOnVideo}"
-                               controls:VideoTextChrome.Shadow="True" />
-                    <ComboBox x:Name="PunishChannelPicker" Grid.Column="1"
-                              IsEnabled="{Binding !Punish.IsInstalling}"
-                              Foreground="{DynamicResource McKuroTextOnVideo}"
-                              AutomationProperties.Name="{loc:Localize Key=Settings.Server}"
-                              ItemsSource="{Binding Punish.ChannelNames}" SelectedIndex="{Binding Punish.ChannelIndex, Mode=TwoWay}" />
-                </Grid>
-                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
-                      IsEnabled="{Binding !Punish.IsInstalling}">
-                    <TextBox Text="{Binding Punish.GameRootDir, Mode=OneWay}" IsReadOnly="True"
-                             PlaceholderText="{loc:Localize Key=Launcher.Punish.PickFolder}"
-                             Foreground="{DynamicResource McKuroTextOnVideo}"
-                             Background="{DynamicResource McKuroGlassFillStrong}"
-                             AutomationProperties.Name="{loc:Localize Key=Launcher.Punish.PickFolder}"
-                             ToolTip.Tip="{Binding Punish.GameRootDir}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}" Command="{Binding Punish.BrowseCommand}" />
-                    <Button Grid.Column="2" Content="{loc:Localize Key=Launcher.Punish.Clear}"
-                            IsVisible="{Binding Punish.GameRootDir, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                            Command="{Binding Punish.ClearDirectoryCommand}" />
-                </Grid>
+                <Border Grid.Column="1" Padding="12,7" CornerRadius="14"
+                        Background="{DynamicResource McKuroGlassFillStrong}"
+                        BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
+                        VerticalAlignment="Top">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ic:FluentIcon Icon="Server" IconVariant="Regular" IconSize="Size16"
+                                       Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                        <TextBlock Text="{Binding Punish.SelectedChannelName}" FontSize="12"
+                                   Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
-            <Grid Grid.Row="1" ColumnDefinitions="*,220" ColumnSpacing="16" Margin="0,8,0,0" VerticalAlignment="Bottom">
-                <StackPanel Grid.Column="0" Spacing="10" MaxWidth="520" HorizontalAlignment="Left">
+            <Grid Grid.Row="1" ColumnDefinitions="*,360,220" ColumnSpacing="16" Margin="0,8,0,0" VerticalAlignment="Bottom">
+                <Border Grid.Column="0" MaxWidth="340" Height="190" HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom" Margin="0,0,0,8" CornerRadius="12"
+                        Background="{DynamicResource McKuroGlassFill}" ClipToBounds="True"
+                        IsVisible="{Binding HasPunishSlides}">
+                    <Carousel x:Name="PunishSlideCarousel" ItemsSource="{Binding PunishSlideshows}">
+                        <Carousel.ItemTemplate>
+                            <DataTemplate x:DataType="game:SlideshowItem">
+                                <controls:AsyncImage ImageUrl="{Binding Url}" DecodeHeight="380" Stretch="UniformToFill" />
+                            </DataTemplate>
+                        </Carousel.ItemTemplate>
+                    </Carousel>
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="10" MaxWidth="520" HorizontalAlignment="Left">
                     <Border Padding="16,12" CornerRadius="10" Background="{DynamicResource McKuroGlassFill}">
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                             <StackPanel Spacing="4">
@@ -933,7 +921,7 @@
                     </Grid>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Bottom">
+                <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Bottom">
                     <Button x:Name="PunishCheckButton" Content="{loc:Localize Key=Common.CheckUpdate}"
                             IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
                     <Button x:Name="PunishLaunchButton" Classes="primary"

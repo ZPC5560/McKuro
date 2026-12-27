@@ -115,6 +115,15 @@ public sealed class CurrentGameChangedMessage : ValueChangedMessage<KuroGame>
     public CurrentGameChangedMessage(KuroGame game) : base(game) { }
 }
 
+/// <summary>设置页启用/停用游戏后，通知主窗口刷新入口并校正全局选择。</summary>
+public sealed record GameAvailabilitySnapshot(bool WavesGameEnabled, bool PunishGameEnabled);
+
+public sealed class GameAvailabilityChangedMessage : ValueChangedMessage<GameAvailabilitySnapshot>
+{
+    public GameAvailabilityChangedMessage(bool wavesGameEnabled, bool punishGameEnabled)
+        : base(new GameAvailabilitySnapshot(wavesGameEnabled, punishGameEnabled)) { }
+}
+
 public sealed class Live2DSettingsChangedMessage : ValueChangedMessage<bool>
 {
     public Live2DSettingsChangedMessage(bool enabled) : base(enabled)

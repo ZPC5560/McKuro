@@ -38,6 +38,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                     r.Profile.ServerType = m.Server;
                     r._settings.Save();
                     r.OnPropertyChanged(nameof(r.ChannelIndex));
+                    r.OnPropertyChanged(nameof(r.SelectedChannelName));
                 }
                 r.SetDirectory(m.Value);
             });
@@ -54,6 +55,9 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     }
 
     public IReadOnlyList<string> ChannelNames { get; }
+    public string SelectedChannelName => ChannelIndex >= 0 && ChannelIndex < ChannelNames.Count
+        ? ChannelNames[ChannelIndex]
+        : LanguageService.Get("Launcher.Punish.PickChannel");
     public string GameRootDir => Profile.GameRootDir;
     internal GameServerType CurrentServerType => Profile.ServerType;
 
@@ -68,6 +72,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             Profile.ServerType = _channels[value];
             _settings.Save();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedChannelName));
             NotifyDirectoryChanged();
             _ = CheckAsync();
         }
@@ -168,6 +173,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         var returning = !_active;
         SetPageActive(true);
         OnPropertyChanged(nameof(ChannelIndex));
+        OnPropertyChanged(nameof(SelectedChannelName));
         NotifyDirectoryChanged();
         if (IsInstalling)
         {

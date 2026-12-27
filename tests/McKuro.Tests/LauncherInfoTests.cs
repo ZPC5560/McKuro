@@ -226,6 +226,37 @@ public class LauncherInfoTests
             url);
     }
 
+    /// <summary>战双各分包渠道必须使用 GameCatalog 中配置的 appKey、游戏 ID、serverCode 和内容语言。</summary>
+    [Theory]
+    [InlineData(GameServerType.Official, "10003_oLNgHF1CESo51DGHN2odtp40e3oI1HfZ", "G148", "official", "zh-Hans")]
+    [InlineData(GameServerType.Bilibili, "10011_q7Lm2Xv9Pz4RaK8tNy5BcH3WsF6EjD0G", "G148", "bilibili", "zh-Hans")]
+    [InlineData(GameServerType.Global, "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "G143", "en", "en")]
+    [InlineData(GameServerType.Tw, "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "G279", "tw", "zh-Hant")]
+    public void BuildInformationUrl_PunishChannels_UseConfiguredNewAppEndpoint(
+        GameServerType serverType, string appSegment, string gameId, string serverCode, string language)
+    {
+        Assert.True(LauncherInfoService.HasNewApi(KuroGame.Punish, serverType));
+
+        var url = LauncherInfoService.BuildInformationUrl(
+            "https://cdn", KuroGame.Punish, serverType, language, 42);
+
+        Assert.Equal(
+            $"https://cdn/launcher/app/{appSegment}/{gameId}/{serverCode}/information/{language}.json?_t=42",
+            url);
+    }
+
+    [Fact]
+    public void BuildInformationUrl_WavesOverload_RemainsCompatibleWithLegacyOverload()
+    {
+        var existing = LauncherInfoService.BuildInformationUrl(
+            "https://cdn", GameServerType.Bilibili, "zh-Hans", 42);
+
+        var gameAware = LauncherInfoService.BuildInformationUrl(
+            "https://cdn", KuroGame.Waves, GameServerType.Bilibili, "zh-Hans", 42);
+
+        Assert.Equal(existing, gameAware);
+    }
+
     /// <summary>旧接口地址(各渠道各自的旧 appKey)仍要能拼出来:新接口全挂时是唯一兜底。</summary>
     [Theory]
     [InlineData(GameServerType.Bilibili, "10004_j5GWFuUFlb8N31Wi2uS3ZAVHcb7ZGN7y", "G152", "zh-Hans")]

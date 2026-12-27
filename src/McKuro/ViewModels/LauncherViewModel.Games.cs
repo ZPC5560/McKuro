@@ -124,16 +124,16 @@ public sealed partial class LauncherViewModel
         var server = Punish.CurrentServerType;
         if (_launcherInfoLoader is null)
         {
-            Slideshows.Clear();
+            PunishSlideshows.Clear();
             OnPropertyChanged(nameof(HasPunishSlides));
             _loadedPunishInfoServer = server;
             return Task.CompletedTask;
         }
-        if (!force && _loadedPunishInfoServer == server && Slideshows.Count > 0)
+        if (!force && _loadedPunishInfoServer == server && PunishSlideshows.Count > 0)
             return Task.CompletedTask;
 
         var requestId = ++_punishInfoRequestId;
-        Slideshows.Clear();
+        PunishSlideshows.Clear();
         OnPropertyChanged(nameof(HasPunishSlides));
         PunishLauncherInfoLoad = LoadPunishLauncherInfoCoreAsync(server, requestId);
         return PunishLauncherInfoLoad;
@@ -146,10 +146,10 @@ public sealed partial class LauncherViewModel
             var info = await _launcherInfoLoader!(KuroGame.Punish, server, CancellationToken.None);
             if (requestId != _punishInfoRequestId || !IsPunishSelected || server != Punish.CurrentServerType)
                 return;
-            Slideshows.Clear();
+            PunishSlideshows.Clear();
             foreach (var slide in info?.Slideshow ?? [])
             {
-                if (!string.IsNullOrWhiteSpace(slide.Url)) Slideshows.Add(slide);
+                if (!string.IsNullOrWhiteSpace(slide.Url)) PunishSlideshows.Add(slide);
             }
             OnPropertyChanged(nameof(HasPunishSlides));
             _loadedPunishInfoServer = server;
