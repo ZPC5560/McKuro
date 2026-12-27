@@ -82,7 +82,7 @@
         <StackPanel Orientation="Horizontal" Spacing="8">
           <ic:FluentIcon Icon="CheckmarkCircle" IconVariant="Filled" IconSize="Size16"
                          VerticalAlignment="Center" Foreground="{DynamicResource McKuroSuccess}" />
-          <TextBlock Text="{loc:Localize Key=Launcher.VersionSelect.Hint}" FontSize="12"
+          <TextBlock x:Name="Hint" Text="{loc:Localize Key=Launcher.VersionSelect.Hint}" FontSize="12"
                      VerticalAlignment="Center" TextWrapping="Wrap"
                      Foreground="{DynamicResource SemiColorText1}" />
         </StackPanel>

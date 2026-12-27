@@ -23,7 +23,10 @@ public enum PunishRecordSource
     OfficialBundle,
     OfficialBundleAndPack,
     McKuroReceipt,
+    Manual,
 }
+
+public sealed record PunishVersionChoice(string Version, string? DetectedVersion, PunishRecordSource Source);
 
 internal sealed record PunishInstallation(string Version, PunishRecordSource Source);
 
@@ -106,9 +109,34 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         return await locator.AutoDiscoverVerifiedGameAsync(KuroGame.Punish, server, knownWavesRoot, configuredOfficialDir, ct).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<string>> GetKnownVersionsAsync(GameServerType server, CancellationToken ct = default)
+    {
+        var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false);
+        if (release is null) return [];
+        var versions = new List<string> { release.Version };
+        foreach (var patch in release.Pack.PatchConfig ?? [])
+        {
+            if (patch?.Version is { } version && ParseVersion(version) is { } parsed
+                && parsed < release.Remote && !versions.Contains(version))
+                versions.Add(version);
+        }
+        return versions;
+    }
+
+    public async Task<int> VerifyCurrentAsync(GameServerType server, string root, string version,
+        IProgress<DiffProgress> progress, CancellationToken ct)
+    {
+        PunishUpdatePlanner.CheckRoot(root, Profile.ExeName);
+        var release = await LoadFullReleaseAsync(server, ct).ConfigureAwait(false);
+        if (version != release.Version) throw new InvalidDataException("战双正式版已变化，请刷新版本列表");
+        var diff = await Task.Run(() => new UpdateInstaller().ComputeDiffCore(release.Manifest, root, null,
+            progress, ct, null, false, null, requireWholeFileMd5: true), ct).ConfigureAwait(false);
+        return diff.ToDownload.Count;
+    }
+
     /// <summary>只请求所选渠道的正式版索引，不探测 CDN 或加载文件清单。</summary>
     public async Task<PunishVersionResult> CheckAsync(
-        GameServerType server, string? root, CancellationToken ct = default)
+        GameServerType server, string? root, CancellationToken ct = default, PunishVersionChoice? choice = null)
     {
         var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false);
         if (release is null)
@@ -125,11 +153,12 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         {
             return new(PunishVersionStatus.NotInstalled, serverVersion);
         }
-        return await CheckLocalAsync(root, release, ct).ConfigureAwait(false);
+        return await CheckLocalAsync(root, release, ct, choice).ConfigureAwait(false);
     }
 
     // 版本检查、差分预检和执行时复核共用同一个本地判定；复核不会再次请求远端索引。
-    private async Task<PunishVersionResult> CheckLocalAsync(string root, ReleaseIndex release, CancellationToken ct)
+    private async Task<PunishVersionResult> CheckLocalAsync(string root, ReleaseIndex release, CancellationToken ct,
+        PunishVersionChoice? choice = null)
     {
         ct.ThrowIfCancellationRequested();
         var serverVersion = release.Version;
@@ -141,6 +170,12 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
             result = await HasPendingInstallAsync(root, release.Channel.ResId, name, ct).ConfigureAwait(false)
                 ? new(PunishVersionStatus.OfficialInstallPending, serverVersion)
                 : await ReadInstalledVersionAsync(root, release, name, ct).ConfigureAwait(false);
+
+            // 只有启动页传入手动记录。差分预检与安装始终使用自动检测的版本。
+            if (choice is not null && result.Status != PunishVersionStatus.OfficialInstallPending
+                && choice.DetectedVersion == result.InstalledVersion && choice.Source == result.RecordSource
+                && ParseVersion(choice.Version) is { } selected && selected <= release.Remote)
+                result = CompareInstalled(release, choice.Version, PunishRecordSource.Manual);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
         {

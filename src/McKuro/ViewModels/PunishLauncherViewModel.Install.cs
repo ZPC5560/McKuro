@@ -26,6 +26,7 @@ public sealed partial class PunishLauncherViewModel
     partial void OnIsCheckingChanged(bool value)
     {
         OnPropertyChanged(nameof(CanCheck));
+        OnPropertyChanged(nameof(CanSelectVersion));
         OnPropertyChanged(nameof(CanLaunchPunish));
     }
     partial void OnIsPreparingChanged(bool value) => NotifyInstallState();
@@ -35,6 +36,7 @@ public sealed partial class PunishLauncherViewModel
     {
         OnPropertyChanged(nameof(ShowStop));
         OnPropertyChanged(nameof(CanCheck));
+        OnPropertyChanged(nameof(CanSelectVersion));
         OnPropertyChanged(nameof(CanConfirmCopy));
         OnPropertyChanged(nameof(CanLaunchPunish));
     }

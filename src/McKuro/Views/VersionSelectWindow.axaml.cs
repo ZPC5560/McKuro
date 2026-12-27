@@ -30,7 +30,7 @@ public partial class VersionSelectWindow : Window
     public static async Task<(string? Version, bool Verify)> ShowAsync(
         Window? owner,
         Func<Task<IReadOnlyList<string>>> refresher,
-        string? current)
+        string? current, bool verifyLatestOnly = false)
     {
         IReadOnlyList<string> initial;
         try
@@ -43,6 +43,11 @@ public partial class VersionSelectWindow : Window
         }
 
         var window = new VersionSelectWindow();
+        if (verifyLatestOnly)
+        {
+            window.VersionBox.SelectionChanged += (_, _) => window.UpdateVerifyButton();
+            window._verifyLatestOnly = true;
+        }
         // 默认选中当前本地记录:它不在候选里时会被补进列表(下拉不可编辑,不能再靠手输兜底)
         window.ApplyCandidates(initial, current);
 
@@ -106,12 +111,26 @@ public partial class VersionSelectWindow : Window
     /// </summary>
     private void ApplyCandidates(IReadOnlyList<string> candidates, string? selected = null)
     {
+        if (_verifyLatestOnly)
+        {
+            Hint.Text = LanguageService.Get(candidates.Count == 0 ? "Launcher.Punish.Failed" : "Launcher.Punish.VersionHint");
+            if (selected is not null && !candidates.Contains(selected)) selected = null;
+        }
         var (items, index) = VersionCandidateList.Build(candidates, selected);
         VersionBox.ItemsSource = items;
         VersionBox.SelectedIndex = index;
         // 无候选时禁用确认键:否则会带着 null 版本号关闭对话框
         var hasChoice = items.Count > 0;
         SkipButton.IsEnabled = hasChoice;
-        VerifyButton.IsEnabled = hasChoice;
+        _latest = candidates.Count > 0 ? candidates[0] : null;
+        UpdateVerifyButton();
+    }
+
+    private bool _verifyLatestOnly;
+    private string? _latest;
+
+    private void UpdateVerifyButton()
+    {
+        VerifyButton.IsEnabled = CurrentText() is { } version && (!_verifyLatestOnly || version == _latest);
     }
 }

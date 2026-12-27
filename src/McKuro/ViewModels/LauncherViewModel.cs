@@ -2292,29 +2292,6 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private void OpenGameFolder()
-    {
-        CloseGameMenu();
-        if (!IsPunishSelected && !NativeGameManagementSupported)
-        {
-            StatusText = PlatformGameNotice;
-            return;
-        }
-        var root = IsPunishSelected ? Punish.GameRootDir : AppServices.Paths.GameRootDir;
-        if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
-        {
-            if (!AppServices.OpenInFileManager(root))
-            {
-                SetMenuStatus(LanguageService.Format("Launcher.OpenDirFailed"));
-            }
-        }
-        else
-        {
-            SetMenuStatus(LanguageService.Format("Launcher.NoGameDir"));
-        }
-    }
-
     internal static string FormatSize(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB"];

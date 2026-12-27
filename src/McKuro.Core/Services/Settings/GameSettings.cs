@@ -26,12 +26,32 @@ public sealed class PunishGameSettings : GameSettings
     [JsonInclude]
     internal Dictionary<GameServerType, string> ChannelDirectories { get; set => field = value ?? []; } = [];
 
+    [JsonInclude]
+    internal Dictionary<GameServerType, PunishVersionChoice> VersionChoices { get; set; } = [];
+
+    [JsonIgnore]
+    public PunishVersionChoice? VersionChoice
+    {
+        get => VersionChoices.GetValueOrDefault(ServerType);
+        set
+        {
+            var choices = new Dictionary<GameServerType, PunishVersionChoice>(VersionChoices);
+            if (value is null) choices.Remove(ServerType);
+            else choices[ServerType] = value;
+            VersionChoices = choices;
+        }
+    }
+
     // 目录只保存到映射中,避免反序列化属性顺序影响目录所属渠道。
     [JsonIgnore]
     public override string GameRootDir
     {
         get => ChannelDirectories.GetValueOrDefault(ServerType) ?? "";
         // 后台保存可能正在枚举旧映射，切换目录时不要就地改写它。
-        set => ChannelDirectories = new(ChannelDirectories) { [ServerType] = value };
+        set
+        {
+            if (GameRootDir != value) VersionChoice = null;
+            ChannelDirectories = new(ChannelDirectories) { [ServerType] = value };
+        }
     }
 }

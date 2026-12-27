@@ -1,4 +1,3 @@
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -14,7 +13,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     private readonly ISettingsService _settings;
     private readonly PunishVersionProbe _probe;
     private readonly GameServerType[] _channels;
-    private GameSettings Profile => _settings.Current.ForGame(KuroGame.Punish);
+    private PunishGameSettings Profile => (PunishGameSettings)_settings.Current.ForGame(KuroGame.Punish);
     private CancellationTokenSource? _pending;
     private int _selectionGeneration;
     private bool _active;
@@ -124,7 +123,9 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     private bool HasExecutable => HasDirectory && File.Exists(Path.Combine(GameRootDir, _probe.Profile.ExeName));
     public bool CanLaunchPunish => _installer is not null && !IsInstalling && !IsChecking && !IsPunishLaunching
         && ChannelIndex >= 0 && HasExecutable;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish))] private bool _isPunishLaunching;
+    public bool CanSelectVersion => CanCheck && !IsPunishLaunching && ChannelIndex >= 0 && HasExecutable && !_pendingOfficialInstall;
+    private bool _pendingOfficialInstall;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish), nameof(CanSelectVersion))] private bool _isPunishLaunching;
 
     [RelayCommand]
     private void LaunchPunish()
@@ -174,6 +175,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(GameRootDir));
         OnPropertyChanged(nameof(HasDirectory));
+        OnPropertyChanged(nameof(CanSelectVersion));
         OnPropertyChanged(nameof(CanLaunchPunish));
         OnPropertyChanged(nameof(ShowInstall));
         OnPropertyChanged(nameof(ShowLocateNotice));
@@ -226,30 +228,72 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         _ = CheckVersionAsync(interactive: false);
     }
 
-    [RelayCommand]
-    private async Task BrowseAsync()
-    {
-        if (!_active || IsInstalling || ChannelIndex < 0 || Avalonia.Application.Current?.ApplicationLifetime is not
-            Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner }) return;
+    internal Func<Func<Task<IReadOnlyList<string>>>, string?, Task<(string? Version, bool Verify)>> PickVersion { get; init; }
+        = (reload, current) => Views.VersionSelectWindow.ShowAsync(
+            (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow,
+            reload, current, verifyLatestOnly: true);
 
+    internal async Task SelectVersionAsync()
+    {
+        if (!_active || !CanSelectVersion) return;
         var generation = _selectionGeneration;
         var server = Profile.ServerType;
-        bool StillSelected() => _active && generation == _selectionGeneration && server == Profile.ServerType;
+        var root = GameRootDir;
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        IsChecking = true;
+        bool Current() => _pending == request && _active && generation == _selectionGeneration
+            && server == Profile.ServerType && root == GameRootDir && HasExecutable;
         try
         {
-            var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            IReadOnlyList<string> versions = [];
+            async Task<IReadOnlyList<string>> Reload()
+                => versions = await _probe.GetKnownVersionsAsync(server, request.Token);
+            var (version, verify) = await PickVersion(Reload, InstalledVersion);
+            if (!Current() || version is null || IsPunishLaunching || ShowStop) return;
+            if (!versions.Contains(version))
             {
-                Title = LanguageService.Get("Launcher.Punish.PickFolder"), AllowMultiple = false,
-            });
-            if (StillSelected() && folders.Count > 0 && folders[0].TryGetLocalPath() is { } root)
+                Status = LanguageService.Get("Launcher.Punish.Failed");
+                return;
+            }
+            if (verify)
             {
-                SetDirectory(root);
+                if (version != versions[0]) return;
+                Status = LanguageService.Get("Launcher.Checking");
+                var progress = new Progress<DiffProgress>(p =>
+                {
+                    if (Current()) Status = LanguageService.Format("Launcher.Verifying", p.Checked, p.Total);
+                });
+                var missing = await _probe.VerifyCurrentAsync(server, root, version, progress, request.Token);
+                if (!Current()) return;
+                if (missing > 0)
+                {
+                    Status = LanguageService.Format("Launcher.Punish.VerifyMismatch", missing);
+                    return;
+                }
+            }
+            var choice = Profile.VersionChoice;
+            Profile.VersionChoice = choice is null
+                ? new(version, InstalledVersion, _recordSource)
+                : choice with { Version = version };
+            if (Profile.VersionChoice.DetectedVersion == version) Profile.VersionChoice = null;
+            _settings.Save();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            if (Current()) Status = LanguageService.Format("Launcher.CheckFailedWith", ex.Message);
+            return;
+        }
+        finally
+        {
+            if (_pending == request)
+            {
+                _pending = null;
+                IsChecking = false;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            if (StillSelected()) Status = LanguageService.Get("Launcher.Punish.FolderError");
-        }
+        await CheckVersionAsync(interactive: true);
     }
 
     [RelayCommand]
@@ -332,9 +376,16 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         var root = GameRootDir;
         try
         {
-            var result = await _probe.CheckAsync(server, root, request.Token);
+            var result = await _probe.CheckAsync(server, root, request.Token, Profile.VersionChoice);
             // 同一渠道也可能 A → B → A；取消只减少请求，结果归属以本轮对象为准。
             if (_pending != request || server != Profile.ServerType || root != GameRootDir) return;
+            _pendingOfficialInstall = result.Status == PunishVersionStatus.OfficialInstallPending;
+            if (Profile.VersionChoice is not null && result.Status != PunishVersionStatus.Failed
+                && result.RecordSource != PunishRecordSource.Manual)
+            {
+                Profile.VersionChoice = null;
+                _settings.Save();
+            }
             ServerVersion = result.ServerVersion ?? "—";
             SetLocalVersion(result.InstalledVersion, result.RecordSource);
             if (result.Status == PunishVersionStatus.UpdateAvailable || result.PredownloadVersion is not null)
@@ -358,7 +409,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 PunishVersionStatus.Newer => LanguageService.Get("Launcher.Punish.Newer"),
                 _ => LanguageService.Get("Launcher.Punish.Failed"),
             };
-            if (result.Status == PunishVersionStatus.UpdateAvailable)
+            if (result.Status == PunishVersionStatus.UpdateAvailable && result.RecordSource != PunishRecordSource.Manual)
             {
                 _updateTarget = (server, root);
                 OnPropertyChanged(nameof(ShowUpdatePreview));

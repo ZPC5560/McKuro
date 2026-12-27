@@ -397,6 +397,100 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task PunishSelectVersion_DialogReloadsAndOnlyVerifiesCurrentRelease()
+    {
+        LanguageService.Load("zh-Hans");
+        var owner = new Window();
+        try
+        {
+            owner.Show();
+            IReadOnlyList<string> versions = [];
+            var result = VersionSelectWindow.ShowAsync(owner, () => Task.FromResult(versions), "4.9.0", verifyLatestOnly: true);
+            var dialog = Assert.Single(owner.OwnedWindows.OfType<VersionSelectWindow>());
+            var verify = dialog.FindControl<Button>("VerifyButton")!;
+            var skip = dialog.FindControl<Button>("SkipButton")!;
+            Assert.False(verify.IsEnabled);
+            Assert.False(skip.IsEnabled);
+            versions = ["7.0.0", "4.9.0"];
+            Click(dialog, dialog.FindControl<Button>("ReloadButton")!);
+            var box = dialog.FindControl<ComboBox>("VersionBox")!;
+            Assert.Equal("4.9.0", box.SelectedItem);
+            Assert.False(verify.IsEnabled);
+            Assert.True(skip.IsEnabled);
+            box.SelectedIndex = 0;
+            Assert.True(verify.IsEnabled);
+            Click(dialog, skip);
+            Assert.Equal(("7.0.0", false), await result);
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task PunishSelectVersion_SkipsFileScanAndPersistsOnlyForCurrentChannelAndDirectory()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanSelectVersion);
+        ui.Handler.Predownload = """{"resourcePacks":{"default":{"version":"7.1.0"}}}""";
+        ui.VersionSelection = ("7.0.0", false);
+        Click(ui.Window, ui.View.FindControl<Button>("LauncherMenuButton")!);
+        ui.Window.UpdateLayout();
+        var button = ui.View.FindControl<Button>("PunishSelectVersionButton")!;
+        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        Click(ui.Window, button);
+        await ui.Launcher.SelectPunishVersionCommand.ExecutionTask!;
+        Assert.False(ui.Launcher.IsGameMenuOpen);
+        Assert.Equal(["7.0.0", "4.9.0"], ui.Versions);
+        Assert.Equal("7.0.0", ui.Page.LocalVersion);
+        Assert.False(ui.Page.ShowUpdatePreview);
+        Assert.Equal("7.1.0", ui.Page.VersionCard!.Target);
+        Assert.Equal(0, ui.Handler.ManifestCount);
+        Assert.Equal(0, ui.Updater.CheckCalls);
+        Assert.Contains("4.9.0", File.ReadAllText(Path.Combine(ui.Root, "launcherDownloadConfig", "default.json")), StringComparison.Ordinal);
+        var saved = new SettingsService(Path.GetDirectoryName(ui.SettingsPath)!);
+        var profile = Assert.IsType<PunishGameSettings>(saved.Current.ForGame(KuroGame.Punish));
+        Assert.Equal("7.0.0", profile.VersionChoice!.Version);
+        profile.ServerType = GameServerType.Tw;
+        Assert.Null(profile.VersionChoice);
+        profile.ServerType = GameServerType.Official;
+        Assert.Equal("7.0.0", profile.VersionChoice!.Version);
+        profile.GameRootDir = ui.Parent.FullName;
+        Assert.Null(profile.VersionChoice);
+        AddOfficialRecords(ui.Root, "5.0.0");
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Assert.Equal("5.0.0", ui.Page.LocalVersion);
+    }
+
+    [AvaloniaFact]
+    public async Task PunishSelectVersion_VerifyChecksFilesAndRejectsLateChoices()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanSelectVersion);
+        ui.VersionSelection = ("7.0.0", true);
+        await ui.Launcher.SelectPunishVersionCommand.ExecuteAsync(null);
+        Assert.Equal(1, ui.Handler.ManifestCount);
+        Assert.Equal("4.9.0", ui.Page.LocalVersion);
+        Assert.Equal(LanguageService.Format("Launcher.Punish.VerifyMismatch", 2), ui.Page.Status);
+        File.WriteAllText(Path.Combine(ui.Root, "PGR.exe"), "abc");
+        File.WriteAllText(Path.Combine(ui.Root, "extra.bin"), "hello");
+        await ui.Launcher.SelectPunishVersionCommand.ExecuteAsync(null);
+        Assert.Equal("7.0.0", ui.Page.LocalVersion);
+
+        ui.VersionSelection = ("4.9.0", false);
+        ui.Handler.DelayNextIndex = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delay = ui.Handler.DelayNextIndex;
+        var selection = ui.Launcher.SelectPunishVersionCommand.ExecuteAsync(null);
+        Assert.False(ui.Page.CanSelectVersion);
+        ui.Page.ChannelIndex = 3;
+        delay.SetResult();
+        await selection;
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        Assert.Null(ui.Page.InstalledVersion);
+        ui.Page.ChannelIndex = 0;
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        Assert.Equal("7.0.0", ui.Page.LocalVersion);
+    }
+
     private sealed class CopyUi : IAsyncDisposable
     {
         private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory("McKuro-copy-ui-");
@@ -414,6 +508,8 @@ public sealed class LauncherPredownloadUiTests
         internal string SettingsPath => Path.Combine(_temp.FullName, "profile", "settings.json");
         internal TaskCompletionSource<string?>? Picker;
         internal int Picks;
+        internal (string? Version, bool Verify) VersionSelection;
+        internal IReadOnlyList<string>? Versions;
         internal Button Prepare => View.FindControl<Button>("PunishPrepareCopyButton")!;
         internal Button Confirm => View.FindControl<Button>("PunishConfirmCopyButton")!;
         internal TextBlock Summary => View.FindControl<TextBlock>("PunishCopyPlan")!;
@@ -443,6 +539,11 @@ public sealed class LauncherPredownloadUiTests
             var installer = withInstaller ? new PunishFullInstaller(probe, new DownloadEngine(_http), new UpdateInstaller(), settings) : null;
             Page = new PunishLauncherViewModel(settings, probe, installer)
             {
+                PickVersion = async (reload, _) =>
+                {
+                    Versions = await reload();
+                    return VersionSelection;
+                },
                 PickInstallFolder = () =>
                 {
                     Picks++;
@@ -1360,11 +1461,14 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(check.IsEffectivelyVisible && check.Bounds.Width > 0);
             var actions = view.GetVisualDescendants().OfType<Button>()
                 .Where(b => b.Classes.Contains("menuItem") && b.IsEffectivelyVisible).ToList();
-            Assert.Equal(6, actions.Count);
-            Assert.Contains(actions, b => b.Command == vm.OpenGameResourceCommand);
-            Assert.Contains(actions, b => b.Command == vm.CreateDesktopShortcutCommand);
-            Assert.Contains(actions, b => b.Command == vm.ForceExitGameCommand && !b.IsEffectivelyEnabled);
-            Assert.DoesNotContain(actions, b => b.Command == vm.RepairGameFromMenuCommand);
+            Assert.Collection(actions,
+                b => Assert.Same(vm.CheckPunishFromMenuCommand, b.Command),
+                b => Assert.Same(vm.SelectPunishVersionCommand, b.Command),
+                b => Assert.Same(vm.OpenGameResourceCommand, b.Command),
+                b => Assert.Same(vm.CreateDesktopShortcutCommand, b.Command),
+                b => Assert.Same(vm.ForceExitGameCommand, b.Command));
+            Assert.False(actions[1].IsEffectivelyEnabled);
+            Assert.False(actions[4].IsEffectivelyEnabled);
             Assert.False(view.FindControl<Button>("LaunchGameButton")!.IsEffectivelyVisible);
             Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
             Assert.Equal(4, page.ChannelNames.Count);

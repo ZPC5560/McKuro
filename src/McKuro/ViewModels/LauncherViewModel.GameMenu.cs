@@ -25,11 +25,11 @@ public sealed partial class LauncherViewModel
     }
 
     [RelayCommand]
-    private async Task BrowsePunishFromMenuAsync()
+    private async Task SelectPunishVersionAsync()
     {
-        if (!IsPunishSelected || !Punish.CanCheck) return;
+        if (!IsPunishSelected || IsOperationRunning || !Punish.CanSelectVersion) return;
         CloseGameMenu();
-        await Punish.BrowseCommand.ExecuteAsync(null);
+        await Punish.SelectVersionAsync();
     }
 
     private void SetMenuStatus(string text)

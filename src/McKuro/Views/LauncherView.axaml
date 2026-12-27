@@ -338,11 +338,9 @@
                                             IsEnabled="{Binding Punish.CanCheck}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckUpdate}" FontSize="12" />
                                     </Button>
-                                    <Button Classes="menuItem" Command="{Binding BrowsePunishFromMenuCommand}" IsEnabled="{Binding Punish.CanCheck}">
-                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.Locate}" FontSize="12" />
-                                    </Button>
-                                    <Button Classes="menuItem" Command="{Binding OpenGameFolderCommand}" IsEnabled="{Binding Punish.HasDirectory}">
-                                        <TextBlock Text="{loc:Localize Key=Launcher.Resource.OpenFolder}" FontSize="12" />
+                                    <Button x:Name="PunishSelectVersionButton" Classes="menuItem" Command="{Binding SelectPunishVersionCommand}"
+                                            IsEnabled="{Binding Punish.CanSelectVersion}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.SelectVersion}" FontSize="12" />
                                     </Button>
                                 </StackPanel>
                                 <!-- 游戏资源:分类体积(同心圆)+ 设备信息。
