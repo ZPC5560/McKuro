@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Models.Guide;
 using McKuro.Core.Models.Roles;
 using McKuro.Core.Services.Guide;
@@ -692,7 +693,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     {
         _messenger = messenger;
         IsPunishSelected = AppServices.Settings.Current.SelectedGame == 1;
-        Punish = punish ?? new PunishRolesViewModel(AppServices.Kuro, () => AppServices.KuroAccounts.Current,
+        Punish = punish ?? new PunishRolesViewModel(AppServices.Kuro, () => AppServices.KuroAccounts.ForGame(KuroGame.Punish),
             AppServices.Wiki, messenger, AppServices.PunishCommanders);
         TokenText = AppServices.Settings.Current.KujiequToken;
         RoleIdText = AppServices.Settings.Current.RoleId;
@@ -728,7 +729,7 @@ public sealed partial class RolesViewModel : ViewModelBase
     }
 
     /// <summary>当前库街区账号 ID(用于校验缓存归属;未登录为空)。</summary>
-    private static string CurrentAccountId => AppServices.KuroAccounts.Current?.UserId ?? "";
+    private static string CurrentAccountId => AppServices.KuroAccounts.ForGame(KuroGame.Waves)?.UserId ?? "";
 
     partial void OnTokenTextChanged(string value) => AppServices.Settings.Current.KujiequToken = value;
 

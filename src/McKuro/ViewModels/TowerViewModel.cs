@@ -4,6 +4,7 @@ using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Tower;
 using McKuro.Services;
@@ -364,7 +365,7 @@ public sealed partial class TowerViewModel : ViewModelBase
         PunishChallengeStatus = LanguageService.Get("Tower.Punish.Loading");
         try
         {
-            var account = AppServices.KuroAccounts.Current;
+            var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
             if (account is null)
             {
                 PunishChallengeStatus = LanguageService.Get("Punish.ProgressLoginHint");
@@ -1356,7 +1357,7 @@ public sealed partial class TowerViewModel : ViewModelBase
     /// 不含角色 ID:切号时角色 ID 会先清空、稍后由账号页回填,带上它会让一次切号触发两次重拉。
     /// </summary>
     private static string CurrentLoadKey()
-        => AppServices.KuroAccounts.Current?.UserId ?? "";
+        => AppServices.KuroAccounts.ForGame(KuroGame.Waves)?.UserId ?? "";
 
     /// <summary>上次发起加载时的账号键(与当前不同则跳过 60 秒节流)。</summary>
     private string? _lastLoadedKey;

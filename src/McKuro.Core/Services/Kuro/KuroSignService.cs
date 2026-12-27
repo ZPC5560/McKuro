@@ -30,15 +30,17 @@ public sealed class KuroSignService
         _logger = logger ?? NullLogger<KuroSignService>.Instance;
     }
 
-    /// <summary>对单个账号执行全部已支持游戏的签到(鸣潮 + 战双)。</summary>
-    public async Task<SignResultSummary> SignAllGamesAsync(KuroAccount account, CancellationToken ct = default)
+    /// <summary>仅对调用方明确指定的游戏与账号组合签到。</summary>
+    public async Task<SignResultSummary> SignAsync(IEnumerable<(KuroGameType Game, KuroAccount Account)> targets,
+        CancellationToken ct = default)
     {
         var success = 0;
         var failed = 0;
         var total = 0;
 
-        foreach (var gameId in new[] { (int)KuroGameType.Waves, (int)KuroGameType.Punish })
+        foreach (var (game, account) in targets)
         {
+            var gameId = (int)game;
             ct.ThrowIfCancellationRequested();
             GamerRoil? roles;
             try

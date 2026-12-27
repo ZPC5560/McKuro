@@ -1,3 +1,4 @@
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
 using McKuro.Services;
 
@@ -14,6 +15,26 @@ namespace McKuro.Tests;
 /// </summary>
 public class NotificationPreferencesTests
 {
+    [Fact]
+    public void PunishNotifications_RespectTheirOwnSwitches_GameAndMaster()
+    {
+        var settings = new AppSettings { NotifLoginEnabled = false, PunishNotifActivityEnabled = false };
+        bool Enabled(NotificationKind kind) => NotificationPreferences.IsEnabled(settings, kind, KuroGame.Punish);
+        Assert.True(Enabled(NotificationKind.AccountSession));
+        Assert.False(Enabled(NotificationKind.ActivityEnding));
+        Assert.False(Enabled(NotificationKind.WeeklyBoss));
+        Assert.False(Enabled(NotificationKind.TowerEnding));
+        Assert.False(Enabled(NotificationKind.SerumFull));
+        settings.PunishNotifSerumEnabled = true;
+        Assert.True(Enabled(NotificationKind.SerumFull));
+        Assert.False(NotificationPreferences.IsEnabled(settings, NotificationKind.SerumFull, KuroGame.Waves));
+        settings.PunishGameEnabled = false;
+        Assert.False(Enabled(NotificationKind.DailyLiveness));
+        settings.PunishGameEnabled = true;
+        settings.NotifEnabled = false;
+        Assert.False(Enabled(NotificationKind.SerumFull));
+    }
+
     /// <summary>各类提醒(与设置页二级菜单里的开关一一对应)。</summary>
     public static TheoryData<NotificationKind> AllKinds =>
     [

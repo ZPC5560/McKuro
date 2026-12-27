@@ -1,6 +1,6 @@
 using Avalonia.Threading;
 using McKuro.Core.Services.Notification;
-using McKuro.Core.Services.Settings;
+using McKuro.Core.Services.Game;
 
 namespace McKuro.Services;
 
@@ -17,6 +17,7 @@ public enum NotificationKind
     DailyLiveness,
     /// <summary>深塔/海墟/矩阵赛季临期(逆境深塔 / 冥歌海墟 / 终焉矩阵结束前 3 天内)。</summary>
     TowerEnding,
+    SerumFull,
 }
 
 /// <summary>
@@ -41,9 +42,10 @@ public sealed class ReminderNotifier
     /// <summary>提醒触发(可在后台线程调用):去重通过后触发 <see cref="Raised"/>(已调度回 UI 线程)。
     /// 诊断(<c>McKuro_UI_HEARTBEAT=1</c>):打印「Raise 调用 → UI 线程实际派发」的延迟,
     /// 用于定位"通知过一会儿才显示"是卡在后台、卡在 UI 队列,还是卡在渲染。</summary>
-    public void Raise(string key, NotificationKind kind, string title, string message, string? navKey)
+    public void Raise(string key, NotificationKind kind, string title, string message, string? navKey,
+        KuroGame game = KuroGame.Waves)
     {
-        if (!IsKindEnabled(kind))
+        if (!NotificationPreferences.IsEnabled(AppServices.Settings.Current, kind, game))
         {
             return;
         }
@@ -51,7 +53,7 @@ public sealed class ReminderNotifier
         {
             return;
         }
-        var draft = new RaisedReminder(kind, title, message, navKey);
+        var draft = new RaisedReminder(kind, title, message, navKey, game);
         var raisedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         var diagnose = Environment.GetEnvironmentVariable("McKuro_UI_HEARTBEAT") == "1";
         if (diagnose)
@@ -88,16 +90,15 @@ public sealed class ReminderNotifier
     /// <summary>提醒已触发(悬浮通知弹出;参数为类别/标题/内容/前往页 key)。</summary>
     public event Action<RaisedReminder>? Raised;
 
-    private static bool IsKindEnabled(NotificationKind kind)
-        => NotificationPreferences.IsEnabled(kind);
 }
 
 /// <summary>一条已触发待展示的提醒。</summary>
-public sealed record RaisedReminder(NotificationKind Kind, string Title, string Message, string? NavKey);
+public sealed record RaisedReminder(NotificationKind Kind, string Title, string Message, string? NavKey, KuroGame Game);
 
 /// <summary>悬浮提醒卡片条目(主窗口右上角堆叠;8 秒自动消失,可手动关闭/前往)。</summary>
 public sealed partial class ReminderCardItem
 {
+    public KuroGame Game { get; init; }
     public required NotificationKind Kind { get; init; }
     public required string Title { get; init; }
     public required string Message { get; init; }
@@ -128,6 +129,7 @@ public sealed class NotificationKindIconConverter : Avalonia.Data.Converters.IVa
                 NotificationKind.ActivityEnding => FluentIcons.Common.Icon.CalendarStar,
                 NotificationKind.AccountSession => FluentIcons.Common.Icon.PersonCircle,
                 NotificationKind.WeeklyBoss => FluentIcons.Common.Icon.Trophy,
+                NotificationKind.SerumFull => FluentIcons.Common.Icon.Drop,
                 NotificationKind.DailyLiveness => FluentIcons.Common.Icon.Fire,
                 NotificationKind.TowerEnding => FluentIcons.Common.Icon.BuildingSkyscraper,
                 _ => FluentIcons.Common.Icon.Info,
@@ -153,7 +155,7 @@ public sealed class NotificationKindBrushConverter : Avalonia.Data.Converters.IV
                 NotificationKind.WeeklyBoss => Avalonia.Media.Color.Parse("#8B5CF6"),
                 NotificationKind.DailyLiveness => Avalonia.Media.Color.Parse("#F97316"),
                 // 深塔收尾:青蓝(与上面四个都拉开,一眼能分辨"赛季快刷新了")
-                NotificationKind.TowerEnding => Avalonia.Media.Color.Parse("#0EA5E9"),
+                NotificationKind.SerumFull or NotificationKind.TowerEnding => Avalonia.Media.Color.Parse("#0EA5E9"),
                 _ => Avalonia.Media.Color.Parse("#64748B"),
             }
             : Avalonia.Media.Color.Parse("#64748B");

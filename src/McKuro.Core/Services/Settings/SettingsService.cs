@@ -231,8 +231,11 @@ public sealed class AppSettings
 
     // ---------- 库街区登录与签到 ----------
 
-    /// <summary>已保存的库街区账号列表。</summary>
+    /// <summary>鸣潮库街区账号；沿用旧字段以保留已保存的登录态。</summary>
     public List<KuroAccount> KuroAccounts { get; set; } = [];
+
+    public List<KuroAccount> PunishKuroAccounts { get; set; } = [];
+    public string? CurrentPunishKuroUserId { get; set; }
 
     /// <summary>当前账号 UserId。</summary>
     public string CurrentKuroUserId { get; set; } = "";
@@ -311,6 +314,11 @@ public sealed class AppSettings
     /// </para>
     /// </summary>
     public bool NotifTowerEnabled { get; set; } = true;
+
+    public bool PunishNotifLoginEnabled { get; set; } = true;
+    public bool PunishNotifActivityEnabled { get; set; } = true;
+    public bool PunishNotifLivenessEnabled { get; set; } = true;
+    public bool PunishNotifSerumEnabled { get; set; }
 
     /// <summary>
     /// 启动时重置当天提醒台账(默认关)。
@@ -619,14 +627,14 @@ public sealed class SettingsService : ISettingsService
         {
             if (!File.Exists(_settingsPath))
             {
-                return new AppSettings();
+                return new AppSettings { CurrentPunishKuroUserId = "" };
             }
             json = File.ReadAllText(_settingsPath);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "读取设置失败,使用默认值: {Path}", _settingsPath);
-            return new AppSettings();
+            return new AppSettings { CurrentPunishKuroUserId = "" };
         }
 
         try
@@ -655,7 +663,7 @@ public sealed class SettingsService : ISettingsService
         {
             _logger.LogWarning(ex, "读取设置失败,使用默认值: {Path}", _settingsPath);
         }
-        return new AppSettings();
+        return new AppSettings { CurrentPunishKuroUserId = "" };
     }
 
     /// <summary>
@@ -690,6 +698,22 @@ public sealed class SettingsService : ISettingsService
         MigrateCloudAccounts(settings);
         MigrateAppUpdateRepo(settings);
         MigrateEnabledGames(settings);
+        if (settings.CurrentPunishKuroUserId is null)
+        {
+            // 旧版共用列表。仅启用战双时归给战双；双开时保留原鸣潮绑定，不自动跨游戏授权。
+            settings.CurrentPunishKuroUserId = "";
+            if (!settings.WavesGameEnabled)
+            {
+                settings.PunishKuroAccounts = settings.KuroAccounts;
+                settings.CurrentPunishKuroUserId = settings.CurrentKuroUserId;
+                settings.KuroAccounts = [];
+                settings.CurrentKuroUserId = "";
+                settings.KujiequToken = "";
+            }
+            settings.PunishNotifLoginEnabled = settings.NotifLoginEnabled;
+            settings.PunishNotifActivityEnabled = settings.NotifActivityEnabled;
+            settings.PunishNotifLivenessEnabled = settings.NotifLivenessEnabled;
+        }
         return settings;
     }
 

@@ -228,6 +228,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         finally { _applyingGlobalGameSwitch = false; }
         AppServices.Settings.Current.SelectedGame = targetIndex;
         AppServices.Settings.Save();
+        if (changed) NavAvatarPath = "";
         ApplyGameToAllPages(game, initialActiveOnly: false);
         if (changed)
             System.Console.Error.WriteLine($"MCKURO-GAME switched -> {(game == KuroGame.Punish ? "Punish" : "Waves")}");
@@ -300,6 +301,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             switch (nav.ViewModel)
             {
                 case HomeViewModel home: home.ApplyGlobalGame((int)game); break;
+                case SignViewModel sign: sign.ApplyGlobalGame(punish); break;
                 case AccountViewModel account: account.ApplyGlobalGame(punish); break;
                 case ActivityViewModel activity: activity.ApplyGlobalGame(punish); break;
                 case PlayTimeViewModel playTime: playTime.ApplyGlobalGame(punish); break;
@@ -322,6 +324,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         AppServices.Reminders.Raised += reminder => ShowReminderCard(new ReminderCardItem
         {
+            Game = reminder.Game,
             Kind = reminder.Kind,
             Title = reminder.Title,
             Message = reminder.Message,
@@ -343,7 +346,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             RemoveReminderCard(card);
             if (!string.IsNullOrWhiteSpace(navKey))
             {
-                NavigateToKey(navKey);
+                if (!IsGameEnabled(card.Game)) return;
+                if (SelectedGameIndex != (int)card.Game) SwitchGlobalGame(card.Game);
+                if (SelectedGameIndex == (int)card.Game) NavigateToKey(navKey);
             }
         };
         ReminderCards.Add(card);
@@ -428,8 +433,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // (头像属于角色:一个库街区账号可有多个角色,按账号缓存会在切角色时串头像 —— 见 HomeViewModel.ResolveAvatarAsync)。
         // 这里必须用同一个键,否则启动占位永远命中不了、离线时导航栏只能停在默认头像。
         // 旧版本曾按库街区 userId 落盘,故失败时再兜一次旧键,让升级用户的既有缓存仍可用。
-        var navAvatar = CachedAvatarFor(AppServices.Settings.Current.RoleId)
-            ?? CachedAvatarFor(AppServices.KuroAccounts.Current?.UserId);
+        var navAvatar = AppServices.Settings.Current.SelectedGame == 1 ? null
+            : CachedAvatarFor(AppServices.Settings.Current.RoleId) ?? CachedAvatarFor(AppServices.KuroAccounts.Current?.UserId);
         if (navAvatar is not null)
         {
             NavAvatarPath = navAvatar;

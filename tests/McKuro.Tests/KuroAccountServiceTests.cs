@@ -1,4 +1,5 @@
 using McKuro.Core.Models.Kuro;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -51,6 +52,100 @@ public class KuroAccountServiceTests : IDisposable
 
     private KuroAccountService CreateService()
         => new(new SettingsService(_dir, NullLogger<SettingsService>.Instance));
+
+    [Fact]
+    public void SeparateGames_KeepDifferentAccountsAndRoleBindingsAcrossRestart()
+    {
+        var settings = new SettingsService(_dir);
+        var service = new KuroAccountService(settings);
+        service.AddOrUpdate(NewAccount("waves", "123"));
+        settings.Current.RoleId = "w-role";
+        settings.Current.SelectedGame = 1;
+        Assert.Empty(service.GetAccounts());
+        Assert.Null(service.Current);
+        Assert.True(service.CanShare);
+        service.AddOrUpdate(NewAccount("punish", "123"));
+        Assert.False(service.CanShare);
+        settings.Current.PunishSelectedCommanderId = "punish|1|p-role";
+        settings.Save();
+
+        var restored = new SettingsService(_dir);
+        service = new KuroAccountService(restored);
+        Assert.Equal("punish", Assert.Single(service.GetAccounts()).UserId);
+        Assert.Equal("token-punish", service.Current!.Token);
+        Assert.Equal("waves", service.ForGame(KuroGame.Waves)!.UserId);
+        Assert.Equal("token-waves", restored.Current.KujiequToken);
+        service.Remove("punish");
+        Assert.Equal("", restored.Current.PunishSelectedCommanderId);
+        Assert.Equal("w-role", restored.Current.RoleId);
+        Assert.Equal("waves", service.OtherAccount!.UserId);
+    }
+
+    [Fact]
+    public void Share_RequiresTwoEnabledGames_AndDoesNotReplaceAnExistingLogin()
+    {
+        var settings = new SettingsService(_dir);
+        var service = new KuroAccountService(settings);
+        service.AddOrUpdate(NewAccount("42"));
+        settings.Current.SelectedGame = 1;
+        settings.Current.WavesGameEnabled = false;
+        Assert.Null(service.ShareOtherAccount());
+        settings.Current.WavesGameEnabled = true;
+        Assert.Equal("42", service.ShareOtherAccount()!.UserId);
+        Assert.NotSame(service.Current, service.OtherAccount);
+        service.AddOrUpdate(NewAccount("different"));
+        Assert.Null(service.ShareOtherAccount());
+        Assert.Equal("different", service.Current!.UserId);
+        Assert.Equal("42", service.OtherAccount!.UserId);
+    }
+
+    [Fact]
+    public void SameUid_RefreshesTokenOnlyWhenBothEnabled_AndLogoutIsLocal()
+    {
+        var settings = new SettingsService(_dir);
+        var service = new KuroAccountService(settings);
+        service.AddOrUpdate(NewAccount("42"));
+        settings.Current.SelectedGame = 1;
+        settings.Current.WavesGameEnabled = false;
+        Assert.False(service.CanShare);
+        Assert.Null(service.OtherAccount);
+        var login = NewAccount("42");
+        login.Token = "p-only";
+        service.AddOrUpdate(login);
+        Assert.Equal("token-42", settings.Current.KujiequToken);
+        settings.Current.WavesGameEnabled = true;
+        var refreshed = NewAccount("42");
+        refreshed.Token = "renewed";
+        service.AddOrUpdate(refreshed);
+        Assert.Equal("renewed", service.OtherAccount!.Token);
+        Assert.Equal("renewed", settings.Current.KujiequToken);
+        service.Remove("42");
+        Assert.Empty(service.GetAccounts());
+        Assert.True(service.CanShare);
+        Assert.Equal("42", service.OtherAccount.UserId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LegacyAccounts_MigrateOnce_WithoutImplicitSharing(bool waves)
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), $$"""
+            {"WavesGameEnabled":{{(waves ? "true" : "false")}},"PunishGameEnabled":true,
+             "KuroAccounts":[{"UserId":"old"}],"CurrentKuroUserId":"old","NotifActivityEnabled":false}
+            """);
+        var settings = new SettingsService(_dir);
+        Assert.False(settings.Current.PunishNotifActivityEnabled);
+        var service = new KuroAccountService(settings);
+        Assert.Equal("old", service.Current!.UserId);
+        Assert.Null(service.OtherAccount);
+        settings.Current.WavesGameEnabled = true;
+        settings.Current.SelectedGame = waves ? 1 : 0;
+        settings.Save();
+        var reloaded = CreateService();
+        Assert.Null(reloaded.Current);
+        Assert.Equal("old", reloaded.OtherAccount!.UserId);
+    }
 
     [Fact]
     public void AddOrUpdate_Makes_Account_Current()

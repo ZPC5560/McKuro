@@ -145,7 +145,7 @@ public sealed class TowerService
         // 若进入页面后日志没有新行,说明是该页面根本没重新拉(reload 触发问题),不是接口/缓存问题。
         _logger.LogInformation("Tower: 开始拉取{Scope}数据 {Time:HH:mm:ss.fff}",
             seasonOnly ? "赛季(深塔/矩阵/海墟)" : "深塔/海墟/全息/探索", DateTime.Now);
-        var account = _accounts.Current;
+        var account = _accounts.ForGame(KuroGame.Waves);
         if (account is null)
         {
             return Failed(CoreStrings.T("Core.Tower.NoLogin", "请先登录库街区账号"));
@@ -413,7 +413,7 @@ public sealed class TowerService
     /// </summary>
     public async Task<TowerSeasonSnapshot> GetSeasonSnapshotAsync(CancellationToken ct = default)
     {
-        var account = _accounts.Current;
+        var account = _accounts.ForGame(KuroGame.Waves);
         if (account is null)
         {
             return new TowerSeasonSnapshot(null, null, null, CoreStrings.T("Core.Tower.NoLogin", "请先登录库街区账号"), "");

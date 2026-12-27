@@ -1,3 +1,5 @@
+using McKuro.Core.Models.Kuro;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
 using McKuro.Services;
 using Microsoft.Extensions.Logging;
@@ -69,13 +71,13 @@ public sealed class DailyTaskScheduler : IDisposable
     private async Task TryRunDailySignAsync(CancellationToken ct)
     {
         var settings = AppServices.Settings.Current;
-        var account = AppServices.KuroAccounts.Current;
-        if (account is null)
-        {
-            return;
-        }
-
-        if (!settings.AutoSignEnabled)
+        if (!settings.AutoSignEnabled) return;
+        var targets = new List<(KuroGameType, KuroAccount)>();
+        if (AppServices.KuroAccounts.ForGame(KuroGame.Waves) is { } waves)
+            targets.Add((KuroGameType.Waves, waves));
+        if (AppServices.KuroAccounts.ForGame(KuroGame.Punish) is { } punish)
+            targets.Add((KuroGameType.Punish, punish));
+        if (targets.Count == 0)
         {
             return;
         }
@@ -91,7 +93,7 @@ public sealed class DailyTaskScheduler : IDisposable
         AppServices.Settings.Save();
         System.Console.Error.WriteLine("MCKURO-DAILY auto: start sign");
 
-        await AppServices.KuroSign.SignAllGamesAsync(account, ct).ConfigureAwait(false);
+        await AppServices.KuroSign.SignAsync(targets, ct).ConfigureAwait(false);
         System.Console.Error.WriteLine("MCKURO-DAILY auto: done");
     }
 

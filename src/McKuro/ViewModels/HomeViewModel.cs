@@ -478,7 +478,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     private IKuroClient PunishKuro => TestKuroClient ?? AppServices.Kuro;
     private PunishCommanderService PunishCommandersSvc => TestCommanderService ?? AppServices.PunishCommanders;
     private LocalPunishDailyService LocalPunishSvc => TestLocalPunishService ?? AppServices.LocalPunishDaily;
-    private KuroAccount? CurrentPunishAccount => TestAccount ?? AppServices.KuroAccounts.Current;
+    private KuroAccount? CurrentPunishAccount => TestAccount ?? AppServices.KuroAccounts.ForGame(KuroGame.Punish);
 
     private int _appliedGameIndex = -1;
 
@@ -1596,7 +1596,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         var roleId = separator > 0 ? boundKey[(separator + 1)..] : _autoShownRole.RoleId;
         var key = !string.IsNullOrWhiteSpace(roleId)
             ? roleId
-            : AppServices.KuroAccounts.Current?.UserId;
+            : AppServices.KuroAccounts.ForGame(KuroGame.Waves)?.UserId;
         if (string.IsNullOrEmpty(key))
         {
             return;
@@ -1627,7 +1627,7 @@ public sealed partial class HomeViewModel : ViewModelBase
                 // 本地启动器 SDK 的数据不带头像 URL:从库街区 gamer 角色列表补齐。
                 // 必须按 roleId 命中当前展示的那个角色:直接取 [0] 会在多角色账号上拿错头像,
                 // 而当前库街区账号名下没有这个角色时(绑定的是别的账号)宁可不换,避免串号。
-                var account = AppServices.KuroAccounts.Current;
+                var account = AppServices.KuroAccounts.ForGame(KuroGame.Waves);
                 if (account is null)
                 {
                     return;

@@ -41,6 +41,7 @@ public partial class App : Application
     {
         try
         {
+            var game = AppServices.Settings.Current.SelectedGame == 1 ? KuroGameType.Punish : KuroGameType.Waves;
             var account = AppServices.KuroAccounts.Current;
             if (account is null)
             {
@@ -59,7 +60,7 @@ public partial class App : Application
             }
 
             var gamer = await AppServices.Kuro
-                .GetGamerAsync(account, (int)KuroGameType.Waves)
+                .GetGamerAsync(account, (int)game)
                 .ConfigureAwait(false);
 
             var probe = AccountLoginStateLogic.ProbeKuroSession(gamer);

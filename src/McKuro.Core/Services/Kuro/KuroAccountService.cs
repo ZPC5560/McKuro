@@ -1,4 +1,5 @@
 using McKuro.Core.Models.Kuro;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
 
 namespace McKuro.Core.Services.Kuro;
@@ -13,49 +14,83 @@ public sealed class KuroAccountService
         _settings = settings;
     }
 
-    /// <summary>所有已保存账号。</summary>
-    public IReadOnlyList<KuroAccount> GetAccounts() => _settings.Current.KuroAccounts;
+    public KuroGame SelectedGame => _settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
 
-    /// <summary>当前账号(登录态);DeviceId 自动统一为稳定设备 ID。</summary>
+    private List<KuroAccount> Accounts(KuroGame game) => game == KuroGame.Punish
+        ? _settings.Current.PunishKuroAccounts : _settings.Current.KuroAccounts;
+
+    public IReadOnlyList<KuroAccount> GetAccounts() => Accounts(SelectedGame);
+
+    public KuroAccount? ForGame(KuroGame game)
+    {
+        var settings = _settings.Current;
+        if (!(game == KuroGame.Punish ? settings.PunishGameEnabled : settings.WavesGameEnabled)) return null;
+        var id = game == KuroGame.Punish ? settings.CurrentPunishKuroUserId : settings.CurrentKuroUserId;
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        var account = Accounts(game).FirstOrDefault(a => a.UserId == id);
+        if (account is not null) EnsureStableDeviceId(account);
+        return account;
+    }
+
     public KuroAccount? Current
     {
-        get
-        {
-            var id = _settings.Current.CurrentKuroUserId;
-            if (string.IsNullOrEmpty(id))
-            {
-                return null;
-            }
-            var account = _settings.Current.KuroAccounts.FirstOrDefault(a => a.UserId == id);
-            if (account is not null)
-            {
-                EnsureStableDeviceId(account);
-            }
-            return account;
-        }
+        get => ForGame(SelectedGame);
         set
         {
-            _settings.Current.CurrentKuroUserId = value?.UserId ?? "";
+            var settings = _settings.Current;
+            if (SelectedGame == KuroGame.Punish)
+            {
+                if (settings.CurrentPunishKuroUserId != value?.UserId)
+                {
+                    settings.PunishSelectedCommanderId = "";
+                    if (settings.PunishHomeBoundCommanderId.StartsWith("cmd:", StringComparison.Ordinal))
+                        settings.PunishHomeBoundCommanderId = "";
+                }
+                settings.CurrentPunishKuroUserId = value is null ? "" : value.UserId;
+            }
+            else
+            {
+                if (settings.CurrentKuroUserId != value?.UserId) settings.RoleId = "";
+                settings.CurrentKuroUserId = value is null ? "" : value.UserId;
+                settings.KujiequToken = value is null ? "" : value.Token;
+            }
             _settings.Save();
         }
     }
 
-    /// <summary>添加或更新账号(DeviceId 统一为稳定设备 ID)。</summary>
+    public KuroAccount? OtherAccount => ForGame(SelectedGame == KuroGame.Punish ? KuroGame.Waves : KuroGame.Punish);
+
+    public bool CanShare => _settings.Current.WavesGameEnabled && _settings.Current.PunishGameEnabled
+        && Current is null && OtherAccount is { } other && !string.IsNullOrWhiteSpace(other.Token);
+
+    public KuroAccount? ShareOtherAccount()
+    {
+        if (!CanShare || OtherAccount is not { } source) return null;
+        var account = new KuroAccount
+        {
+            UserId = source.UserId, Token = source.Token, Mobile = source.Mobile,
+            Nickname = source.Nickname, DeviceId = source.DeviceId,
+        };
+        AddOrUpdate(account);
+        return account;
+    }
+
     public void AddOrUpdate(KuroAccount account)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(account.UserId);
         EnsureStableDeviceId(account);
-        var accounts = _settings.Current.KuroAccounts;
+        var accounts = Accounts(SelectedGame);
         var index = accounts.FindIndex(a => a.UserId == account.UserId);
-        if (index >= 0)
+        if (index >= 0) accounts[index] = account;
+        else accounts.Add(account);
+
+        // 同一 UID 重新登录时同步登录态，不改变另一款游戏的选中账号或角色。
+        if (OtherAccount is { } other && other.UserId == account.UserId)
         {
-            accounts[index] = account;
+            other.Token = account.Token;
+            if (SelectedGame == KuroGame.Punish) _settings.Current.KujiequToken = account.Token;
         }
-        else
-        {
-            accounts.Add(account);
-        }
-        _settings.Current.CurrentKuroUserId = account.UserId;
-        _settings.Save();
+        Current = account;
     }
 
     /// <summary>确保账号 DeviceId 为稳定设备 ID(空/变化时统一,避免 did 不稳定触发极验风控)。</summary>
@@ -78,12 +113,9 @@ public sealed class KuroAccountService
     /// <summary>移除账号。</summary>
     public void Remove(string userId)
     {
-        var accounts = _settings.Current.KuroAccounts;
-        accounts.RemoveAll(a => a.UserId == userId);
-        if (_settings.Current.CurrentKuroUserId == userId)
-        {
-            _settings.Current.CurrentKuroUserId = "";
-        }
-        _settings.Save();
+        var current = Current;
+        Accounts(SelectedGame).RemoveAll(a => a.UserId == userId);
+        if (current?.UserId == userId) Current = null;
+        else _settings.Save();
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Wiki;
 using McKuro.Core.Services.Kuro;
@@ -353,7 +354,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
     /// <summary>生产路径个人周期进度：当前库街区账号的共享选中指挥官（或默认指挥官）。</summary>
     private static async Task<PunishDailyData?> DefaultPunishProgressLoaderAsync(CancellationToken ct)
     {
-        var account = AppServices.KuroAccounts.Current;
+        var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
         if (account is null) return null;
         var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
         var selected = AppServices.PunishCommanders.SelectedFrom(commanders);
@@ -603,7 +604,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
 
     private static bool AppServicesHasLogin()
     {
-        try { return McKuro.Services.AppServices.KuroAccounts.Current is not null; }
+        try { return McKuro.Services.AppServices.KuroAccounts.ForGame(KuroGame.Punish) is not null; }
         catch { return false; }
     }
 

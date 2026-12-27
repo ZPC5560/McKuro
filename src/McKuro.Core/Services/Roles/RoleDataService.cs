@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Infrastructure;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Roles;
@@ -98,7 +99,7 @@ public sealed class RoleDataService : IRoleDataService
         try
         {
             await EnsurePublicIpAsync(ct).ConfigureAwait(false);
-            var deviceId = _accounts.Current?.DeviceId ?? Guid.NewGuid().ToString("N");
+            var deviceId = _accounts.ForGame(KuroGame.Waves)?.DeviceId ?? Guid.NewGuid().ToString("N");
 
             // 1. 通过角色列表接口确认角色条目存在,并取库街区 userId(requestToken 需要)
             //    (对齐 WutheringWavesTool: serverId/gameId 用固定官方值,只需条目 roleId + userId)
@@ -127,7 +128,7 @@ public sealed class RoleDataService : IRoleDataService
                     Message = CoreStrings.T("Core.Roles.RoleNotFound", "未找到该角色条目(请确认角色 ID 与当前账号一致)"),
                 };
             }
-            var userId = item.UserId ?? _accounts.Current?.UserId ?? "";
+            var userId = item.UserId ?? _accounts.ForGame(KuroGame.Waves)?.UserId ?? "";
 
             // 2. requestToken 换 B-At 令牌(对齐 WutheringWavesTool BaseTask.requestToken)
             var accessToken = await _api.GetAccessTokenAsync(
@@ -207,7 +208,7 @@ public sealed class RoleDataService : IRoleDataService
         try
         {
             await EnsurePublicIpAsync(ct).ConfigureAwait(false);
-            var deviceId = _accounts.Current?.DeviceId ?? Guid.NewGuid().ToString("N");
+            var deviceId = _accounts.ForGame(KuroGame.Waves)?.DeviceId ?? Guid.NewGuid().ToString("N");
 
             // 1. 复用在用的访问会话(列表同步后点击);会话须属于同一登录 token + 同一角色条目,
             //    否则(换号/换角色后)完整走 getGamer → requestToken
@@ -300,7 +301,7 @@ public sealed class RoleDataService : IRoleDataService
             _logger.LogWarning("未找到角色条目(角色 ID 与账号不匹配): roleId={RoleId}", roleId);
             return null;
         }
-        var userId = item.UserId ?? _accounts.Current?.UserId ?? "";
+        var userId = item.UserId ?? _accounts.ForGame(KuroGame.Waves)?.UserId ?? "";
         var accessToken = await _api.GetAccessTokenAsync(
             token, deviceId, roleId, userId, "android", ct).ConfigureAwait(false);
         if (string.IsNullOrEmpty(accessToken))

@@ -66,13 +66,32 @@ public sealed partial class SettingsViewModel : ViewModelBase
         else settings.PunishGameEnabled = enabled;
         AppServices.Settings.Save();
         NotifyGameAvailabilityBindings();
+        if (!enabled && game == _selectedGame)
+            ApplyGlobalGame(game == KuroGame.Waves ? KuroGame.Punish : KuroGame.Waves);
         _messenger.Send(new GameAvailabilityChangedMessage(settings.WavesGameEnabled, settings.PunishGameEnabled));
     }
 
     private void NotifyGameAvailabilityBindings()
     {
+        OnPropertyChanged(nameof(BothGamesEnabled));
         OnPropertyChanged(nameof(CanDisableWavesGame));
         OnPropertyChanged(nameof(CanDisablePunishGame));
+    }
+
+    public bool BothGamesEnabled => WavesGameEnabled && PunishGameEnabled;
+    public string SettingsGameName => LanguageService.Get(IsPunishSelected ? "Settings.GameAvailability.Punish" : "Settings.GameAvailability.Waves");
+    public string ServerDescription => LanguageService.Get(IsPunishSelected ? "Settings.PunishServerDesc" : "Settings.Server.Desc");
+    public string ArgsPlaceholder => LanguageService.Get(IsPunishSelected ? "Launch.PunishArgs" : "Launch.CustomArgs.Placeholder");
+    public string LaunchDescription => LanguageService.Get(IsPunishSelected ? "Settings.PunishLaunchDesc" : "Settings.LaunchArgs.Desc");
+    public string ExePlaceholder => LanguageService.Get(IsPunishSelected ? "Launch.PunishExe" : "Launch.ExeName.Placeholder");
+    public string LoginDescription => LanguageService.Get(IsPunishSelected ? "Notif.PunishLoginDesc" : "Notif.LoginToggleDesc");
+    public IEnumerable<OfficialGameCardViewModel> VisibleOfficialGames => OfficialInstalledGames.Where(item => item.Game == _selectedGame);
+
+    [RelayCommand]
+    private void SelectSettingsGame(string key)
+    {
+        if (!BothGamesEnabled) return;
+        ApplyGlobalGame(key == "Punish" ? KuroGame.Punish : KuroGame.Waves);
     }
 
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
@@ -95,11 +114,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
         NotifyGameAvailabilityBindings();
 
+        if (!BothGamesEnabled) game = WavesGameEnabled ? KuroGame.Waves : KuroGame.Punish;
+        if (_selectedGame != game) StatusText = "";
         _selectedGame = game;
         _syncingGameSettings = true;
         try
         {
             var settings = appSettings.ForGame(game);
+            NotifActivityEnabled = IsPunishSelected ? appSettings.PunishNotifActivityEnabled : appSettings.NotifActivityEnabled;
+            NotifLoginEnabled = IsPunishSelected ? appSettings.PunishNotifLoginEnabled : appSettings.NotifLoginEnabled;
+            NotifLivenessEnabled = IsPunishSelected ? appSettings.PunishNotifLivenessEnabled : appSettings.NotifLivenessEnabled;
             GameRootDir = settings.GameRootDir;
             StartGameArguments = settings.StartGameArguments;
             StartGameExeName = settings.StartGameExeName;
@@ -146,6 +170,15 @@ public sealed partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowPackageTypeStatus));
         OnPropertyChanged(nameof(ShowPackageTypeOptions));
         OnPropertyChanged(nameof(GameContextTitle));
+        OnPropertyChanged(nameof(SettingsGameName));
+        OnPropertyChanged(nameof(ServerDescription));
+        OnPropertyChanged(nameof(ArgsPlaceholder));
+        OnPropertyChanged(nameof(LaunchDescription));
+        OnPropertyChanged(nameof(ExePlaceholder));
+        OnPropertyChanged(nameof(LoginDescription));
+        OnPropertyChanged(nameof(VisibleOfficialGames));
+        OnPropertyChanged(nameof(ShowMinimizeLocationSetting));
+        if (SelectedCategory?.Key == SettingsCategoryKeys.Game) SyncSubTabs();
     }
 
     private static string ServerLabel(GameServerType server) => server switch
@@ -443,7 +476,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         [LanguageService.Format("AfterExit.Keep"), LanguageService.Format("AfterExit.Show"), LanguageService.Format("AfterExit.Exit")];
 
     /// <summary>最小化位置行是否显示:仅启用「启动游戏后最小化主窗口」时显示。</summary>
-    public bool ShowMinimizeLocationSetting => MinimizeOnLaunch;
+    public bool ShowMinimizeLocationSetting => IsWavesSelected && MinimizeOnLaunch;
 
     /// <summary>最小化位置:0=任务栏,1=系统托盘。</summary>
     [ObservableProperty]
@@ -1097,13 +1130,17 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     partial void OnNotifActivityEnabledChanged(bool value)
     {
-        AppServices.Settings.Current.NotifActivityEnabled = value;
+        if (_syncingGameSettings) return;
+        if (IsPunishSelected) AppServices.Settings.Current.PunishNotifActivityEnabled = value;
+        else AppServices.Settings.Current.NotifActivityEnabled = value;
         AppServices.Settings.Save();
     }
 
     partial void OnNotifLoginEnabledChanged(bool value)
     {
-        AppServices.Settings.Current.NotifLoginEnabled = value;
+        if (_syncingGameSettings) return;
+        if (IsPunishSelected) AppServices.Settings.Current.PunishNotifLoginEnabled = value;
+        else AppServices.Settings.Current.NotifLoginEnabled = value;
         AppServices.Settings.Save();
     }
 
@@ -1115,7 +1152,17 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     partial void OnNotifLivenessEnabledChanged(bool value)
     {
-        AppServices.Settings.Current.NotifLivenessEnabled = value;
+        if (_syncingGameSettings) return;
+        if (IsPunishSelected) AppServices.Settings.Current.PunishNotifLivenessEnabled = value;
+        else AppServices.Settings.Current.NotifLivenessEnabled = value;
+        AppServices.Settings.Save();
+    }
+
+    [ObservableProperty] private bool _punishNotifSerumEnabled;
+
+    partial void OnPunishNotifSerumEnabledChanged(bool value)
+    {
+        AppServices.Settings.Current.PunishNotifSerumEnabled = value;
         AppServices.Settings.Save();
     }
 
@@ -1482,7 +1529,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             return;
         }
-        var tab = category.SubTabs.FirstOrDefault(t => t.Key == key);
+        var tab = CurrentSubTabs.FirstOrDefault(t => t.Key == key);
         if (tab is null)
         {
             return;
@@ -1567,9 +1614,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             foreach (var tab in category.SubTabs)
             {
+                if (IsPunishSelected && tab.Key == SettingsCategoryKeys.GameRepair) continue;
                 CurrentSubTabs.Add(tab);
             }
-            category.SelectedSubTab ??= category.SubTabs.FirstOrDefault();
+            if (category.SelectedSubTab is null || !CurrentSubTabs.Contains(category.SelectedSubTab))
+                category.SelectedSubTab = CurrentSubTabs.FirstOrDefault();
             foreach (var t in category.SubTabs)
             {
                 t.IsSelected = ReferenceEquals(t, category.SelectedSubTab);
@@ -1671,6 +1720,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _live2DPositionY = Math.Clamp(s.Live2DPositionY, -2f, 2f);
         _live2DOpacity = Math.Clamp(s.Live2DOpacity, 0f, 1f);
         _autoSkipVerifyDelete = s.AutoSkipVerifyDelete;
+        _punishNotifSerumEnabled = s.PunishNotifSerumEnabled;
         _notifEnabled = s.NotifEnabled;
         _notifActivityEnabled = s.NotifActivityEnabled;
         _notifLoginEnabled = s.NotifLoginEnabled;
@@ -1712,6 +1762,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         };
         UpdateServerTypeText();
         BuildCategories();
+        OfficialInstalledGames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(VisibleOfficialGames));
         InitializeOfficialLauncherState();
         InitializePackageTypeState();
         ApplyGlobalGame(_selectedGame);
@@ -1767,7 +1818,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
         var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
         {
-            Title = LanguageService.Format("Settings.PickGameDirTitle"),
+            Title = IsPunishSelected ? GameContextTitle : LanguageService.Format("Settings.PickGameDirTitle"),
             AllowMultiple = false,
         });
         if (folders.Count == 0)

@@ -47,12 +47,12 @@
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ic:FluentIcon Icon="Person" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
                     <TextBlock Text="{loc:Localize Key=Nav.Account}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock Text="{loc:Localize Key=Account.Subtitle}" FontSize="12"
+                    <TextBlock Text="{Binding GameName}" FontSize="12"
                                Foreground="{DynamicResource SemiColorText3}" VerticalAlignment="Center" />
                 </StackPanel>
                 <!-- 判定徽标(自动;悬停查看完整判定结果) -->
                 <Grid Grid.Column="1" VerticalAlignment="Center"
-                      ToolTip.Tip="{Binding SameAccountStatus}">
+                      IsVisible="{Binding !IsPunishAccountSelected}" ToolTip.Tip="{Binding SameAccountStatus}">
                     <!-- 同一账号(绿色=正常) -->
                     <Border CornerRadius="8" Padding="10,4" Background="{DynamicResource McKuroSuccess}" IsVisible="{Binding SameAccountIsSame}">
                         <TextBlock Text="{Binding SameAccountStatus}" FontSize="12" Foreground="White"
@@ -159,7 +159,9 @@
                                     </ToolTip.Tip>
                                 </Ellipse>
                             </StackPanel>
-                            <TextBlock Text="{loc:Localize Key=Account.KuroDesc}" FontSize="12"
+                        <TextBlock IsVisible="{Binding IsSharedAccount}" Foreground="{DynamicResource McKuroSuccess}"
+                                   Text="{loc:Localize Key=Account.Shared}" FontSize="12" />
+                        <TextBlock Text="{loc:Localize Key=Account.KuroDesc}" FontSize="12"
                                        Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -173,6 +175,8 @@
                     </Grid>
 
                     <!-- 已保存账号列表:点选即切换当前账号(带强调色高亮);多账号退出需先选中 -->
+                    <Button IsVisible="{Binding CanShareAccount}" Content="{Binding ShareAccountText}"
+                            Command="{Binding ShareAccountCommand}" MinHeight="44" />
                     <StackPanel Spacing="6" IsVisible="{Binding HasKuroAccounts}">
                         <ItemsControl ItemsSource="{Binding KuroAccountItems}">
                             <ItemsControl.ItemTemplate>
@@ -239,7 +243,7 @@
             </Border>
 
             <!-- ══ 卡片 2:云鸣潮账号 ══ -->
-            <Border Classes="ifaceCard">
+            <Border Classes="ifaceCard" IsVisible="{Binding !IsPunishAccountSelected}">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
                         <Border Width="44" Height="44" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">
@@ -335,7 +339,7 @@
             </Border>
 
             <!-- ══ 卡片 3:官方养成评级(mcguide) ══ -->
-            <Border Classes="ifaceCard">
+            <Border Classes="ifaceCard" IsVisible="{Binding !IsPunishAccountSelected}">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
                         <Border Width="44" Height="44" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">

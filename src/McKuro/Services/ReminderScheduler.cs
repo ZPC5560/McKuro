@@ -2,6 +2,8 @@ using System.Globalization;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Wiki;
 using McKuro.Core.Services.Gacha;
+using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Notification;
 using McKuro.Core.Services.Tower;
 using McKuro.ViewModels;
@@ -121,23 +123,32 @@ public sealed class ReminderScheduler : IDisposable
         // 各项检查彼此独立:并发执行,避免某一项的网络耗时拖慢其它提醒
         var due = new List<Task>(4);
         // 各项检查独立吞异常:单项失败(网络抖动)不影响其他提醒
-        if (settings.NotifLoginEnabled && now - _lastLogin >= LoginInterval)
+        if (now - _lastLogin >= LoginInterval)
         {
             _lastLogin = now;
-            due.Add(SafeAsync(() => CheckLoginAsync(ct), nameof(CheckLoginAsync), ct));
+            foreach (var game in new[] { KuroGame.Waves, KuroGame.Punish })
+                if (NotificationPreferences.IsEnabled(settings, NotificationKind.AccountSession, game))
+                    due.Add(SafeAsync(() => CheckLoginAsync(game, ct), nameof(CheckLoginAsync), ct));
         }
-        if (settings.NotifActivityEnabled && now - _lastActivity >= ActivityInterval)
+        if (now - _lastActivity >= ActivityInterval)
         {
             _lastActivity = now;
-            due.Add(SafeAsync(() => CheckActivityAsync(ct), nameof(CheckActivityAsync), ct));
+            if (settings.WavesGameEnabled && settings.NotifActivityEnabled)
+                due.Add(SafeAsync(() => CheckActivityAsync(ct), nameof(CheckActivityAsync), ct));
+            if (settings.PunishGameEnabled && settings.PunishNotifActivityEnabled)
+                due.Add(SafeAsync(() => CheckPunishActivityAsync(ct), nameof(CheckPunishActivityAsync), ct));
         }
-        if (ReminderWindows.IsDailyProgressDue(now) && now - _lastProgress >= ProgressInterval)
+        if (now - _lastProgress >= ProgressInterval
+            && (ReminderWindows.IsDailyProgressDue(now) || settings.PunishGameEnabled && settings.PunishNotifSerumEnabled))
         {
             _lastProgress = now;
-            due.Add(SafeAsync(() => CheckDailyProgressAsync(ct), nameof(CheckDailyProgressAsync), ct));
+            if (settings.WavesGameEnabled)
+                due.Add(SafeAsync(() => CheckDailyProgressAsync(ct), nameof(CheckDailyProgressAsync), ct));
+            if (settings.PunishGameEnabled)
+                due.Add(SafeAsync(() => CheckPunishDailyProgressAsync(ct), nameof(CheckPunishDailyProgressAsync), ct));
         }
         // 赛季临期(深塔/海墟/矩阵):不受时间窗限制,任何时刻剩余 ≤3 天都算(与活动临期同口径)
-        if (settings.NotifTowerEnabled && now - _lastTower >= TowerInterval)
+        if (settings.WavesGameEnabled && settings.NotifTowerEnabled && now - _lastTower >= TowerInterval)
         {
             _lastTower = now;
             due.Add(SafeAsync(() => CheckTowerSeasonAsync(ct), nameof(CheckTowerSeasonAsync), ct));
@@ -172,26 +183,30 @@ public sealed class ReminderScheduler : IDisposable
 
     /// <summary>登录状态:三个接口会话校验,失效各提醒一条(Key 含日期,当天只弹一次);
     /// 网络失败(返回 null/抛异常)不告警。</summary>
-    private static async Task CheckLoginAsync(CancellationToken ct)
+    private static async Task CheckLoginAsync(KuroGame game, CancellationToken ct)
     {
         var today = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
         // 库街区:当前账号拉角色列表判定(与账号页同一非破坏性检查)
-        var kuro = AppServices.KuroAccounts.Current;
+        var kuro = AppServices.KuroAccounts.ForGame(game);
         if (kuro is not null)
         {
-            var gamer = await AppServices.Kuro.GetGamerAsync(kuro, (int)KuroGameType.Waves, ct).ConfigureAwait(false);
+            var gameId = game == KuroGame.Punish ? KuroGameType.Punish : KuroGameType.Waves;
+            var gamer = await AppServices.Kuro.GetGamerAsync(kuro, (int)gameId, ct).ConfigureAwait(false);
+            if (AppServices.KuroAccounts.ForGame(game) != kuro) return;
             // 服务端明确拒绝(非 null 但非 200)→ 会话失效;网络异常(含抛错/null)不告警
             if (gamer is not null && gamer is not { Code: 200, Data: not null })
             {
                 AppServices.Reminders.Raise(
-                    $"login:kuro:{today}",
+                    $"login:kuro:{game}:{kuro.UserId}:{today}",
                     NotificationKind.AccountSession,
-                    LanguageService.Format("Notif.LoginKuroTitle"),
+                    LanguageService.Format(game == KuroGame.Punish ? "Notif.PunishLoginTitle" : "Notif.LoginKuroTitle"),
                     LanguageService.Format("Notif.LoginSessionExpired", gamer.Msg ?? $"code={gamer.Code}"),
-                    NavigationKeys.Account);
+                    NavigationKeys.Account, game);
             }
         }
+
+        if (game == KuroGame.Punish) return;
 
         // 云鸣潮:静默校验(服务内部会续期轮换令牌并回存)
         if (AppServices.CloudGacha.HasSavedLogin)
@@ -270,40 +285,32 @@ public sealed class ReminderScheduler : IDisposable
                     NavigationKeys.Activity);
             }
         }
+    }
 
-        // 战双版本活动临期提醒（独立 Key 前缀 pgr-act:，不碰鸣潮忽略名单；研发池不提醒）。
-        try
+    private static async Task CheckPunishActivityAsync(CancellationToken ct)
+    {
+        var now = DateTime.Now;
+        var serverNow = ReminderWindows.ToServerTime(now);
+        var page = await AppServices.Wiki.GetPunishActivityPageAsync(now, ct).ConfigureAwait(false);
+        if (page is null) return;
+        foreach (var item in page.VersionActivities)
         {
-            var pServerNow = ReminderWindows.ToServerTime(now);
-            var pPage = await AppServices.Wiki.GetPunishActivityPageAsync(now, ct).ConfigureAwait(false);
-            if (pPage is not null)
-            {
-                foreach (var item in pPage.VersionActivities)
-                {
-                    if (item.Start > pServerNow || !ActivityReminderPolicy.IsExpiring(item.End, pServerNow, ExpiringWindow)) continue;
-                    var pKey = ActivityReminderPolicy.VersionKey("pgr:" + item.Title, item.Start, item.End);
-                    AppServices.Reminders.Raise(
-                        $"pgr-act:{pKey}",
-                        NotificationKind.ActivityEnding,
-                        LanguageService.Format("Notif.PunishActivityTitle"),
-                        LanguageService.Format("Notif.ActivityMessage",
-                            item.Title, ActivityViewModel.FormatRemaining(item.End - pServerNow), item.End.ToString("MM-dd")),
-                        NavigationKeys.Activity);
-                }
-            }
+            if (item.Start > serverNow || !ActivityReminderPolicy.IsExpiring(item.End, serverNow, ExpiringWindow)) continue;
+            var key = "punish:" + ActivityReminderPolicy.VersionKey(item.Title, item.Start, item.End);
+            if (ActivityReminderPolicy.IsIgnored(AppServices.Settings.Current.IgnoredEndingActivityIds, key)) continue;
+            AppServices.Reminders.Raise(
+                $"act:{key}",
+                NotificationKind.ActivityEnding,
+                LanguageService.Format("Notif.PunishActivityTitle"),
+                LanguageService.Format("Notif.ActivityMessage",
+                    item.Title, ActivityViewModel.FormatRemaining(item.End - serverNow), item.End.ToString("MM-dd")),
+                NavigationKeys.Activity, KuroGame.Punish);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) { Log()?.LogDebug(ex, "战双活动临期提醒检查失败"); }
     }
 
     /// <summary>每日进度:活跃度 19 点后为 0 / 战歌同奏(周本)最后一天仍有剩余(本地 SDK 数据优先,省接口)。</summary>
     private static async Task CheckDailyProgressAsync(CancellationToken ct)
     {
-        if (AppServices.Settings.Current.SelectedGame == 1)
-        {
-            await CheckPunishDailyProgressAsync(ct).ConfigureAwait(false);
-            return;
-        }
         var requestedAt = DateTime.Now;
         var settings = AppServices.Settings.Current;
         var boundKey = settings.HomeBoundAccountId;
@@ -362,25 +369,60 @@ public sealed class ReminderScheduler : IDisposable
     {
         var requestedAt = DateTime.Now;
         var settings = AppServices.Settings.Current;
-        if (!settings.NotifLivenessEnabled || !ReminderWindows.IsLivenessReminderTime(requestedAt)) return;
-        var account = AppServices.KuroAccounts.Current;
-        if (account is null) return;
-        var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
-        var selected = AppServices.PunishCommanders.SelectedFrom(commanders);
-        if (selected is null) return;
-        var daily = await AppServices.Kuro.GetPunishDailyAsync(account, selected, ct).ConfigureAwait(false);
-        var now = DateTime.Now;
-        if (daily is null || !settings.NotifLivenessEnabled || !ReminderWindows.IsLivenessReminderTime(now)
-            || ReminderWindows.DayKey(requestedAt) != ReminderWindows.DayKey(now)) return;
-        if (daily.Activity?.Current is <= 0)
+        if (!settings.PunishNotifSerumEnabled
+            && !(settings.PunishNotifLivenessEnabled && ReminderWindows.IsLivenessReminderTime(requestedAt))) return;
+        var bound = settings.PunishHomeBoundCommanderId;
+        var commander = settings.PunishSelectedCommanderId;
+        var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
+        PunishProgress? activity;
+        PunishProgress? serum;
+        string owner;
+        if (bound.StartsWith("loc:", StringComparison.Ordinal))
         {
-            var limit = daily.Activity.Total > 0 ? daily.Activity.Total.Value : 100;
+            var local = await AppServices.LocalPunishDaily.GetDailyDataForAsync(bound[4..], ct).ConfigureAwait(false);
+            if (local is null) return;
+            owner = bound;
+            activity = local.ActivenessUnlocked
+                ? new PunishProgress { Current = local.Activeness, Total = local.ActivenessTotal } : null;
+            serum = new PunishProgress { Current = local.ActionPoint, Total = local.ActionPointTotal };
+        }
+        else
+        {
+            if (account is null) return;
+            var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
+            var selected = bound.StartsWith("cmd:", StringComparison.Ordinal)
+                ? commanders?.FirstOrDefault(role => PunishCommanderService.KeyOf(role) == bound[4..])
+                : AppServices.PunishCommanders.SelectedFrom(commanders);
+            if (selected is null) return;
+            var daily = await AppServices.Kuro.GetPunishDailyAsync(account, selected, ct).ConfigureAwait(false);
+            if (daily is null) return;
+            owner = PunishCommanderService.KeyOf(selected);
+            activity = daily.Activity;
+            serum = daily.Serum;
+        }
+        var now = DateTime.Now;
+        var current = AppServices.Settings.Current;
+        if (AppServices.KuroAccounts.ForGame(KuroGame.Punish) != account
+            || current.PunishHomeBoundCommanderId != bound || current.PunishSelectedCommanderId != commander
+            || ReminderWindows.DayKey(requestedAt) != ReminderWindows.DayKey(now)) return;
+        var key = $"{owner}:{ReminderWindows.DayKey(now)}";
+        if (ReminderWindows.IsLivenessReminderTime(now) && activity is { Current: 0, Total: > 0 })
+        {
             AppServices.Reminders.Raise(
-                $"progress:pgr-liveness:{selected.ServerId}:{selected.RoleId}:{ReminderWindows.DayKey(now)}",
+                $"progress:pgr-liveness:{key}",
                 NotificationKind.DailyLiveness,
                 LanguageService.Format("Notif.PunishLivenessTitle"),
-                LanguageService.Format("Notif.LivenessMessage", limit),
-                NavigationKeys.Home);
+                LanguageService.Format("Notif.LivenessMessage", activity.Total),
+                NavigationKeys.Home, KuroGame.Punish);
+        }
+        if (serum is { Total: > 0 } && serum.Current >= serum.Total)
+        {
+            AppServices.Reminders.Raise(
+                $"progress:pgr-serum:{key}",
+                NotificationKind.SerumFull,
+                LanguageService.Format("Notif.SerumTitle"),
+                LanguageService.Format("Notif.SerumMessage", serum.Current, serum.Total),
+                NavigationKeys.Home, KuroGame.Punish);
         }
     }
 

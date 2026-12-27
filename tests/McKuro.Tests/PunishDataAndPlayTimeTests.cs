@@ -139,7 +139,7 @@ public sealed class PunishDataAndPlayTimeTests : IDisposable
         var acc = new KuroAccount { UserId = "42", Token = "t", DeviceId = "d" };
         accounts.AddOrUpdate(acc);
         var client = new KuroClient(http);
-        var summary = await new KuroSignService(client).SignAllGamesAsync(acc);
+        var summary = await new KuroSignService(client).SignAsync([(KuroGameType.Waves, acc), (KuroGameType.Punish, acc)]);
 
         Assert.Equal(2, summary.SuccessCount);
         Assert.Equal(0, summary.FailedCount);

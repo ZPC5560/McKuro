@@ -1,3 +1,4 @@
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
 
 namespace McKuro.Services;
@@ -15,13 +16,25 @@ namespace McKuro.Services;
 public static class NotificationPreferences
 {
     /// <summary>该类别当前是否允许触发(总开关关闭时一律不允许)。</summary>
-    public static bool IsEnabled(AppSettings settings, NotificationKind kind)
+    public static bool IsEnabled(AppSettings settings, NotificationKind kind, KuroGame game = KuroGame.Waves)
     {
         // 总开关优先短路:关闭时不再关心类别开关,避免任何一条链路绕过总开关
         if (!settings.NotifEnabled)
         {
             return false;
         }
+        if (game == KuroGame.Punish)
+        {
+            return settings.PunishGameEnabled && kind switch
+            {
+                NotificationKind.ActivityEnding => settings.PunishNotifActivityEnabled,
+                NotificationKind.AccountSession => settings.PunishNotifLoginEnabled,
+                NotificationKind.DailyLiveness => settings.PunishNotifLivenessEnabled,
+                NotificationKind.SerumFull => settings.PunishNotifSerumEnabled,
+                _ => false,
+            };
+        }
+        if (!settings.WavesGameEnabled || kind == NotificationKind.SerumFull) return false;
         return kind switch
         {
             NotificationKind.ActivityEnding => settings.NotifActivityEnabled,

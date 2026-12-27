@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Game;
+using McKuro.Core.Models.Kuro;
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Wiki;
 using McKuro.Services;
@@ -317,6 +318,112 @@ public sealed class UnifiedGameSwitcherTests
             window.Close();
             Dispatcher.UIThread.RunJobs();
         }
+    }
+
+    [AvaloniaFact]
+    public void AccountSwitch_ClearsSmsAndShowsOnlyTheSelectedGamesLogins()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var accounts = AppServices.KuroAccounts;
+        accounts.AddOrUpdate(new KuroAccount { UserId = "1", Token = "waves", Mobile = "111" });
+        var page = new AccountViewModel { VerifyCodeInput = "123456" };
+        Assert.Equal("111", page.MobileInput);
+        settings.SelectedGame = 1;
+        page.ApplyGlobalGame(true);
+        Assert.Empty(page.KuroAccountItems);
+        Assert.Empty(page.MobileInput);
+        Assert.Empty(page.VerifyCodeInput);
+        Assert.True(page.CanShareAccount);
+        settings.WavesGameEnabled = false;
+        page.ApplyGlobalGame(true);
+        Assert.False(page.CanShareAccount);
+        settings.WavesGameEnabled = true;
+        accounts.AddOrUpdate(new KuroAccount { UserId = "2", Token = "pgr", Mobile = "222" });
+        settings.SelectedGame = 0;
+        page.ApplyGlobalGame(false);
+        Assert.Single(page.KuroAccountItems);
+        Assert.Equal("111", page.MobileInput);
+        Assert.False(page.IsSharedAccount);
+        Assert.False(page.CanShareAccount);
+        accounts.Remove("1");
+        settings.SelectedGame = 1;
+        page.ApplyGlobalGame(true);
+        Assert.Equal("222", page.MobileInput);
+        accounts.Remove("2");
+        settings.SelectedGame = 0;
+    }
+
+    [AvaloniaFact]
+    public void PunishReminder_HonorsSwitchesAndNavigatesToItsOwnGame()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var previous = settings.PunishNotifSerumEnabled;
+        settings.PunishNotifSerumEnabled = false;
+        var shell = new MainWindowViewModel(new WeakReferenceMessenger());
+        void Raise() => AppServices.Reminders.Raise("pgr-test", NotificationKind.SerumFull, "serum", "full",
+            NavigationKeys.Home, KuroGame.Punish);
+        Raise();
+        Assert.Empty(shell.ReminderCards);
+        settings.PunishNotifSerumEnabled = true;
+        Raise();
+        Raise();
+        var card = Assert.Single(shell.ReminderCards);
+        Assert.Equal(KuroGame.Punish, card.Game);
+        card.GoCommand.Execute(null);
+        Assert.True(shell.IsPunishGameSelected);
+        Assert.Equal(NavigationKeys.Home, shell.SelectedNavigationItem!.Key);
+        Assert.Empty(shell.ReminderCards);
+        shell.SwitchGlobalGame(KuroGame.Waves);
+        settings.PunishNotifSerumEnabled = previous;
+    }
+
+    [AvaloniaFact]
+    public void Settings_EditGamesIndependently_WithoutSwitchingHome()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var original = (settings.StartGameArguments, settings.ForGame(KuroGame.Punish).StartGameArguments,
+            settings.NotifActivityEnabled, settings.PunishNotifActivityEnabled, settings.NotifLoginEnabled,
+            settings.PunishNotifLoginEnabled, settings.PunishNotifSerumEnabled);
+        settings.NotifActivityEnabled = settings.PunishNotifActivityEnabled = true;
+        settings.NotifLoginEnabled = settings.PunishNotifLoginEnabled = true;
+        var page = new SettingsViewModel(new WeakReferenceMessenger());
+        page.SelectCategoryCommand.Execute(page.Categories.Single(c => c.Key == SettingsCategoryKeys.Game));
+        page.StartGameArguments = "waves";
+        page.NotifActivityEnabled = false;
+        page.SelectSubTabCommand.Execute(SettingsCategoryKeys.GameRepair);
+        Assert.True(page.IsGameRepairActive);
+        page.SelectSettingsGameCommand.Execute("Punish");
+        Assert.True(page.IsGameDirActive);
+        Assert.DoesNotContain(page.CurrentSubTabs, tab => tab.Key == SettingsCategoryKeys.GameRepair);
+        Assert.True(page.NotifActivityEnabled);
+        page.StartGameArguments = "pgr";
+        page.NotifLoginEnabled = false;
+        page.PunishNotifSerumEnabled = true;
+        Assert.Equal(0, settings.SelectedGame);
+        Assert.Equal("waves", settings.StartGameArguments);
+        Assert.Equal("pgr", settings.ForGame(KuroGame.Punish).StartGameArguments);
+        Assert.True(settings.NotifLoginEnabled);
+        Assert.False(settings.PunishNotifLoginEnabled);
+        page.PunishGameEnabled = false;
+        Assert.False(page.BothGamesEnabled);
+        Assert.True(page.IsWavesSelected);
+        Assert.False(page.NotifActivityEnabled);
+        Assert.True(page.NotifLoginEnabled);
+        page.SelectSettingsGameCommand.Execute("Punish");
+        Assert.True(page.IsWavesSelected);
+        page.PunishGameEnabled = true;
+        page.WavesGameEnabled = false;
+        Assert.True(page.IsPunishSelected);
+        Assert.Equal("pgr", page.StartGameArguments);
+        Assert.True(page.PunishNotifSerumEnabled);
+        page.WavesGameEnabled = true;
+        (settings.StartGameArguments, settings.ForGame(KuroGame.Punish).StartGameArguments,
+            settings.NotifActivityEnabled, settings.PunishNotifActivityEnabled, settings.NotifLoginEnabled,
+            settings.PunishNotifLoginEnabled, settings.PunishNotifSerumEnabled) = original;
+        AppServices.Settings.Save();
     }
 
     [AvaloniaFact]
