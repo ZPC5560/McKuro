@@ -33,6 +33,45 @@ public sealed class PunishHomeAndAccountTests
         + "{\"name\":\"幻痛囚笼\",\"cur\":120,\"total\":240},{\"name\":\"历战映射\"},{\"name\":\"诺曼矿区\"}]}}";
 
     [AvaloniaFact]
+    public void Home_BothGamesUseSameDailyCardSizeAtEachWindowSize()
+    {
+        var temp = Directory.CreateTempSubdirectory("mckuro-daily-size-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        var vm = new HomeViewModel();
+        var view = new HomeView { DataContext = vm };
+        var window = new Window { Content = view };
+        try
+        {
+            window.Show();
+            foreach (var (width, height) in new[] { (1104, 618), (824, 471) })
+            {
+                window.Width = width;
+                window.Height = height;
+                Avalonia.Size MeasureGame(int game)
+                {
+                    vm.ApplyGlobalGame(game);
+                    vm.DailyItems.Clear();
+                    for (var i = 0; i < (game == 0 ? 6 : 5); i++)
+                        vm.DailyItems.Add(new DailyItem
+                        {
+                            Icon = FluentIcons.Common.Icon.Flash, Name = "测试", ValueText = "190 / 240",
+                            Cur = 190, Total = 240, SubText = game == 0 && i == 5 ? "经验 80/100" : null,
+                        });
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    var cards = view.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("dailyCard")).ToArray();
+                    Assert.Equal(vm.DailyItems.Count, cards.Length);
+                    Assert.True(cards[0].Bounds.Width > 0);
+                    Assert.Equal(cards[0].Bounds.Y, cards[2].Bounds.Y);
+                    return cards[0].Bounds.Size;
+                }
+                Assert.Equal(MeasureGame(0), MeasureGame(1));
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Home_PunishTab_LoadsWidgetCards_SwitchesCrossServerCommandersAndRestoresWavesWithoutCrossTalk()
     {
         var temp = Directory.CreateTempSubdirectory("mckuro-pgr-home-");
@@ -99,7 +138,7 @@ public sealed class PunishHomeAndAccountTests
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 var scroll = view.FindControl<ScrollViewer>("TodayScroll")!;
-                var cards = scroll.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("compactDaily")).ToArray();
+                var cards = scroll.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("dailyCard")).ToArray();
                 Assert.Equal(5, cards.Length);
                 var radius = view.FindControl<Button>("SwitchAccountButton")!.CornerRadius;
                 var selection = view.FindControl<Border>("SelectionFrame")!.CornerRadius;
@@ -109,7 +148,11 @@ public sealed class PunishHomeAndAccountTests
                 foreach (var card in cards)
                 {
                     var bar = Assert.Single(card.GetVisualDescendants().OfType<ProgressBar>());
+                    Assert.Equal(5, bar.Bounds.Height);
                     Assert.True(bar.Bounds.Width <= card.Bounds.Width);
+                    var image = Assert.Single(card.GetVisualDescendants().OfType<McKuro.Controls.AsyncImage>());
+                    Assert.Equal(34, image.Bounds.Width);
+                    Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), t => t.FontSize == 18);
                 }
                 Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1, $"Daily overflow: {scroll.Extent} / {scroll.Viewport}");
                 Assert.True(view.FindControl<Border>("PunishTitle")!.IsEffectivelyVisible);

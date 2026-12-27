@@ -21,6 +21,7 @@ public partial class HomeView : UserControl
     public HomeView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => TodayScroll.Classes.Set("compact", e.NewSize.Height < 540);
         SelectionFrame.RenderTransform = _selection;
         WaveLayer.RenderTransform = _wave;
         PunishBackdrop.RenderTransform = _counter;
@@ -94,7 +95,7 @@ public partial class HomeView : UserControl
     private void OnDailyGridSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (sender is Avalonia.Controls.Primitives.UniformGrid grid)
-            grid.Columns = e.NewSize.Width < 465 ? 2 : 3;
+            grid.Columns = e.NewSize.Width < 390 ? 2 : 3;
     }
 
     /// <summary>

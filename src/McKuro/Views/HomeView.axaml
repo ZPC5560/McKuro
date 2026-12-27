@@ -16,10 +16,10 @@
         <ImageBrush x:Key="PunishWordmark" Source="avares://McKuro/Assets/punish_wordmark.png" Stretch="Uniform" AlignmentX="Left" />
         <ImageBrush x:Key="WavesArt" Source="avares://McKuro/Assets/home_waves.webp" Stretch="UniformToFill" />
         <ImageBrush x:Key="PunishArt" Source="avares://McKuro/Assets/home_punish.webp" Stretch="UniformToFill" />
-        <DataTemplate x:Key="WavesDaily" x:DataType="vm:DailyItem">
-            <Border MinHeight="106" Margin="0,0,12,12" CornerRadius="{StaticResource McKuroCornerRadius}"
+        <DataTemplate x:Key="DailyCard" x:DataType="vm:DailyItem">
+            <Border Classes="dailyCard" Margin="0,0,12,12" CornerRadius="{StaticResource McKuroCornerRadius}"
                     Background="{DynamicResource McKuroGlassFill}" BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
-                    Padding="12,10" ClipToBounds="True">
+                    ClipToBounds="True">
                 <Grid RowDefinitions="Auto" ClipToBounds="False">
                     <!-- 右上角状态角标（与官方小组件一致：未解锁小锁 / 已签到圆圈勾） -->
                     <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,2,0"
@@ -34,7 +34,7 @@
                         <ic:FluentIcon Icon="Checkmark" IconVariant="Filled" IconSize="Size12"
                                        Foreground="{DynamicResource McKuroAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <StackPanel Spacing="5">
+                    <StackPanel Classes="dailyDetails">
                         <!-- 官方玩法图标（使用官方原版图标素材，35x35 与官方小组件比例一致） -->
                         <Grid Height="36" HorizontalAlignment="Stretch">
                             <controls:AsyncImage ImageUrl="{Binding ImageUrl}"
@@ -50,19 +50,22 @@
                         </Grid>
                         <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold"
                                    Foreground="{DynamicResource McKuroTextOnWallpaper}" TextTrimming="CharacterEllipsis" />
-                     <TextBlock Text="{Binding ValueText}" FontSize="18" FontWeight="Bold" Margin="0,2,0,0"
-                                Foreground="{DynamicResource McKuroMetricText}" />
+                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,0">
+                            <TextBlock Text="{Binding ValueText}" FontSize="18" FontWeight="Bold"
+                                       Foreground="{DynamicResource McKuroMetricText}" />
+                        </Viewbox>
                     <!-- 进度条:与所有卡片同高(5),保持可视化一致 -->
-                     <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
+                     <ProgressBar MinWidth="0" Minimum="0" Maximum="100" Value="{Binding Percent}"
                                   Height="5" CornerRadius="2.5"
                                   IsVisible="{Binding HasTotal}" />
                      <TextBlock Text="{Binding PercentText}" FontSize="11"
                                 Foreground="{DynamicResource McKuroTextMuted}"
                                 IsVisible="{Binding HasTotal}" />
                     <!-- 恢复满倒计时(体力/结晶单质:体力未满时结晶单质不显示) -->
-                    <TextBlock Text="{Binding CountdownText}" FontSize="11"
-                               Foreground="{DynamicResource McKuroAccent}"
-                               IsVisible="{Binding CountdownText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"
+                                 IsVisible="{Binding CountdownText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding CountdownText}" FontSize="11" Foreground="{DynamicResource McKuroAccent}" />
+                        </Viewbox>
                     <!-- 次要说明(电台 "经验: x/x")置于进度条下方 -->
                     <TextBlock Text="{Binding SubText}" FontSize="11"
                                Foreground="{DynamicResource McKuroTextMuted}" TextTrimming="CharacterEllipsis"
@@ -125,53 +128,27 @@
                     <UniformGrid Columns="3" SizeChanged="OnDailyGridSizeChanged" />
                 </ItemsPanelTemplate>
             </Setter>
-            <Setter Property="ItemTemplate" Value="{StaticResource WavesDaily}" />
+            <Setter Property="ItemTemplate" Value="{StaticResource DailyCard}" />
+        </Style>
+        <Style Selector="Border.dailyCard">
+            <Setter Property="MinHeight" Value="157" />
+            <Setter Property="Padding" Value="12,10" />
+        </Style>
+        <Style Selector="StackPanel.dailyDetails">
+            <Setter Property="Spacing" Value="5" />
         </Style>
         <Style Selector="ScrollViewer#TodayScroll">
             <Setter Property="Margin" Value="0,24" />
         </Style>
         <Style Selector="ScrollViewer#TodayScroll.compact">
-            <Setter Property="Margin" Value="0,10" />
+            <Setter Property="Margin" Value="0,8" />
         </Style>
-        <Style Selector="ItemsControl.punishDaily">
-            <Setter Property="ItemsPanel">
-                <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
-            </Setter>
-            <Setter Property="ItemTemplate">
-                <DataTemplate x:DataType="vm:DailyItem">
-                    <Border Classes="compactDaily" Padding="9,7" Margin="0,0,8,8" CornerRadius="{StaticResource McKuroCornerRadius}"
-                            Background="{DynamicResource McKuroGlassFill}"
-                            BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
-                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="2">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
-                                <controls:AsyncImage ImageUrl="{Binding ImageUrl}" Width="21" Height="21" Stretch="Uniform" DecodeWidth="56" />
-                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource McKuroTextOnWallpaper}" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                                <ic:FluentIcon Grid.Column="2" Icon="LockClosed" IconVariant="Filled" IconSize="Size12"
-                                               IsVisible="{Binding HasLockBadge}" VerticalAlignment="Center" />
-                                <ic:FluentIcon Grid.Column="2" Icon="CheckmarkCircle" IconVariant="Filled" IconSize="Size16"
-                                               IsVisible="{Binding HasCheckBadge}" Foreground="{DynamicResource McKuroAccent}"
-                                               VerticalAlignment="Center" />
-                            </Grid>
-                            <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
-                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Text="{Binding ValueText}" FontSize="17" FontWeight="Bold"
-                                               Foreground="{DynamicResource McKuroMetricText}" />
-                                    <TextBlock Text="{Binding SubText}" FontSize="11" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource McKuroTextMuted}" />
-                                </StackPanel>
-                            </Viewbox>
-                            <ProgressBar Grid.Row="2" MinWidth="0" Maximum="100" Value="{Binding Percent}" Height="4" CornerRadius="2"
-                                         IsVisible="{Binding HasTotal}" />
-                            <Viewbox Grid.Row="3" StretchDirection="DownOnly" HorizontalAlignment="Left"
-                                     IsVisible="{Binding CountdownText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
-                                <TextBlock Text="{Binding CountdownText}" FontSize="11" Foreground="{DynamicResource McKuroAccent}" />
-                            </Viewbox>
-                        </Grid>
-                    </Border>
-                </DataTemplate>
-            </Setter>
+        <Style Selector="ScrollViewer.compact Border.dailyCard">
+            <Setter Property="MinHeight" Value="134" />
+            <Setter Property="Padding" Value="10,6" />
+        </Style>
+        <Style Selector="ScrollViewer.compact StackPanel.dailyDetails">
+            <Setter Property="Spacing" Value="2" />
         </Style>
     </UserControl.Styles>
 
@@ -281,7 +258,7 @@
                         </Button>
                     </StackPanel>
 
-                    <ScrollViewer x:Name="TodayScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Classes.compact="{Binding IsPunishHomeSelected}">
+                    <ScrollViewer x:Name="TodayScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="16" VerticalAlignment="Center">
                             <!-- 资料卡:头像/昵称/等级/开服玩家徽章/游玩天数 -->
                             <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroGlassFill}"
@@ -368,7 +345,7 @@
                             </Border>
                             <TextBlock Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
                                        IsVisible="{Binding !!DailyItems.Count}" Foreground="{DynamicResource McKuroTextOnWallpaper}" />
-                            <ItemsControl Classes="daily" Classes.punishDaily="{Binding IsPunishHomeSelected}" ItemsSource="{Binding DailyItems}" IsVisible="{Binding !!DailyItems.Count}" />
+                            <ItemsControl Classes="daily" ItemsSource="{Binding DailyItems}" IsVisible="{Binding !!DailyItems.Count}" />
                         </StackPanel>
                     </ScrollViewer>
         </Grid>
