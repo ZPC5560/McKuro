@@ -1438,7 +1438,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     }
 
     /// <summary>战双官方小组件图标目录（Assets/pgr/*.png，已拷入输出目录）。</summary>
-    internal static string PgrIcon(string fileName)
+    private static string PgrIcon(string fileName)
         => Path.Combine(AppContext.BaseDirectory, "Assets", "pgr", fileName);
 
     private void ApplyPunishWidgetCards(PunishDailyData daily)
@@ -1447,7 +1447,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         // 与官方小组件一致的固定图标，即使接口返回的 actionData.name 为空或挑战名为未解锁占位，也按玩法类别归一图标。
         AddPunishItem(daily.Serum, LanguageService.Get("Punish.Serum"), "actionIcon.png",
             totalFallback: 0, badgeKind: "", useKuroUrlFirst: false);
-        if (daily.HasSignIn is true)
+        if (daily.HasSignIn is true && DailyItems.Count > 0)
         {
             // 官方小组件右上角圆圈勾表示每日补给已领取：挂在血清卡右上角或首卡右上角
             DailyItems[0] = DailyItems[0].WithBadge("check");

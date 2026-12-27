@@ -93,6 +93,32 @@ public sealed class PunishHomeAndAccountTests
                 Assert.All(vm.DailyItems, item => Assert.NotNull(item.ImageUrl));
                 Assert.True(System.IO.File.Exists(vm.DailyItems[0].ImageUrl));
                 Assert.True(vm.HasHomeAccountChoice);
+                window.Width = 824;
+                window.Height = 471;
+                foreach (var name in new[] { "幻痛囚笼", "历战映射", "诺曼矿区" })
+                {
+                    var item = new DailyItem
+                    {
+                        Icon = default, ImageUrl = vm.DailyItems[0].ImageUrl,
+                        Name = name, ValueText = "120 / 240", Cur = 120, Total = 240,
+                        FullAtUnixSeconds = DateTimeOffset.UtcNow.AddHours(3).ToUnixTimeSeconds(),
+                    };
+                    item.TickClock(DateTime.Now);
+                    vm.DailyItems.Add(item);
+                }
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var scroll = view.FindControl<ScrollViewer>("TodayScroll")!;
+                var cards = scroll.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("compactDaily")).ToArray();
+                Assert.Equal(7, cards.Length);
+                foreach (var card in cards)
+                {
+                    var bar = Assert.Single(card.GetVisualDescendants().OfType<ProgressBar>());
+                    Assert.True(bar.Bounds.Width <= card.Bounds.Width);
+                }
+                Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 1, $"Daily overflow: {scroll.Extent} / {scroll.Viewport}");
+                Assert.True(view.FindControl<Border>("PunishTitle")!.IsEffectivelyVisible);
+                Assert.False(view.FindControl<Border>("WavesTitle")!.IsEffectivelyVisible);
 
                 // 切换到信标服同 roleId 的指挥官：必须按 serverId 精确请求与落盘，且不碰鸣潮 HomeBoundAccountId / RoleId。
                 var crossServer = vm.HomeAccountOptions.First(o => o.Display.Contains("信标服"));

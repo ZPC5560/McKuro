@@ -25,28 +25,16 @@ public sealed class PunishRolesViewTests
           {"gameId":2,"userId":21,"serverId":"1","roleId":"12","serverName":"甲服","roleName":"同名",
            "gameLevel":"91","roleScore":"33333","roleNum":27,"fashionCollectionPercent":0.125,"isDefault":true}]}
         """;
-    private const string Daily = """
-        {"code":200,"success":true,"data":{"gameId":2,"userId":"21","serverId":"1","roleId":"12","hasSignIn":false,
-         "actionData":{"cur":190,"total":240},"activeData":{"cur":65,"total":100},"dormData":{"cur":6,"total":8},
-         "bossData":[null,{"name":"幻痛囚笼","value":"未选区","cur":0,"total":0}]}}
-        """;
-    private const string Second = """
-        {"code":200,"success":true,"data":{"gameId":2,"userId":"21","serverId":"2","roleId":"12","hasSignIn":true,
-         "actionData":{"cur":12,"total":240}}}
-        """;
-
     [AvaloniaFact]
-    public async Task RolesPicker_GuestCanBrowseCatalogueAndNavigateToAccountWithoutPrivateRequests()
+    public async Task RolesPicker_GuestCanBrowseCatalogueWithoutAccountButtonOrPrivateRequests()
     {
         var temp = Directory.CreateTempSubdirectory("mckuro-pgr-roles-");
         AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         LanguageService.Load("zh-Hans");
         var messenger = new WeakReferenceMessenger();
-        string? destination = null;
-        messenger.Register<NavigationRequestedMessage>(this, (_, m) => destination = m.Value);
         var requests = new Script(Reply("""{"code":200,"data":{"results":{"pages":0,"records":[]}}}"""));
         using var http = new HttpClient(requests);
-        var page = new PunishRolesViewModel(new KuroClient(http), () => null, new WikiClient(http), messenger, AppServices.PunishCommanders);
+        var page = new PunishRolesViewModel(new KuroClient(http), () => null, new WikiClient(http), AppServices.PunishCommanders);
         var vm = new RolesViewModel(messenger, page);
         var oldRoleId = AppServices.Settings.Current.RoleId;
         var view = new RolesView { DataContext = vm };
@@ -70,8 +58,7 @@ public sealed class PunishRolesViewTests
             Assert.False(vm.PlaySkillDemo);
             var child = view.GetVisualDescendants().OfType<PunishRolesView>().Single();
             Assert.False(child.FindControl<Button>("SyncCommanders")!.IsEffectivelyVisible);
-            Click(window, child.FindControl<Button>("AccountButton")!);
-            Assert.Equal(NavigationKeys.Account, destination);
+            Assert.Null(child.FindControl<Button>("AccountButton"));
             Assert.Empty(requests.Calls);
             var tabs = child.FindControl<TabControl>("PunishTabs")!;
             tabs.SelectedIndex = PunishRolesViewModel.CatalogueTab;
@@ -95,10 +82,10 @@ public sealed class PunishRolesViewTests
     }
 
     [AvaloniaFact]
-    public async Task Open_ShowsCommanderAndDailyMetrics_SwitchAndRefreshKeepSameUidOnCorrectServer()
+    public async Task Open_ShowsCommanderWithoutDailyMetrics_SwitchAndRefreshKeepSameUidOnCorrectServer()
     {
         LanguageService.Load("zh-Hans");
-        var requests = new Script(Reply(Roles), Reply(Daily), Reply(Second), Reply(Roles), Reply(Second));
+        var requests = new Script(Reply(Roles), Reply(Roles));
         using var http = new HttpClient(requests);
         var account = Account();
         var vm = Create(http, () => account);
@@ -111,11 +98,9 @@ public sealed class PunishRolesViewTests
             Assert.Contains("测试账号", Visible(view));
             var sync = view.FindControl<Button>("SyncCommanders")!;
             await vm.CurrentLoad;
-            Assert.Equal(2, requests.Calls.Count);
-            Assert.Equal(190d / 240, vm.Progress[0].Fraction);
-            Assert.Null(vm.Progress[^1].Fraction);
+            Assert.Single(requests.Calls);
             var texts = Visible(view);
-            foreach (var expected in new[] { "91", "33333", "27", "12.5%", "血清", "190 / 240", "65 / 100", "6 / 8", "今日尚未签到", "未选区" })
+            foreach (var expected in new[] { "91", "33333", "27", "12.5%" })
                 Assert.Contains(expected, texts);
             var picker = view.FindControl<ComboBox>("CommanderPicker")!;
             Assert.Equal(0, picker.SelectedIndex);
@@ -124,16 +109,13 @@ public sealed class PunishRolesViewTests
             await vm.CurrentLoad;
             Assert.Contains("乙服", vm.Selected!.Label, StringComparison.Ordinal);
             Assert.DoesNotContain("33333", Visible(view));
-            Assert.DoesNotContain("190 / 240", Visible(view));
-            Assert.Contains("12 / 240", Visible(view));
-            Assert.Contains("今日已签到", Visible(view));
+            Assert.DoesNotContain("血清", Visible(view));
+            Assert.DoesNotContain("管理账号", Visible(view));
             Assert.Contains("—", Visible(view));
             Click(window, sync);
             await vm.CurrentLoad;
             Assert.Equal(1, picker.SelectedIndex);
-            Assert.Contains("12 / 240", Visible(view));
-            Assert.Equal(["gameId=2", "gameId=2&roleId=12&serverId=1&type=2", "gameId=2&roleId=12&serverId=2&type=2",
-                "gameId=2", "gameId=2&roleId=12&serverId=2&type=2"], requests.Forms);
+            Assert.Equal(["gameId=2", "gameId=2"], requests.Forms);
             Assert.All(requests.Calls, call => Assert.True(call.Authenticated));
         }
         finally
@@ -144,39 +126,31 @@ public sealed class PunishRolesViewTests
     }
 
     [AvaloniaFact]
-    public async Task LateDaily_SwitchServerThenLeavePage_CannotOverwriteOrRestorePrivateData()
+    public async Task LateRoster_SwitchServerThenLeavePage_CannotRestorePrivateData()
     {
-        LanguageService.Load("zh-Hans");
         var old = Deferred();
-        var next = Deferred();
         var last = Deferred();
-        var requests = new Script(Reply(Roles), old.Task, next.Task, last.Task);
+        var requests = new Script(Reply(Roles), old.Task, last.Task);
         using var http = new HttpClient(requests);
         var account = Account();
         var vm = Create(http, () => account);
         vm.SetPageActive(true);
-        var first = vm.CurrentLoad;
-        Assert.True(vm.IsBusy);
-        vm.Selected = vm.Commanders[1];
-        var second = vm.CurrentLoad;
-        Assert.True(requests.Tokens[1].IsCancellationRequested);
-        old.SetResult(Response(Daily));
-        await first;
-        Assert.True(vm.IsBusy);
-        Assert.Empty(vm.Progress);
-        next.SetResult(Response(Second));
-        await second;
-        Assert.Equal("12 / 240", vm.Progress[0].Value);
-        vm.Selected = vm.Commanders[0];
-        Assert.Empty(vm.Progress);
-        vm.SetPageActive(false);
-        Assert.True(requests.Tokens[3].IsCancellationRequested);
-        last.SetResult(Response(Daily));
         await vm.CurrentLoad;
-        Assert.False(vm.IsBusy);
+        vm.TabIndex = 1;
+        var first = vm.CollectionLoad;
+        vm.Selected = vm.Commanders[1];
+        Assert.True(requests.Tokens[1].IsCancellationRequested);
+        Assert.Equal("serverId=2&roleId=12", requests.Forms[2]);
+        old.SetResult(Response(Roster));
+        await first;
+        Assert.Empty(vm.Frames);
+        vm.SetPageActive(false);
+        Assert.True(requests.Tokens[2].IsCancellationRequested);
+        last.SetResult(Response(Roster));
+        await vm.CollectionLoad;
+        Assert.Empty(vm.Frames);
         Assert.Empty(vm.Commanders);
         Assert.Null(vm.Selected);
-        Assert.Empty(vm.Progress);
         Assert.Empty(vm.AccountName);
     }
 
@@ -185,7 +159,7 @@ public sealed class PunishRolesViewTests
     {
         LanguageService.Load("zh-Hans");
         var pending = Deferred();
-        var requests = new Script(pending.Task, Reply(Roles), Reply(Daily));
+        var requests = new Script(pending.Task, Reply(Roles));
         using var http = new HttpClient(requests);
         KuroAccount? account = Account();
         var vm = Create(http, () => account);
@@ -200,23 +174,22 @@ public sealed class PunishRolesViewTests
         vm.ResetAccount();
         vm.SyncCommand.Execute(null);
         await vm.CurrentLoad;
-        Assert.NotEmpty(vm.Progress);
+        Assert.NotEmpty(vm.Commanders);
         account = null;
         vm.Selected = vm.Commanders[1];
-        Assert.Empty(vm.Progress);
         Assert.Empty(vm.Commanders);
         Assert.Equal("未登录库街区", vm.StatusText);
-        Assert.Equal(3, requests.Calls.Count);
+        Assert.Equal(2, requests.Calls.Count);
     }
 
     [AvaloniaFact]
-    public async Task Sync_SeparatesRejectionUnboundAndUnavailableWidget_InEnglish()
+    public async Task Sync_SeparatesRejectionUnboundAndSuccessfulProfile_InEnglish()
     {
         LanguageService.Load("en-US");
         try
         {
             var requests = new Script(Reply("""{"code":220,"msg":"private-error"}"""), Reply("""{"code":200,"data":[]}"""),
-                Reply(Roles), Reply(Second), Reply(Roles), Reply("<not-json>"));
+                Reply(Roles));
             using var http = new HttpClient(requests);
             var account = Account();
             var vm = Create(http, () => account);
@@ -227,16 +200,12 @@ public sealed class PunishRolesViewTests
             vm.SyncCommand.Execute(null);
             await vm.CurrentLoad;
             Assert.StartsWith("No PGR Commandants linked", vm.StatusText, StringComparison.Ordinal);
-            for (var i = 0; i < 2; i++)
-            {
-                vm.SyncCommand.Execute(null);
-                await vm.CurrentLoad;
-                Assert.StartsWith("Daily progress is unavailable", vm.StatusText, StringComparison.Ordinal);
-                Assert.Empty(vm.Progress);
-                Assert.Equal("91", vm.Selected!.Level);
-                Assert.False(vm.IsBusy);
-            }
-            Assert.Equal(6, requests.Calls.Count);
+            vm.SyncCommand.Execute(null);
+            await vm.CurrentLoad;
+            Assert.Empty(vm.StatusText);
+            Assert.Equal("91", vm.Selected!.Level);
+            Assert.False(vm.IsBusy);
+            Assert.Equal(3, requests.Calls.Count);
         }
         finally { LanguageService.Load("zh-Hans"); }
     }
@@ -259,7 +228,7 @@ public sealed class PunishRolesViewTests
     public async Task PersonalCollection_FetchesOnlySelectedFrameAndSkinType()
     {
         LanguageService.Load("zh-Hans");
-        var requests = new Script(Reply(Roles), Reply(Daily), Reply(Roster), Reply(BuildData), Reply(CoatingData),
+        var requests = new Script(Reply(Roles), Reply(Roster), Reply(BuildData), Reply(CoatingData),
             Reply("""{"code":200,"success":true,"data":{"show":false,"fashionList":[{"skinName":"隐藏"}]}}"""));
         using var http = new HttpClient(requests);
         var account = Account();
@@ -276,13 +245,13 @@ public sealed class PunishRolesViewTests
             await vm.CollectionLoad;
             Assert.Contains("深痕", Visible(view));
             Assert.Null(vm.PickedFrame);
-            Assert.Equal(3, requests.Calls.Count);
+            Assert.Equal(2, requests.Calls.Count);
             var list = view.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "OwnedFrames" && l.IsEffectivelyVisible);
             list.SelectedIndex = 0;
             await vm.CollectionLoad;
             foreach (var expected in new[] { "进攻型", "零落", "死线计时", "列文虎克 × 4", "辅助机示例  Lv. 30" })
                 Assert.Contains(expected, Visible(view));
-            Assert.Equal("serverId=1&roleId=12&characterId=11", requests.Forms[3]);
+            Assert.Equal("serverId=1&roleId=12&characterId=11", requests.Forms[2]);
             tabs.SelectedIndex = 2;
             await vm.CollectionLoad;
             Assert.Empty(vm.Equipment);
@@ -293,7 +262,7 @@ public sealed class PunishRolesViewTests
             Assert.Empty(vm.Skins);
             Assert.Contains(LanguageService.Get("Punish.Private"), Visible(view));
             Assert.Equal(["roleIndex", "roleDetail", "characterFashion", "weaponFashion"],
-                requests.Calls.Skip(2).Select(c => c.Path.Split('/')[^1]));
+                requests.Calls.Skip(1).Select(c => c.Path.Split('/')[^1]));
             Assert.All(requests.Calls, call => Assert.True(call.Authenticated));
         }
         finally
@@ -307,9 +276,8 @@ public sealed class PunishRolesViewTests
     public async Task LateBuild_CannotReplaceNextSelectionOrSurviveSwitch()
     {
         var pending = Deferred();
-        var requests = new Script(Reply(Roles), Reply(Daily), Reply(Roster), pending.Task,
-            Reply("""{"code":200,"success":true,"data":{"character":{"body":{"bodyId":22,"career":"切换后"}}}}"""),
-            Reply(Second));
+        var requests = new Script(Reply(Roles), Reply(Roster), pending.Task,
+            Reply("""{"code":200,"success":true,"data":{"character":{"body":{"bodyId":22,"career":"切换后"}}}}"""));
         using var http = new HttpClient(requests);
         var account = Account();
         var vm = Create(http, () => account);
@@ -363,6 +331,7 @@ public sealed class PunishRolesViewTests
                 vm.RecordRows = TowerViewModel.ToRecordRows(data, mode);
                 var texts = Visible(view);
                 Assert.Contains(expected, texts);
+                Assert.DoesNotContain("管理账号", texts);
                 if (mode == PunishRecord.Area) Assert.Contains("0", texts);
                 if (mode != PunishRecord.PrisonerCage) Assert.DoesNotContain("测试首领", texts);
             }
@@ -380,7 +349,7 @@ public sealed class PunishRolesViewTests
     {
         var client = new KuroClient(http);
         var settings = new SettingsService(Directory.CreateTempSubdirectory("mckuro-commanders-").FullName);
-        return new(client, account, new WikiClient(http), new WeakReferenceMessenger(),
+        return new(client, account, new WikiClient(http),
             new PunishCommanderService(client, settings));
     }
     private static TaskCompletionSource<HttpResponseMessage> Deferred() => new(TaskCreationOptions.RunContinuationsAsynchronously);

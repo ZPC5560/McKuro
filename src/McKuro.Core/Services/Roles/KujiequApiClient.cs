@@ -160,7 +160,8 @@ public sealed class KujiequApiClient
         string roleId,
         string userId,
         string? source = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string serverId = ParamServerId)
     {
         source ??= "android";
         var headers = new Dictionary<string, string>
@@ -174,7 +175,7 @@ public sealed class KujiequApiClient
             { "token", token },
             { "Connection", "keep-alive" },
         };
-        var body = $"roleId={roleId}&serverId={ParamServerId}&userId={userId}";
+        var body = $"roleId={roleId}&serverId={Uri.EscapeDataString(serverId)}&userId={userId}";
         // 令牌换取失败不抛异常(静默返回 null,由上层给出友好提示)
         var env = await SendEnvelopeAsync(RequestTokenUrlValue, headers, body, ct, throwOnError: false).ConfigureAwait(false);
         var dataStr = GetDataString(env);
@@ -560,19 +561,20 @@ public sealed class KujiequApiClient
 
     /// <summary>
     /// 获取角色每日数据(体力/活跃度/战歌同奏(周本)等,getData 接口,对齐 WutheringWavesTool UserDailyDataTask)。
-    /// 参数走 query,data 为对象(非字符串)。
+    /// 小组件与数据中心的鉴权不同，除了 b-at，还需当前库街区账号的 token。
     /// </summary>
     public async Task<RoleDailyData?> GetRoleDailyDataAsync(
         string accessToken,
         string deviceId,
         string roleId,
-        string userId,
-        string? source = null,
+        string token,
+        string serverId,
         CancellationToken ct = default)
     {
         var headers = BuildWebHeader(accessToken, deviceId);
-        var query = $"type=2&roleId={roleId}&sizeType=1&gameId={ParamGameId}&serverId={ParamServerId}";
-        var env = await SendEnvelopeAsync(DailyDataUrlValue + "?" + query, headers, "", ct).ConfigureAwait(false);
+        headers["token"] = token;
+        var body = $"type=2&sizeType=1&gameId={ParamGameId}&serverId={Uri.EscapeDataString(serverId)}&roleId={Uri.EscapeDataString(roleId)}";
+        var env = await SendEnvelopeAsync(DailyDataUrlValue, headers, body, ct).ConfigureAwait(false);
         if (env is null || env.Data is not { } data || data.ValueKind != JsonValueKind.Object)
         {
             _logger.LogWarning("getData 返回空 data: roleId={RoleId} code={Code} msg={Msg}",
@@ -607,11 +609,11 @@ public sealed class KujiequApiClient
         string accessToken,
         string deviceId,
         string roleId,
-        string? source = null,
+        string serverId = ParamServerId,
         CancellationToken ct = default)
     {
         var headers = BuildWebHeader(accessToken, deviceId);
-        var body = $"gameId={ParamGameId}&roleId={roleId}&serverId={ParamServerId}&channelId=19&countryCode=1";
+        var body = $"gameId={ParamGameId}&roleId={roleId}&serverId={Uri.EscapeDataString(serverId)}&channelId=19&countryCode=1";
         KujiequEnvelope? env;
         try
         {

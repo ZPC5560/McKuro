@@ -194,6 +194,8 @@ public sealed class UnifiedGameSwitcherTests
             window.UpdateLayout();
             Assert.Equal(wavesBtn.Bounds.Width, punishBtn.Bounds.Width, 1);
             Assert.True(wavesBtn.Bounds.Width > wavesBtn.Bounds.Height);
+            Assert.True(view.FindControl<Border>("WavesTitle")!.IsEffectivelyVisible);
+            Assert.False(view.FindControl<Border>("PunishTitle")!.IsEffectivelyVisible);
             var point = punishBtn.TranslatePoint(new Point(punishBtn.Bounds.Width / 2, punishBtn.Bounds.Height / 2), window)!.Value;
             window.MouseMove(point);
             window.MouseDown(point, MouseButton.Left);
@@ -215,7 +217,7 @@ public sealed class UnifiedGameSwitcherTests
             Assert.True(tower.IsPunishSelected);
             Assert.Equal(LanguageService.Get("Tower.Punish.Title"), tower.PageTitle);
             Assert.Equal(LanguageService.Get("Tower.Punish.ExploreUnavailable"), tower.PunishExploreStatus);
-            Assert.Empty(tower.PunishChallenges);
+            Assert.Empty(tower.RecordRows);
             Assert.Equal(LanguageService.Format("Nav.ChallengeExplore"), towerNav.Title);
 
             var roles = Assert.IsType<RolesViewModel>(rolesNav.ViewModel);

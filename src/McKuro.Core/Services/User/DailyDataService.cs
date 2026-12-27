@@ -3,6 +3,8 @@ using McKuro.Core.Models.User;
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Roles;
+using McKuro.Core.Services.Settings;
+using McKuro.Core.Services.Tower;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -18,13 +20,16 @@ public sealed class DailyDataService
     private readonly IKuroClient _kuro;
     private readonly KuroAccountService _accounts;
     private readonly ILogger<DailyDataService> _logger;
+    private readonly ISettingsService? _settings;
 
     public DailyDataService(
         KujiequApiClient api,
         IKuroClient kuro,
         KuroAccountService accounts,
-        ILogger<DailyDataService>? logger = null)
+        ILogger<DailyDataService>? logger = null,
+        ISettingsService? settings = null)
     {
+        _settings = settings;
         _api = api;
         _kuro = kuro;
         _accounts = accounts;
@@ -41,7 +46,7 @@ public sealed class DailyDataService
     /// </summary>
     public async Task<RoleDailyData?> GetDailyDataAsync(KuroAccount? account, CancellationToken ct = default)
     {
-        if (account is null)
+        if (account is null || string.IsNullOrWhiteSpace(account.UserId) || string.IsNullOrWhiteSpace(account.Token))
         {
             return null;
         }
@@ -52,16 +57,18 @@ public sealed class DailyDataService
         {
             return null;
         }
-        var role = gamer.Data[0];
-        var roleId = role.RoleId ?? "";
-        if (string.IsNullOrEmpty(roleId))
+        var preferred = _settings?.Current.CurrentKuroUserId == account.UserId ? _settings.Current.RoleId : null;
+        var role = TowerService.PickRole(gamer.Data, preferred);
+        var roleId = role.RoleId;
+        var serverId = role.ServerId;
+        if (string.IsNullOrWhiteSpace(roleId) || string.IsNullOrWhiteSpace(serverId))
         {
             return null;
         }
 
         _api.PublicIp = _kuro.Ip;
         var accessToken = await _api.GetAccessTokenAsync(
-            account.Token, deviceId, roleId, account.UserId ?? "", "android", ct).ConfigureAwait(false);
+            account.Token, deviceId, roleId, account.UserId, "android", ct, serverId).ConfigureAwait(false);
         if (string.IsNullOrEmpty(accessToken))
         {
             return null;
@@ -70,8 +77,8 @@ public sealed class DailyDataService
         try
         {
             var daily = await _api.GetRoleDailyDataAsync(
-                accessToken, deviceId, roleId, account.UserId ?? "", "android", ct).ConfigureAwait(false);
-            if (daily is null)
+                accessToken, deviceId, roleId, account.Token, serverId, ct).ConfigureAwait(false);
+            if (daily is null || daily.RoleId is not null && daily.RoleId != roleId)
             {
                 return null;
             }
@@ -84,7 +91,7 @@ public sealed class DailyDataService
 
             // 合并数据中心基础资料(游玩天数/注册时间/周本图标;失败不影响每日数据展示)
             var baseData = await _api.GetGamerBaseDataAsync(
-                accessToken, deviceId, roleId, "android", ct).ConfigureAwait(false);
+                accessToken, deviceId, roleId, serverId, ct).ConfigureAwait(false);
             if (baseData is not null)
             {
                 daily.ActiveDays = baseData.ActiveDays;

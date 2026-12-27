@@ -1,6 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Wiki;
@@ -10,7 +9,7 @@ namespace McKuro.ViewModels;
 
 /// <summary>战双指挥官信息仅在本页内存中保留。公开图鉴不依赖登录，也不是个人拥有列表。</summary>
 public sealed partial class PunishRolesViewModel(
-    IKuroClient client, Func<KuroAccount?> currentAccount, WikiClient wiki, IMessenger messenger,
+    IKuroClient client, Func<KuroAccount?> currentAccount, WikiClient wiki,
     PunishCommanderService commanders) : ViewModelBase
 {
     public PunishCatalogueViewModel Catalogue { get; } = new(wiki);
@@ -27,7 +26,6 @@ public sealed partial class PunishRolesViewModel(
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitchCommander))]
     private IReadOnlyList<CommanderOption> _commanders = [];
     public bool CanSwitchCommander => Commanders.Count > 1;
-    [ObservableProperty] private IReadOnlyList<CommanderMetric> _progress = [];
 
     private CommanderOption? _selected;
     public CommanderOption? Selected
@@ -41,7 +39,10 @@ public sealed partial class PunishRolesViewModel(
                 ResetAccount();
                 return;
             }
-            CurrentLoad = LoadAsync(value);
+            ClearCollection();
+            SetSelection(value);
+            commanders.Select(value.Role);
+            if (TabIndex is > 0 and < CatalogueTab) CollectionLoad = LoadCollectionAsync();
         }
     }
 
@@ -55,7 +56,7 @@ public sealed partial class PunishRolesViewModel(
         ClearCollection();
         Catalogue.SetPageActive(_active && value == CatalogueTab);
         if (!_active || !LoggedIn || value == CatalogueTab) return;
-        if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync(null);
+        if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync();
         else if (HasSelection && value != 0) CollectionLoad = LoadCollectionAsync();
     }
 
@@ -64,7 +65,7 @@ public sealed partial class PunishRolesViewModel(
         if (_active == active) return;
         _active = active;
         ResetAccount();
-        if (LoggedIn && TabIndex != CatalogueTab) CurrentLoad = LoadAsync(null);
+        if (LoggedIn && TabIndex != CatalogueTab) CurrentLoad = LoadAsync();
         Catalogue.SetPageActive(active && TabIndex == CatalogueTab);
     }
 
@@ -92,7 +93,6 @@ public sealed partial class PunishRolesViewModel(
         _owner = null;
         SetSelection(null);
         Commanders = [];
-        Progress = [];
     }
 
     private void SetSelection(CommanderOption? value)
@@ -101,16 +101,12 @@ public sealed partial class PunishRolesViewModel(
     }
 
     [RelayCommand]
-    private void OpenAccount() => messenger.Send(new NavigationRequestedMessage(NavigationKeys.Account));
-
-    [RelayCommand]
     private void Sync()
     {
-        if (_active && LoggedIn && !IsBusy && TabIndex == 0) CurrentLoad = LoadAsync(null, forceRefresh: true);
+        if (_active && LoggedIn && !IsBusy && TabIndex == 0) CurrentLoad = LoadAsync(forceRefresh: true);
     }
 
-    // 一次同步只查一名指挥官。切服允许打断上一个查询，延迟返回的旧请求不能改动选择、文案或忙碌态。
-    private async Task LoadAsync(CommanderOption? selection, bool forceRefresh = false)
+    private async Task LoadAsync(bool forceRefresh = false)
     {
         var account = currentAccount();
         if (account is null || string.IsNullOrWhiteSpace(account.UserId) || string.IsNullOrWhiteSpace(account.Token))
@@ -125,41 +121,29 @@ public sealed partial class PunishRolesViewModel(
         bool IsCurrent() => ReferenceEquals(request, _request) && ReferenceEquals(currentAccount(), account)
             && account.UserId == userId;
 
-        var selectionChanged = selection is not null;
-        if (selectionChanged) ClearCollection();
-        if (selection is null) ClearCommanders();
-        Progress = [];
+        ClearCommanders();
         IsBusy = true;
         StatusText = LanguageService.Get("Punish.Loading");
         try
         {
-            if (selection is null)
-            {
-                var roles = await commanders.GetCommandersAsync(account, forceRefresh, request.Token);
-                if (!IsCurrent()) return;
-                request.Token.ThrowIfCancellationRequested();
-                if (roles is not { Count: > 0 })
-                {
-                    StatusText = LanguageService.Get(roles is null ? "Punish.Failed" : "Punish.Empty");
-                    return;
-                }
-                _owner = account;
-                Commanders = roles.Select(role => new CommanderOption(role)).ToArray();
-                var selectedRole = commanders.SelectedFrom(roles);
-                selection = Commanders.Single(c => ReferenceEquals(c.Role, selectedRole));
-            }
-            SetSelection(selection);
-            if (selectionChanged) commanders.Select(selection.Role);
-            if (TabIndex is > 0 and < CatalogueTab) CollectionLoad = LoadCollectionAsync();
-            var daily = await client.GetPunishDailyAsync(account, selection.Role, request.Token);
+            var roles = await commanders.GetCommandersAsync(account, forceRefresh, request.Token);
             if (!IsCurrent()) return;
             request.Token.ThrowIfCancellationRequested();
-            Progress = ToMetrics(daily);
-            StatusText = Progress.Count == 0 ? LanguageService.Get("Punish.DailyFailed") : "";
+            if (roles is not { Count: > 0 })
+            {
+                StatusText = LanguageService.Get(roles is null ? "Punish.Failed" : "Punish.Empty");
+                return;
+            }
+            _owner = account;
+            Commanders = roles.Select(role => new CommanderOption(role)).ToArray();
+            var selectedRole = commanders.SelectedFrom(roles);
+            SetSelection(Commanders.Single(c => ReferenceEquals(c.Role, selectedRole)));
+            StatusText = "";
+            if (TabIndex is > 0 and < CatalogueTab) CollectionLoad = LoadCollectionAsync();
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
         {
-            if (IsCurrent()) StatusText = LanguageService.Get(HasSelection ? "Punish.DailyFailed" : "Punish.Failed");
+            if (IsCurrent()) StatusText = LanguageService.Get("Punish.Failed");
         }
         finally
         {
@@ -171,36 +155,6 @@ public sealed partial class PunishRolesViewModel(
             }
         }
     }
-
-    private static List<CommanderMetric> ToMetrics(PunishDailyData? data)
-    {
-        var rows = new List<CommanderMetric>();
-        void Add(string key, PunishProgress? item, string icon)
-        {
-            if (item?.Display is { } value) rows.Add(new(LanguageService.Get(key), value, icon, item));
-        }
-        Add("Punish.Serum", data?.Serum, "actionIcon.png");
-        Add("Punish.Dorm", data?.Dorm, "dormIcon.png");
-        Add("Punish.Active", data?.Activity, "activeIcon.png");
-        if (data?.HasSignIn is { } signed)
-            rows.Add(new(LanguageService.Get("Punish.Supply"), LanguageService.Get(signed ? "Sign.TodaySigned" : "Sign.TodayNotSigned")));
-        foreach (var item in data?.Challenges ?? [])
-        {
-            if (item?.Display is not { } value || string.IsNullOrWhiteSpace(item.Name)) continue;
-            rows.Add(new(string.IsNullOrWhiteSpace(item.Unit) ? item.Name : $"{item.Name} · {item.Unit}", value,
-                HomeViewModel.ResolvePunishIconFile(item.Name), item));
-        }
-        return rows;
-    }
-}
-
-public sealed record CommanderMetric(string Label, string Value, string? Icon = null, PunishProgress? Progress = null)
-{
-    public bool IsSupply => Icon is null;
-    public string? ImageUrl => Icon is null ? null : HomeViewModel.PgrIcon(Icon);
-    public bool HasFraction => Fraction.HasValue;
-    public double? Fraction => Progress is { Current: >= 0, Total: > 0 }
-        ? Math.Min(1, (double)Progress.Current.Value / Progress.Total.Value) : null;
 }
 
 public sealed class CommanderOption(GameRoilDataItem role)

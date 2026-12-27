@@ -21,16 +21,6 @@ public sealed class TowerDifficultyItem
     public required List<TowerAreaItem> Areas { get; init; }
 }
 
-/// <summary>战双挑战探索页的周期挑战汇总项。</summary>
-public sealed class PunishChallengeItem
-{
-    public required string Name { get; init; }
-    public required string ProgressText { get; init; }
-    public string? ImageUrl { get; init; }
-    public string RefreshText { get; init; } = "";
-    public bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl);
-}
-
 /// <summary>逆境深塔-区域展示项。</summary>
 public sealed class TowerAreaItem
 {
@@ -312,12 +302,6 @@ public sealed partial class TowerViewModel : ViewModelBase
     public bool ShowWavesTowerContent => !IsPunishSelected && HasData;
     public bool ShowWavesEmptyState => !IsPunishSelected && !HasData;
 
-    public ObservableCollection<PunishChallengeItem> PunishChallenges { get; } = [];
-
-    [RelayCommand]
-    private void OpenAccount()
-        => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Account));
-
     [RelayCommand]
     private void OpenCalendar()
         => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Activity));
@@ -336,7 +320,6 @@ public sealed partial class TowerViewModel : ViewModelBase
         IsBusy = false;
         ClearRecord();
         IsPunishSelected = punish;
-        PunishChallenges.Clear();
         PunishChallengeStatus = "";
         PunishExploreStatus = punish ? LanguageService.Get("Tower.Punish.ExploreUnavailable") : "";
         OnPropertyChanged(nameof(ShowWavesTowerContent));
@@ -363,7 +346,6 @@ public sealed partial class TowerViewModel : ViewModelBase
         ClearRecord();
         var generation = ++_punishLoadGeneration;
         IsBusy = true;
-        PunishChallenges.Clear();
         PunishChallengeStatus = LanguageService.Get("Tower.Punish.Loading");
         try
         {
@@ -382,32 +364,9 @@ public sealed partial class TowerViewModel : ViewModelBase
                 return;
             }
             if (!ReferenceEquals(account, AppServices.KuroAccounts.ForGame(KuroGame.Punish))) return;
+            PunishChallengeStatus = LanguageService.Format("Punish.ProgressOwner", new CommanderOption(commander).Label);
             RecordRole = commander;
             _ = LoadRecordAsync();
-            var daily = await AppServices.Kuro.GetPunishDailyAsync(account, commander, CancellationToken.None);
-            if (generation != _punishLoadGeneration || !IsPunishSelected) return;
-            if (!ReferenceEquals(account, AppServices.KuroAccounts.ForGame(KuroGame.Punish))) return;
-            if (daily is null)
-            {
-                PunishChallengeStatus = LanguageService.Get("Tower.Punish.Failed");
-                return;
-            }
-            foreach (var challenge in daily.Challenges ?? [])
-            {
-                if (challenge is null || string.IsNullOrWhiteSpace(challenge.Name)) continue;
-                PunishChallenges.Add(new PunishChallengeItem
-                {
-                    Name = challenge.Name,
-                    ProgressText = challenge.Display ?? "—",
-                    ImageUrl = challenge.ImageUrl,
-                    RefreshText = challenge.RefreshTimeStamp is > 0
-                        ? DateTimeOffset.FromUnixTimeSeconds(challenge.RefreshTimeStamp.Value).ToLocalTime().ToString("MM-dd HH:mm")
-                        : "",
-                });
-            }
-            PunishChallengeStatus = PunishChallenges.Count > 0
-                ? LanguageService.Format("Punish.ProgressOwner", commander.RoleName ?? commander.RoleId)
-                : LanguageService.Get("Tower.Punish.NoChallengeData");
         }
         catch (Exception)
         {
@@ -1180,7 +1139,7 @@ public sealed partial class TowerViewModel : ViewModelBase
                 ++_punishLoadGeneration;
                 ClearRecord();
                 IsBusy = false;
-                PunishChallenges.Clear();
+                PunishChallengeStatus = "";
             }
             return;
         }

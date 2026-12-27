@@ -393,7 +393,8 @@ public static class AppServices
             sp.GetRequiredService<KujiequApiClient>(),
             sp.GetRequiredService<IKuroClient>(),
             sp.GetRequiredService<KuroAccountService>(),
-            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<DailyDataService>()));
+            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<DailyDataService>(),
+            settings: sp.GetRequiredService<ISettingsService>()));
         services.AddSingleton<LocalGameDailyDataService>(sp => new LocalGameDailyDataService(
             sp.GetRequiredService<HttpClient>(),
             logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalGameDailyDataService>()));

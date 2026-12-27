@@ -1252,51 +1252,18 @@
             </TabItem>
         </TabControl>
 
-        <!-- 战双周期挑战汇总与本期战绩 -->
+        <!-- 战双本期战绩 -->
         <ScrollViewer Grid.Row="1" IsVisible="{Binding IsPunishSelected}" Margin="8" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="12">
-            <Border Grid.Row="0" CornerRadius="16" Padding="20" Margin="0,0,0,12"
-                    Background="{DynamicResource McKuroGlassFillStrong}"
-                    BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="{loc:Localize Key=Punish.PersonalCycleTitle}" FontSize="18" FontWeight="Bold" />
-                    <TextBlock Text="{Binding PunishChallengeStatus}" TextWrapping="Wrap"
-                               Foreground="{DynamicResource SemiColorText2}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PunishChallengeStatus}" TextWrapping="Wrap" FontWeight="SemiBold" />
                     <TextBlock Text="{Binding PunishExploreStatus}" TextWrapping="Wrap"
                                Foreground="{DynamicResource SemiColorText2}" />
-                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
-                        <Button Command="{Binding OpenAccountCommand}" MinHeight="36"
-                                Content="{loc:Localize Key=Home.OpenAccount}" />
-                        <Button Command="{Binding OpenCalendarCommand}" MinHeight="36"
-                                Content="{loc:Localize Key=Activity.Punish.WeeklyTitle}" />
-                    </StackPanel>
                 </StackPanel>
-            </Border>
-                <ItemsControl ItemsSource="{Binding PunishChallenges}" IsVisible="{Binding !!PunishChallenges.Count}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PunishChallengeItem">
-                            <Border Background="{DynamicResource SemiColorBg3}" CornerRadius="10"
-                                    Padding="12" Margin="0,0,12,12" Width="260">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                    <Border Width="42" Height="42" CornerRadius="6"
-                                            Background="{DynamicResource SemiColorBg2}" IsVisible="{Binding HasImage}">
-                                        <controls:AsyncImage ImageUrl="{Binding ImageUrl}" Width="42" Height="42" Stretch="UniformToFill" />
-                                    </Border>
-                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding RefreshText}" FontSize="11"
-                                                   Foreground="{DynamicResource SemiColorText3}" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="2" Text="{Binding ProgressText}" FontSize="18" FontWeight="Bold"
-                                               Foreground="{DynamicResource McKuroAccent}" VerticalAlignment="Center" />
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <Button Grid.Column="1" Command="{Binding OpenCalendarCommand}" MinHeight="44"
+                        Content="{loc:Localize Key=Activity.Punish.WeeklyTitle}" />
+            </Grid>
                 <Border Background="{DynamicResource McKuroGlassFillStrong}" CornerRadius="14" Padding="18,14" IsVisible="{Binding HasRecordRole}"
                         BorderThickness="1" BorderBrush="{DynamicResource McKuroGlassStroke}">
                     <StackPanel Spacing="12">

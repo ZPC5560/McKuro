@@ -61,7 +61,7 @@ public sealed partial class PunishRolesViewModel
     private void ReloadCollection()
     {
         if (_collectionRequest is not null || !_active || TabIndex is <= 0 or >= CatalogueTab) return;
-        if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync(null, forceRefresh: true);
+        if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync(forceRefresh: true);
         else CollectionLoad = LoadCollectionAsync();
     }
 

@@ -127,6 +127,9 @@
 <AvaloniaResource Include="Assets\pgr_icon.png" />
 <AvaloniaResource Include="Assets\home_waves.webp" />
 <AvaloniaResource Include="Assets\home_punish.webp" />
+    <!-- 官网标题字标：mc.kurogames.com/static4.0/assets/logo-562f6aaf.png、pns 官网 pns-logo-7af93701.js 内置图 -->
+    <AvaloniaResource Include="Assets\waves_wordmark.png" />
+    <AvaloniaResource Include="Assets\punish_wordmark.png" />
   </ItemGroup>
 
   <!-- 极验滑块页 + 本地脚本 + 属性图标:发布到输出目录 -->

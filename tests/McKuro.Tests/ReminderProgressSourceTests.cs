@@ -58,16 +58,32 @@ public sealed class ReminderProgressSourceTests : IDisposable
     {
         using var handler = new ProgressHandler { WeeklyJson = weeklyJson };
         using var http = new HttpClient(handler);
-        var (_, accounts) = CreateSettings();
-        var service = new DailyDataService(new KujiequApiClient(http), new KuroClient(http), accounts);
+        var (settings, accounts) = CreateSettings();
+        var service = new DailyDataService(new KujiequApiClient(http), new KuroClient(http), accounts, settings: settings);
 
         var daily = await service.GetDailyDataAsync();
 
         Assert.NotNull(daily);
+        Assert.Equal("200", daily.RoleId);
+        Assert.Equal("type=2&sizeType=1&gameId=3&serverId=server-two&roleId=200", handler.WidgetBody);
+        Assert.Equal("test-token", handler.WidgetToken);
+        Assert.Equal("test-at", handler.WidgetAccess);
         Assert.Equal(100, daily.LivenessData?.Cur);
         Assert.Equal(done, daily.WeeklyData?.Cur);
         var sunday = new DateTime(2026, 12, 20, 20, 0, 0);
         Assert.Equal(expectedReminder, WeeklyReminderPolicy.RemainingToRemind(daily, sunday, sunday));
+    }
+
+    [Fact]
+    public async Task DailyWidget_DoesNotDisplayAnotherRolesData()
+    {
+        using var handler = new ProgressHandler { WidgetRoleId = "100" };
+        using var http = new HttpClient(handler);
+        var (settings, accounts) = CreateSettings();
+        var service = new DailyDataService(new KujiequApiClient(http), new KuroClient(http), accounts, settings: settings);
+
+        Assert.Null(await service.GetDailyDataAsync());
+        Assert.DoesNotContain("/aki/roleBox/akiBox/baseData", handler.Paths);
     }
 
     private (SettingsService Settings, KuroAccountService Accounts) CreateSettings()
@@ -87,6 +103,10 @@ public sealed class ReminderProgressSourceTests : IDisposable
     {
         public bool RefreshSucceeds { get; init; } = true;
         public string? RefreshBody { get; private set; }
+        public string WidgetRoleId { get; init; } = "200";
+        public string? WidgetBody { get; private set; }
+        public string? WidgetToken { get; private set; }
+        public string? WidgetAccess { get; private set; }
         public string WeeklyJson { get; init; } = "{}";
         public List<string> Paths { get; } = [];
 
@@ -97,6 +117,17 @@ public sealed class ReminderProgressSourceTests : IDisposable
             if (path == RefreshPath)
             {
                 RefreshBody = await request.Content!.ReadAsStringAsync(ct);
+            }
+            if (path == "/gamer/widget/game3/getData")
+            {
+                WidgetBody = await request.Content!.ReadAsStringAsync(ct);
+                WidgetToken = request.Headers.GetValues("token").Single();
+                WidgetAccess = request.Headers.GetValues("b-at").Single();
+            }
+            if (path == "/aki/roleBox/akiBox/baseData")
+            {
+                Assert.False(request.Headers.Contains("token"));
+                Assert.Contains("serverId=server-two", await request.Content!.ReadAsStringAsync(ct));
             }
             var json = path switch
             {
@@ -109,7 +140,7 @@ public sealed class ReminderProgressSourceTests : IDisposable
                 TowerPath =>
                     """{"code":200,"data":"{\"seasonEndTime\":86400000,\"difficultyList\":[{\"difficulty\":3,\"towerAreaList\":[{\"maxStar\":12,\"star\":8}]}]}"}""",
                 "/aki/roleBox/akiBox/newTowerDetail" or "/aki/roleBox/akiBox/slashDetail" => """{"code":200,"data":"{}"}""",
-                "/gamer/widget/game3/getData" => $$$"""{"code":200,"data":{"livenessData":{"cur":100},"weeklyData":{{{WeeklyJson}}} }}""",
+                "/gamer/widget/game3/getData" => $$$"""{"code":200,"data":{"roleId":"{{{WidgetRoleId}}}","livenessData":{"cur":100},"weeklyData":{{{WeeklyJson}}} }}""",
                 "/aki/roleBox/akiBox/baseData" => """{"code":200,"data":"{\"weeklyInstCountLimit\":2}"}""",
                 _ => throw new InvalidOperationException($"Unexpected HTTP request: {path}"),
             };
