@@ -27,6 +27,7 @@ public sealed partial class PunishLauncherViewModel
     {
         OnPropertyChanged(nameof(CanCheck));
         OnPropertyChanged(nameof(CanSelectVersion));
+        OnPropertyChanged(nameof(CanRepair));
         OnPropertyChanged(nameof(CanLaunchPunish));
     }
     partial void OnIsPreparingChanged(bool value) => NotifyInstallState();
@@ -37,6 +38,7 @@ public sealed partial class PunishLauncherViewModel
         OnPropertyChanged(nameof(ShowStop));
         OnPropertyChanged(nameof(CanCheck));
         OnPropertyChanged(nameof(CanSelectVersion));
+        OnPropertyChanged(nameof(CanRepair));
         OnPropertyChanged(nameof(CanConfirmCopy));
         OnPropertyChanged(nameof(CanLaunchPunish));
     }
@@ -58,6 +60,8 @@ public sealed partial class PunishLauncherViewModel
         _operation?.Cancel();
         _operation = null;
         _plan = null;
+        _maintenance = null;
+        ShowMaintenance = CanConfirmMaintenance = false;
         SetCopyState(CopyState.None);
         IsPreparing = CanConfirm = false;
         InstallSummary = "";
@@ -71,6 +75,7 @@ public sealed partial class PunishLauncherViewModel
     private Progress<DownloadProgress> ProgressFor(CancellationTokenSource request) => new(value =>
     {
         if (_operation != request || request.IsCancellationRequested) return;
+        if (ShowMaintenance) CanPauseMaintenance = value.CanPause && value.Phase == DownloadPhase.Download;
         InstallPercent = value.DisplayPercent;
         InstallSummary = value.Phase switch
         {

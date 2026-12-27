@@ -123,6 +123,35 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         return versions;
     }
 
+    internal async Task CheckMaintenanceIndexAsync(PunishMaintenancePlan plan, CancellationToken ct)
+    {
+        var (_, pack) = await MaintenanceIndexAsync(plan.Server, plan.Root, plan.Version, plan.Preload, ct).ConfigureAwait(false);
+        if (!string.Equals(pack.IndexFileMd5, plan.Release.IndexMd5, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("清单已变更，请重新检查");
+    }
+
+    internal async Task<PunishRelease> LoadMaintenanceReleaseAsync(GameServerType server, string root,
+        string version, bool preload, CancellationToken ct)
+    {
+        var (release, pack) = await MaintenanceIndexAsync(server, root, version, preload, ct).ConfigureAwait(false);
+        return await PunishFullManifest.LoadAsync(loader, release.Channel, release.Index, pack, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(ReleaseIndex Release, KuroResourcePack Pack)> MaintenanceIndexAsync(GameServerType server, string root,
+        string version, bool preload, CancellationToken ct)
+    {
+        var release = await LoadReleaseIndexAsync(server, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException("战双渠道索引不可用");
+        var installed = await CheckLocalAsync(root, release, ct).ConfigureAwait(false);
+        if (installed.Status != PunishVersionStatus.Current)
+            throw new InvalidDataException("请先确认已安装当前渠道的正式版");
+        var pack = preload ? release.Index.Predownload?.ResourcePacks?.GetValueOrDefault(Profile.DefaultBundleName)
+            : release.Pack;
+        if (pack is null || pack.Version != version || (preload && installed.PredownloadVersion != version))
+            throw new InvalidDataException("目标版本已变化，请重新检查更新");
+        return (release, pack);
+    }
+
     public async Task<int> VerifyCurrentAsync(GameServerType server, string root, string version,
         IProgress<DiffProgress> progress, CancellationToken ct)
     {

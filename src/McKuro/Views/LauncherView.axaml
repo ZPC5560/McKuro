@@ -342,6 +342,10 @@
                                             IsEnabled="{Binding Punish.CanSelectVersion}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.SelectVersion}" FontSize="12" />
                                     </Button>
+                                    <Button x:Name="PunishRepairButton" Classes="menuItem" Command="{Binding RepairPunishFromMenuCommand}"
+                                            IsEnabled="{Binding Punish.CanRepair}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.Repair}" FontSize="12" />
+                                    </Button>
                                 </StackPanel>
                                 <!-- 游戏资源:分类体积(同心圆)+ 设备信息。
                                      与上面的"检查重复文件"是一对——那个负责清理,这个负责看清"到底占在哪"。
@@ -848,6 +852,31 @@
                               Margin="0,0,0,8" MaxHeight="310" MaxWidth="430" IsVisible="{Binding IsPunishSelected}"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="8">
+                        <Panel IsVisible="{Binding !Punish.ShowMaintenance}">
+                            <Button x:Name="PunishPreloadButton" Classes="primary" Height="52" MaxWidth="260"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    IsVisible="{Binding Punish.ShowPreload}" IsEnabled="{Binding Punish.CanCheck}"
+                                    Command="{Binding Punish.PreparePreloadCommand}" Content="{Binding Punish.PreloadLabel}" />
+                        </Panel>
+                        <Border Classes="mcPanel" Padding="14" IsVisible="{Binding Punish.ShowMaintenance}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="{Binding Punish.MaintenanceTitle}" FontSize="15" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Punish.InstallSummary}" TextWrapping="Wrap" FontSize="13" />
+                                <ProgressBar Minimum="0" Maximum="100" Height="6" Value="{Binding Punish.InstallPercent}"
+                                             IsVisible="{Binding Punish.ShowStop}" />
+                                <WrapPanel HorizontalAlignment="Right">
+                                    <Button Content="{loc:Localize Key=Launcher.Punish.Stop}" IsVisible="{Binding !Punish.ShowStop}"
+                                            Command="{Binding Punish.DismissMaintenanceCommand}" />
+                                    <Button x:Name="PunishMaintenanceConfirm" Classes="primary" Margin="8,0,0,0"
+                                            Content="{loc:Localize Key=Common.Confirm}" IsVisible="{Binding Punish.CanConfirmMaintenance}"
+                                            Command="{Binding Punish.ConfirmMaintenanceCommand}" />
+                                    <Button Content="{loc:Localize Key=Launcher.Punish.Stop}" IsVisible="{Binding Punish.ShowStop}"
+                                            Command="{Binding Punish.StopInstallCommand}" />
+                                    <Button x:Name="PunishMaintenancePause" Content="{Binding Punish.PauseLabel}" Margin="8,0,0,0"
+                                            IsVisible="{Binding Punish.CanPauseMaintenance}" Command="{Binding Punish.PauseMaintenanceCommand}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <Border Classes="mcPanel" Padding="14" IsVisible="{Binding Punish.ShowUpdatePreview}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"
                                   RowDefinitions="Auto,Auto,Auto" RowSpacing="10">

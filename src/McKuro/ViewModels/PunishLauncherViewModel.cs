@@ -121,16 +121,16 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     public bool HasDirectory => !string.IsNullOrWhiteSpace(GameRootDir);
     private bool HasExecutable => HasDirectory && File.Exists(Path.Combine(GameRootDir, _probe.Profile.ExeName));
-    public bool CanLaunchPunish => _installer is not null && !IsInstalling && !IsChecking && !IsPunishLaunching
+    public bool CanLaunchPunish => _installer is not null && (!IsInstalling || _preloading) && !IsChecking && !IsPunishLaunching
         && ChannelIndex >= 0 && HasExecutable;
     public bool CanSelectVersion => CanCheck && !IsPunishLaunching && ChannelIndex >= 0 && HasExecutable && !_pendingOfficialInstall;
     private bool _pendingOfficialInstall;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish), nameof(CanSelectVersion))] private bool _isPunishLaunching;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish), nameof(CanSelectVersion), nameof(CanRepair))] private bool _isPunishLaunching;
 
     [RelayCommand]
     private void LaunchPunish()
     {
-        if (_installer is null || IsInstalling || IsChecking || IsPunishLaunching) return;
+        if (!CanLaunchPunish) return;
         var root = GameRootDir;
         var exe = string.IsNullOrWhiteSpace(root) ? null : Path.Combine(root, "PGR.exe");
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
@@ -176,6 +176,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(GameRootDir));
         OnPropertyChanged(nameof(HasDirectory));
         OnPropertyChanged(nameof(CanSelectVersion));
+        OnPropertyChanged(nameof(CanRepair));
         OnPropertyChanged(nameof(CanLaunchPunish));
         OnPropertyChanged(nameof(ShowInstall));
         OnPropertyChanged(nameof(ShowLocateNotice));
@@ -188,6 +189,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         InstalledVersion = version;
         _recordSource = source;
         VersionCard = null;
+        PreloadLabel = LanguageService.Get("Launcher.Predownload");
     }
 
     public override void SetPageActive(bool active)
@@ -259,6 +261,13 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             if (verify)
             {
                 if (version != versions[0]) return;
+                if (_confirmedCurrent && version == ServerVersion && _installer is not null)
+                {
+                    _pending = null;
+                    IsChecking = false;
+                    await PrepareMaintenanceAsync(version, false);
+                    return;
+                }
                 Status = LanguageService.Get("Launcher.Checking");
                 var progress = new Progress<DiffProgress>(p =>
                 {
@@ -339,6 +348,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         CancelCheck();
         ServerVersion = "—";
         SetLocalVersion(null);
+        _confirmedCurrent = ShowPreload = false;
         if (ChannelIndex < 0)
         {
             Status = LanguageService.Get("Launcher.Punish.PickChannel");
@@ -379,6 +389,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             var result = await _probe.CheckAsync(server, root, request.Token, Profile.VersionChoice);
             // 同一渠道也可能 A → B → A；取消只减少请求，结果归属以本轮对象为准。
             if (_pending != request || server != Profile.ServerType || root != GameRootDir) return;
+            _confirmedCurrent = result.Status == PunishVersionStatus.Current && result.RecordSource != PunishRecordSource.Manual;
+            ShowPreload = _installer is not null && _confirmedCurrent && result.PredownloadVersion is not null;
             _pendingOfficialInstall = result.Status == PunishVersionStatus.OfficialInstallPending;
             if (Profile.VersionChoice is not null && result.Status != PunishVersionStatus.Failed
                 && result.RecordSource != PunishRecordSource.Manual)

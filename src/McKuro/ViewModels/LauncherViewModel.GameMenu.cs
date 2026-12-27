@@ -32,6 +32,14 @@ public sealed partial class LauncherViewModel
         await Punish.SelectVersionAsync();
     }
 
+    [RelayCommand]
+    private async Task RepairPunishFromMenuAsync()
+    {
+        if (!IsPunishSelected || IsOperationRunning || !Punish.CanRepair) return;
+        CloseGameMenu();
+        await Punish.PrepareMaintenanceAsync(Punish.ServerVersion, false);
+    }
+
     private void SetMenuStatus(string text)
     {
         if (IsPunishSelected) Punish.Status = text;

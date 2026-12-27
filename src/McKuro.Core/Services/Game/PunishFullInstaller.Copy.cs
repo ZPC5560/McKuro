@@ -80,7 +80,18 @@ public sealed partial class PunishFullInstaller
         IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         var missing = Scan(target, scan.Full, progress, ct).ToDownload;
-        var work = PlanPackages(target, missing, scan.Selected, scan.Current, ct);
+        var cache = CacheRoot(root, scan.Full);
+        var current = scan.Current.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(cache))
+        {
+            foreach (var file in missing)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!current.Contains(file.Path) && FileDownloader.VerifyLocalFile(CheckedFile(cache, file), file))
+                    current.Add(file.Path);
+            }
+        }
+        var work = PlanPackages(target, missing, scan.Selected, current, ct);
         var plan = new PunishCopyPlan(root, parent, scan, target.FinalRoot, work.DownloadBytes, work.RequiredBytes,
             AvailableSpace(parent), work.FallbackPackages, work.Downloads);
         return (plan, work);
@@ -169,7 +180,7 @@ public sealed partial class PunishFullInstaller
 
                 await ApplyPackagesAsync(target, work.Packages, plan.SourceRoot, scan.RecheckSource, progress, ct).ConfigureAwait(false);
                 await scan.RecheckSource(ct).ConfigureAwait(false);
-                await CopyCurrentAsync(plan.SourceRoot, target.StagingRoot, work.Packages.Copy, progress, ct).ConfigureAwait(false);
+                await CopyCurrentAsync(plan.SourceRoot, target.StagingRoot, work.Packages.Copy, scan, progress, ct).ConfigureAwait(false);
                 if (work.Packages.FetchFiles.Count > 0) await scan.RecheckSource(ct).ConfigureAwait(false);
                 await DownloadStagedAsync(target, work.Packages.FetchFiles, target.StagingRoot, progress, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
@@ -264,7 +275,7 @@ public sealed partial class PunishFullInstaller
         }
     }
 
-    private static async Task CopyCurrentAsync(string root, string staging, List<GameFileEntry> files,
+    private static async Task CopyCurrentAsync(string root, string staging, List<GameFileEntry> files, PunishUpdateScan scan,
         IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         PunishUpdatePlanner.CheckRoot(root);
@@ -278,7 +289,7 @@ public sealed partial class PunishFullInstaller
                 timer.Restart();
             }
             var file = files[i];
-            var source = GameFilePath.CombineUnderRoot(root, file.Path);
+            var source = GameFilePath.CombineUnderRoot(scan.Current.Contains(file.Path) ? root : CacheRoot(root, scan.Full), file.Path);
             var final = GameFilePath.CombineUnderRoot(staging, file.Path);
             CheckParents(source);
             CheckParents(final);

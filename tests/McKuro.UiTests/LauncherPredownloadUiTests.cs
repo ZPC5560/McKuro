@@ -140,6 +140,7 @@ public sealed class LauncherPredownloadUiTests
             {"resource":[{"dest":"0.krzip","size":{{Archive.Length}},"md5":"{{Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(Archive))}}"}],
              "deleteFiles":[],"zipInfos":[{"dest":"0.krzip","entries":[{{Exe}}]}]}
             """;
+        internal bool OfferPreload { get; set; }
         internal bool UseArchive { get; set; }
         internal string Predownload { get; set; } = "null";
         private string Patch => UseArchive ? ArchivePatch : GroupPatch;
@@ -168,6 +169,15 @@ public sealed class LauncherPredownloadUiTests
                     DelayedToken = ct;
                     await response.Task; // 即使取消也让旧请求迟到，验证返回结果和 finally 的归属。
                 }
+                if (OfferPreload)
+                    return Ok($$$"""
+                        {"cdnList":[{"url":"https://zspms-alicdn-gamestarter.kurogame.com/","P":1}],
+                         "config":{"keyFileCheckList":["PGR.exe"]},"bundles":{"default":{"resourcePacks":["default"]}},
+                         "resourcePacks":{"default":{"version":"4.9.0"}},
+                         "predownload":{"resourcePacks":{"default":{"version":"7.0.0","size":8,"unCompressSize":8,
+                           "indexFile":"{{{Prefix}}}indexFile.json","indexFileMd5":"{{{Hash(Full)}}}",
+                           "baseUrl":"launcher/game/G148/10003/7.0.0/b/zip/"}} } }
+                        """);
                 return Ok($$$"""
                     {"cdnList":[{"url":"https://zspms-alicdn-gamestarter.kurogame.com/","P":1}],
                      "config":{"keyFileCheckList":["PGR.exe"]},"bundles":{"default":{"resourcePacks":["default"]}},
@@ -491,6 +501,112 @@ public sealed class LauncherPredownloadUiTests
         Assert.Equal("7.0.0", ui.Page.LocalVersion);
     }
 
+    [AvaloniaFact]
+    public async Task PunishMaintenance_PreloadCanPauseAndFeedsReleasedCopyWithoutTouchingOldGame()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        ui.Handler.OfferPreload = true;
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        ui.Window.UpdateLayout();
+        var button = ui.View.FindControl<Button>("PunishPreloadButton")!;
+        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        Click(ui.Window, button);
+        await ui.Page.PreparePreloadCommand.ExecutionTask!;
+        Assert.True(ui.Page.CanConfirmMaintenance, ui.Page.InstallSummary);
+        Assert.Equal(0, ui.Handler.AssetCount);
+        ui.Handler.DelayExtra = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => ui.Handler.ExtraCount == 1 && ui.Page.CanPauseMaintenance);
+        Assert.True(ui.Page.CanLaunchPunish);
+        ui.Page.PauseMaintenanceCommand.Execute(null);
+        Assert.True(ui.Page.MaintenancePaused);
+        ui.Page.PauseMaintenanceCommand.Execute(null);
+        Assert.False(ui.Page.MaintenancePaused);
+        ui.Handler.DelayExtra.SetResult();
+        await run;
+        Assert.Equal(LanguageService.Get("Launcher.PredownloadDone"), ui.Page.Status);
+        Assert.Equal(LanguageService.Get("Launcher.Punish.RecheckPreload"), ui.Page.PreloadLabel);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        Assert.False(File.Exists(Path.Combine(ui.Root, "extra.bin")));
+        Assert.Equal(2, ui.Handler.AssetCount);
+        await ui.Page.PreparePreloadCommand.ExecuteAsync(null);
+        Assert.False(ui.Page.CanConfirmMaintenance);
+        Assert.Equal(2, ui.Handler.AssetCount);
+        ui.Handler.OfferPreload = false;
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Assert.False(ui.Page.ShowPreload);
+        await ui.PreviewAsync();
+        await ui.PrepareAsync();
+        await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
+        Assert.Equal("hello", File.ReadAllText(Path.Combine(ui.Target, "extra.bin")));
+        Assert.Equal(2, ui.Handler.AssetCount);
+    }
+
+    [AvaloniaFact]
+    public async Task PunishMaintenance_RepairsOnlyAfterConfirmationAndResumesCanceledDownload()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        Assert.False(ui.Page.CanRepair);
+        AddOfficialRecords(ui.Root, "7.0.0");
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Assert.True(ui.Page.CanRepair);
+        ui.VersionSelection = ("7.0.0", true);
+        await ui.Launcher.SelectPunishVersionCommand.ExecuteAsync(null);
+        Assert.True(ui.Page.CanConfirmMaintenance, ui.Page.InstallSummary);
+        Assert.Equal(1, ui.Handler.ManifestCount);
+        Assert.Equal(0, ui.Handler.AssetCount);
+        ui.Handler.DelayExtra = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => ui.Handler.ExtraCount == 1 && ui.Handler.OriginalCount == 1);
+        Assert.False(ui.Page.CanLaunchPunish);
+        ui.Page.StopInstallCommand.Execute(null);
+        await run;
+        Assert.Equal("old", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        Assert.True(ui.Page.CanLaunchPunish);
+        ui.Handler.DelayExtra.SetResult();
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        await ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        Assert.Equal(LanguageService.Get("Launcher.RepairDone"), ui.Page.Status);
+        Assert.Equal("abc", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        Assert.Equal("hello", File.ReadAllText(Path.Combine(ui.Root, "extra.bin")));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(ui.Root, "retired.bin")));
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        Assert.False(ui.Page.CanConfirmMaintenance);
+        Assert.Equal(LanguageService.Get("Launcher.Punish.FilesIntact"), ui.Page.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task PunishMaintenance_RejectsRunningGameAndRevalidatesTamperedCache()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        AddOfficialRecords(ui.Root, "7.0.0");
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        ui.Handler.DelayExtra = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => ui.Handler.ExtraCount == 1);
+        ui.GameRunning = true;
+        ui.Handler.DelayExtra.SetResult();
+        await run;
+        Assert.Contains(LanguageService.Get("Launcher.Punish.CloseGame"), ui.Page.InstallSummary, StringComparison.Ordinal);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        ui.GameRunning = false;
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        var cache = Path.Combine(ui.Root, ".McKuro-PGR-cache", "10012", "7.0.0", "extra.bin");
+        File.WriteAllText(cache, "wrong");
+        await ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        Assert.False(File.Exists(Path.Combine(ui.Root, "extra.bin")));
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        await ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        Assert.Equal(LanguageService.Get("Launcher.RepairDone"), ui.Page.Status);
+        Assert.Equal(1, ui.Handler.OriginalCount);
+        Assert.Equal(2, ui.Handler.ExtraCount);
+    }
+
     private sealed class CopyUi : IAsyncDisposable
     {
         private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory("McKuro-copy-ui-");
@@ -508,6 +624,7 @@ public sealed class LauncherPredownloadUiTests
         internal string SettingsPath => Path.Combine(_temp.FullName, "profile", "settings.json");
         internal TaskCompletionSource<string?>? Picker;
         internal int Picks;
+        internal volatile bool GameRunning;
         internal (string? Version, bool Verify) VersionSelection;
         internal IReadOnlyList<string>? Versions;
         internal Button Prepare => View.FindControl<Button>("PunishPrepareCopyButton")!;
@@ -539,6 +656,7 @@ public sealed class LauncherPredownloadUiTests
             var installer = withInstaller ? new PunishFullInstaller(probe, new DownloadEngine(_http), new UpdateInstaller(), settings) : null;
             Page = new PunishLauncherViewModel(settings, probe, installer)
             {
+                GameRunning = () => GameRunning,
                 PickVersion = async (reload, _) =>
                 {
                     Versions = await reload();
@@ -1464,11 +1582,13 @@ public sealed class LauncherPredownloadUiTests
             Assert.Collection(actions,
                 b => Assert.Same(vm.CheckPunishFromMenuCommand, b.Command),
                 b => Assert.Same(vm.SelectPunishVersionCommand, b.Command),
+                b => Assert.Same(vm.RepairPunishFromMenuCommand, b.Command),
                 b => Assert.Same(vm.OpenGameResourceCommand, b.Command),
                 b => Assert.Same(vm.CreateDesktopShortcutCommand, b.Command),
                 b => Assert.Same(vm.ForceExitGameCommand, b.Command));
             Assert.False(actions[1].IsEffectivelyEnabled);
-            Assert.False(actions[4].IsEffectivelyEnabled);
+            Assert.False(actions[2].IsEffectivelyEnabled);
+            Assert.False(actions[5].IsEffectivelyEnabled);
             Assert.False(view.FindControl<Button>("LaunchGameButton")!.IsEffectivelyVisible);
             Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
             Assert.Equal(4, page.ChannelNames.Count);
