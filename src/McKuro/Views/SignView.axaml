@@ -55,7 +55,7 @@
 
         <!-- 签到设置(自设置页迁移到功能页;常显,执行时自行校验登录)。
              自动游戏签到在应用启动后自动执行一次(当天去重,见 DailyTaskScheduler)。 -->
-        <Border Grid.Row="1" Margin="20,0,20,10" Padding="16" CornerRadius="12"
+        <Border Grid.Row="1" Margin="20,0,20,10" Padding="16" CornerRadius="{StaticResource McKuroCornerRadius}"
                 Background="{DynamicResource SemiColorBg2}">
             <StackPanel Orientation="Horizontal" Spacing="16">
                 <CheckBox Content="{loc:Localize Key=Sign.AutoGame}" IsChecked="{Binding AutoSignEnabled}" />
@@ -68,7 +68,7 @@
         <!-- 签到奖励格子 + 今日状态(参照 WutheringWavesTool goodsView)。
              位置在角色列表之下(用户口径:「账号列表应该在签到奖励的上面」),
              且 VerticalAlignment=Top 按内容自然高度渲染 —— 让它填满 * 行会拉出一张高而空的卡片。 -->
-        <Border Grid.Row="3" Margin="20,0,20,16" Padding="16" CornerRadius="12"
+        <Border Grid.Row="3" Margin="20,0,20,16" Padding="16" CornerRadius="{StaticResource McKuroCornerRadius}"
                 VerticalAlignment="Top"
                 Background="{DynamicResource SemiColorBg2}"
                 IsVisible="{Binding IsLoggedIn}">
@@ -98,7 +98,7 @@
                             </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="kuro:SignInGoodsItem">
-                                <Border Width="76" Height="90" CornerRadius="8" Margin="0,0,8,8"
+                                <Border Width="76" Height="90" CornerRadius="{StaticResource McKuroCornerRadius}" Margin="0,0,8,8"
                                         Background="{DynamicResource SemiColorBg3}"
                                         Opacity="{Binding IsSigned, Converter={StaticResource SignedOpacity}}">
                                     <Grid RowDefinitions="Auto,*,Auto">
@@ -107,7 +107,7 @@
                                                    Foreground="{DynamicResource SemiColorText2}"
                                                    Text="{Binding SerialNum, Converter={StaticResource SerialNumPlusOne}}" />
                                         <!-- 物品图 -->
-                                        <Border Grid.Row="1" Width="48" Height="48" CornerRadius="6"
+                                        <Border Grid.Row="1" Width="48" Height="48" CornerRadius="{StaticResource McKuroCornerRadius}"
                                                 ClipToBounds="True" HorizontalAlignment="Center"
                                                 VerticalAlignment="Center">
                                             <controls:AsyncImage ImageUrl="{Binding GoodsUrl}"
@@ -120,7 +120,7 @@
                                             <Run Text="×" /><Run Text="{Binding GoodsNum}" />
                                         </TextBlock>
                                         <!-- 已签角标 -->
-                                        <Border Grid.Row="1" CornerRadius="8" Padding="5,1"
+                                        <Border Grid.Row="1" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="5,1"
                                                 Background="{DynamicResource SemiColorPrimary}"
                                                 HorizontalAlignment="Right" VerticalAlignment="Top"
                                                 IsVisible="{Binding IsSigned}">
@@ -135,7 +135,7 @@
                     </ScrollViewer>
                 </StackPanel>
                 <!-- 右:签到统计(参照 WutheringWavesTool signHistoryListView) -->
-                <Border Grid.Column="1" Width="200" CornerRadius="10"
+                <Border Grid.Column="1" Width="200" CornerRadius="{StaticResource McKuroCornerRadius}"
                         Background="{DynamicResource SemiColorBg3}" Padding="12,10">
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
@@ -172,10 +172,10 @@
             <ListBox ItemsSource="{Binding Roles}" Background="Transparent" BorderThickness="0" MaxHeight="260">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:RoleSignItem">
-                        <Border CornerRadius="10" Padding="12,8" Margin="0,0,0,8"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="12,8" Margin="0,0,0,8"
                                 Background="{DynamicResource SemiColorBg2}">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Border Width="36" Height="36" CornerRadius="8"
+                                <Border Width="36" Height="36" CornerRadius="{StaticResource McKuroCornerRadius}"
                                         Background="{DynamicResource SemiColorBg3}">
                                     <controls:AsyncImage ImageUrl="{Binding HeadUrl}"
                                                          Width="36" Height="36" Stretch="UniformToFill" />
@@ -183,7 +183,7 @@
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <TextBlock Text="{Binding RoleName}" FontSize="15" FontWeight="Bold" />
-                                        <Border CornerRadius="6" Background="{DynamicResource SemiColorPrimary}"
+                                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorPrimary}"
                                                 Padding="6,1">
                                             <TextBlock Text="{Binding GameName}" FontSize="10"
                                                        Foreground="White" />

@@ -3,7 +3,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:McKuro.ViewModels"
-             xmlns:game="using:McKuro.Core.Services.Game"
              xmlns:ic="using:FluentIcons.Avalonia"
              xmlns:loc="clr-namespace:McKuro.Services"
              xmlns:conv="using:Avalonia.Data.Converters"
@@ -17,13 +16,13 @@
     <UserControl.Styles>
         <!-- 接口卡片(列表样式:三张卡片纵向排列同时可见,不再堆叠切换) -->
         <Style Selector="Border.ifaceCard">
-            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
             <Setter Property="Background" Value="{DynamicResource SemiColorBg2}" />
             <Setter Property="Padding" Value="20,16" />
         </Style>
         <!-- 卡片内账号列表项:常态近乎透明,选中项强调色淡染(与首页账号切换弹窗同款令牌) -->
         <Style Selector="Border.acctRow">
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
             <Setter Property="Padding" Value="12,9" />
             <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFill}" />
             <Setter Property="Cursor" Value="Hand" />
@@ -40,21 +39,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SemiColorText3}" />
             <Setter Property="Margin" Value="4,0,0,0" />
         </Style>
-        <Style Selector="Button.accountGame">
-            <Setter Property="MinHeight" Value="44" />
-            <Setter Property="MinWidth" Value="108" />
-            <Setter Property="Padding" Value="16,6" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="CornerRadius" Value="8" />
-        </Style>
-        <Style Selector="Button.accountGame.selected">
-            <Setter Property="Background" Value="{DynamicResource SemiColorBg2}" />
-            <Setter Property="Foreground" Value="{DynamicResource SemiColorPrimary}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="BorderBrush" Value="{DynamicResource McKuroGlassStroke}" />
-        </Style>
     </UserControl.Styles>
     <ScrollViewer>
         <StackPanel Margin="20,16" Spacing="12" MaxWidth="960">
@@ -63,7 +47,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ic:FluentIcon Icon="Person" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
                     <TextBlock Text="{loc:Localize Key=Nav.Account}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding GameName}" IsVisible="{Binding !BothGamesEnabled}" FontSize="12"
+                    <TextBlock Text="{Binding GameName}" FontSize="12"
                                Foreground="{DynamicResource SemiColorText3}" VerticalAlignment="Center" />
                 </StackPanel>
                 <!-- 判定徽标(自动;悬停查看完整判定结果) -->
@@ -94,18 +78,6 @@
                 </Grid>
             </Grid>
 
-            <Border IsVisible="{Binding BothGamesEnabled}" Background="{DynamicResource McKuroSwitchChipFill}"
-                    CornerRadius="11" Padding="3" HorizontalAlignment="Left">
-                <StackPanel Orientation="Horizontal" Spacing="3">
-                    <Button x:Name="ManageWaves" Classes="accountGame" Classes.selected="{Binding !IsPunishAccountSelected}"
-                            Command="{Binding SelectAccountGameCommand}" CommandParameter="{x:Static game:KuroGame.Waves}"
-                            Content="{loc:Localize Key=Settings.GameAvailability.Waves}" />
-                    <Button x:Name="ManagePunish" Classes="accountGame" Classes.selected="{Binding IsPunishAccountSelected}"
-                            Command="{Binding SelectAccountGameCommand}" CommandParameter="{x:Static game:KuroGame.Punish}"
-                            Content="{loc:Localize Key=Settings.GameAvailability.Punish}" />
-                </StackPanel>
-            </Border>
-
             <!-- 三个登录账号以列表样式纵向排列(每张卡片常显,不再堆叠切换):
                  标题行 = 图标 + 名称 + 状态点 + 登录入口/退出登录(常态化显示);
                  账号区 = 已保存账号列表(点选切换当前;多账号需先选中再退出) + 登录表单 -->
@@ -113,7 +85,7 @@
             <Border Classes="ifaceCard">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                        <Border Width="44" Height="44" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">
+                        <Border Width="44" Height="44" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}">
                             <ic:FluentIcon Icon="Person" IconVariant="Regular" IconSize="Size20"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -182,7 +154,7 @@
                     </StackPanel>
 
                     <!-- 登录表单(标签 + 两列字段,避免拥挤单行;参考 Vercel 登录设计) -->
-                    <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="20,18"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="20,18"
                             IsVisible="{Binding IsKuroLoginOpen}">
                         <StackPanel Spacing="14">
                             <TextBlock Text="{loc:Localize Key=Account.KuroLoginPanel}" FontSize="13"
@@ -214,7 +186,7 @@
             <Border Classes="ifaceCard" IsVisible="{Binding !IsPunishAccountSelected}">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                        <Border Width="44" Height="44" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">
+                        <Border Width="44" Height="44" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}">
                             <ic:FluentIcon Icon="Cloud" IconVariant="Regular" IconSize="Size20"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -278,7 +250,7 @@
                     </StackPanel>
 
                     <!-- 登录表单(标签 + 两列字段;可折叠,未登录时自动展开) -->
-                    <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="20,18"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="20,18"
                             IsVisible="{Binding IsCloudLoginOpen}">
                         <StackPanel Spacing="14">
                             <TextBlock Text="{loc:Localize Key=Account.CloudLoginPanel}" FontSize="13"
@@ -310,7 +282,7 @@
             <Border Classes="ifaceCard" IsVisible="{Binding !IsPunishAccountSelected}">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                        <Border Width="44" Height="44" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">
+                        <Border Width="44" Height="44" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}">
                             <!-- 官方评级 = 星级达成度:用奖章星图标(替换不贴切的问号气泡) -->
                             <ic:FluentIcon Icon="Star" IconVariant="Regular" IconSize="Size20"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -365,7 +337,7 @@
                     </Border>
 
                     <!-- 登录表单(标签 + 两列字段;可折叠,未登录时自动展开) -->
-                    <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="20,18"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="20,18"
                             IsVisible="{Binding IsGuideLoginOpen}">
                         <StackPanel Spacing="14">
                             <TextBlock Text="{loc:Localize Key=Account.GuideLoginPanel}" FontSize="13"

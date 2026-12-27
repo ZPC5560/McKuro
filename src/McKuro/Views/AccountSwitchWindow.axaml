@@ -22,7 +22,6 @@
     <Style Selector="Button.chip">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
     </Style>
     <Style Selector="Button.chip:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFillHover}" />
@@ -30,7 +29,6 @@
     <Style Selector="Button.confirm">
       <Setter Property="Background" Value="{DynamicResource SemiColorPrimary}" />
       <Setter Property="Foreground" Value="White" />
-      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="26,9" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
@@ -38,7 +36,7 @@
     <!-- 账号卡片:常态近乎透明;选中项强调色淡染 + 强调色描边 -->
     <Style Selector="Border.acctCard">
       <Setter Property="Margin" Value="0,0,0,8" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
       <Setter Property="Padding" Value="12,10" />
       <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFill}" />
       <Setter Property="BorderBrush" Value="{DynamicResource McKuroSwitchChipStroke}" />
@@ -71,7 +69,7 @@
 
   <!-- 面板材质用全站共享的 Border.mcPanel(与启动页功能菜单、资源等级展开面板完全一致);
        这里只覆盖弹窗自己的内边距、圆角与窗口外边距 -->
-  <Border Classes="mcPanel" Padding="20" CornerRadius="14" Margin="8">
+  <Border Classes="mcPanel" Padding="20" Margin="8">
     <StackPanel Spacing="14">
       <!-- 标题行:标题 + 刷新。
            关闭走窗口标题栏(与 VersionSelectWindow 一致),此处不再放重复的关闭键。 -->

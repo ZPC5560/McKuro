@@ -1,13 +1,11 @@
 using System.Net;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
-using Avalonia.Input;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Kuro;
+using McKuro.Core.Models.User;
 using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Settings;
 using McKuro.Core.Services.User;
@@ -31,7 +29,8 @@ public sealed class PunishHomeAndAccountTests
         + "\",\"roleName\":\"" + name + "\",\"serverName\":\"测试服\",\"hasSignIn\":true,"
         + "\"actionData\":{\"name\":\"血清\",\"cur\":" + serum + ",\"total\":240,\"refreshTimeStamp\":0},"
         + "\"activeData\":{\"cur\":50,\"total\":100},\"dormData\":{\"cur\":8,\"total\":8},"
-        + "\"bossData\":[{\"name\":\"纷争战区\",\"key\":\"黑卡\",\"cur\":600,\"total\":600,\"refreshTimeStamp\":0}]}}";
+        + "\"bossData\":[{\"name\":\"纷争战区\",\"key\":\"黑卡\",\"cur\":600,\"total\":600,\"refreshTimeStamp\":0},"
+        + "{\"name\":\"幻痛囚笼\",\"cur\":120,\"total\":240},{\"name\":\"历战映射\"},{\"name\":\"诺曼矿区\"}]}}";
 
     [AvaloniaFact]
     public async Task Home_PunishTab_LoadsWidgetCards_SwitchesCrossServerCommandersAndRestoresWavesWithoutCrossTalk()
@@ -95,22 +94,16 @@ public sealed class PunishHomeAndAccountTests
                 Assert.True(vm.HasHomeAccountChoice);
                 window.Width = 824;
                 window.Height = 471;
-                foreach (var name in new[] { "幻痛囚笼", "历战映射", "诺曼矿区" })
-                {
-                    var item = new DailyItem
-                    {
-                        Icon = default, ImageUrl = vm.DailyItems[0].ImageUrl,
-                        Name = name, ValueText = "120 / 240", Cur = 120, Total = 240,
-                        FullAtUnixSeconds = DateTimeOffset.UtcNow.AddHours(3).ToUnixTimeSeconds(),
-                    };
-                    item.TickClock(DateTime.Now);
-                    vm.DailyItems.Add(item);
-                }
+                Assert.Contains(vm.DailyItems, i => i.Name == "幻痛囚笼");
+                Assert.DoesNotContain(vm.DailyItems, i => i.Name is "历战映射" or "诺曼矿区");
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 var scroll = view.FindControl<ScrollViewer>("TodayScroll")!;
                 var cards = scroll.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("compactDaily")).ToArray();
-                Assert.Equal(7, cards.Length);
+                Assert.Equal(5, cards.Length);
+                var radius = view.FindControl<Button>("SwitchAccountButton")!.CornerRadius;
+                Assert.Equal(radius, view.FindControl<Border>("SelectionFrame")!.CornerRadius);
+                Assert.All(cards, card => Assert.Equal(radius, card.CornerRadius));
                 foreach (var card in cards)
                 {
                     var bar = Assert.Single(card.GetVisualDescendants().OfType<ProgressBar>());
@@ -191,7 +184,24 @@ public sealed class PunishHomeAndAccountTests
     }
 
     [AvaloniaFact]
-    public void AccountPage_ManagesBothGamesWithoutSwitchingHomeOrLoadingProgress()
+    public void Home_WavesOnlyShowsDailyAndWeeklyResources()
+    {
+        var temp = Directory.CreateTempSubdirectory("mckuro-waves-home-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        var vm = new HomeViewModel();
+        vm.ApplyDailyData(new RoleDailyData
+        {
+            NewTowerData = new() { Name = "终焉矩阵" },
+            SlashTowerData = new() { Name = "冥歌海墟" },
+            RougeData = new() { Name = "千道门扉" },
+            EnergyData = new() { Name = "结晶波片" },
+            WeeklyFrameData = new() { Name = "周度游历" },
+        });
+        Assert.Equal(["结晶波片", "周度游历"], vm.DailyItems.Select(i => i.Name));
+    }
+
+    [AvaloniaFact]
+    public void AccountPage_FollowsHomeWithoutGameSwitchesOrProgress()
     {
         var temp = Directory.CreateTempSubdirectory("mckuro-pgr-acct-");
         AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
@@ -205,21 +215,9 @@ public sealed class PunishHomeAndAccountTests
         var vm = new AccountViewModel { VerifyCodeInput = "123456" };
         var view = new AccountView { DataContext = vm };
         var window = new Window { Width = 820, Height = 650, Content = view };
-        var waves = view.FindControl<Button>("ManageWaves")!;
-        var punish = view.FindControl<Button>("ManagePunish")!;
 
         string?[] Visible() => view.GetVisualDescendants().OfType<TextBlock>()
             .Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
-        void Click(Button button)
-        {
-            window.UpdateLayout();
-            Assert.True(button.IsEffectivelyVisible);
-            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-            window.MouseMove(point);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
-            Dispatcher.UIThread.RunJobs();
-        }
         try
         {
             window.Show();
@@ -230,27 +228,33 @@ public sealed class PunishHomeAndAccountTests
             Assert.Single(view.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("ifaceCard") && b.IsEffectivelyVisible);
             Assert.Null(view.FindControl<ComboBox>("PunishAccountCommanderPicker"));
 
-            Click(waves);
+            Assert.Null(view.FindControl<Button>("ManageWaves"));
+            Assert.Null(view.FindControl<Button>("ManagePunish"));
+            Assert.Contains(vm.GameName, Visible());
+            settings.SelectedGame = 0;
+            vm.SetPageActive(true);
+            Dispatcher.UIThread.RunJobs();
             Assert.False(vm.IsPunishAccountSelected);
             Assert.Empty(vm.VerifyCodeInput);
             Assert.Contains("云鸣潮账号", Visible());
             Assert.Contains("官方养成评级", Visible());
-            Assert.Equal(1, settings.SelectedGame);
+            Assert.Contains(vm.GameName, Visible());
 
-            Click(punish);
+            settings.SelectedGame = 1;
+            vm.SetPageActive(true);
+            Dispatcher.UIThread.RunJobs();
             Assert.True(vm.IsPunishAccountSelected);
             Assert.DoesNotContain("官方养成评级", Visible());
             Assert.Equal("103242935", settings.RoleId);
             Assert.Equal("710|1000|46218962", settings.PunishSelectedCommanderId);
             settings.WavesGameEnabled = false;
             vm.ApplyGlobalGame(true);
-            Assert.False(waves.IsEffectivelyVisible);
-            Assert.False(punish.IsEffectivelyVisible);
+            Assert.True(vm.IsPunishAccountSelected);
             settings.WavesGameEnabled = true;
             settings.PunishGameEnabled = false;
             settings.SelectedGame = 0;
             vm.ApplyGlobalGame(false);
-            Assert.False(punish.IsEffectivelyVisible);
+            Assert.False(vm.IsPunishAccountSelected);
             Assert.Contains("云鸣潮账号", Visible());
         }
         finally

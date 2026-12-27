@@ -18,12 +18,10 @@
   <Window.Styles>
     <Style Selector="Button.dlgCancel">
       <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
-      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="18,8" />
     </Style>
     <Style Selector="Button.dlgDanger">
       <Setter Property="Foreground" Value="{DynamicResource McKuroDanger}" />
-      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="18,8" />
     </Style>
   </Window.Styles>
@@ -31,7 +29,7 @@
     <StackPanel Spacing="14">
       <!-- 标题 -->
       <StackPanel Orientation="Horizontal" Spacing="10">
-        <Border Width="36" Height="36" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">
+        <Border Width="36" Height="36" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}">
           <ic:FluentIcon Icon="Broom" IconVariant="Regular" IconSize="Size20"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
                          Foreground="{DynamicResource McKuroWarning}" />
@@ -46,7 +44,7 @@
                  Foreground="{DynamicResource SemiColorText1}" />
 
       <!-- 体积明细:总计 / 历史可清 / 今天保留 -->
-      <Border CornerRadius="10" Padding="14,10"
+      <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14,10"
               Background="{DynamicResource SemiColorBg2}"
               BorderBrush="{DynamicResource McKuroSwitchChipStroke}"
               BorderThickness="1">

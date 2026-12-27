@@ -694,7 +694,7 @@ public sealed partial class RolesViewModel : ViewModelBase
         _messenger = messenger;
         IsPunishSelected = AppServices.Settings.Current.SelectedGame == 1;
         Punish = punish ?? new PunishRolesViewModel(AppServices.Kuro, () => AppServices.KuroAccounts.ForGame(KuroGame.Punish),
-            AppServices.Wiki, AppServices.PunishCommanders);
+            AppServices.PunishCommanders);
         TokenText = AppServices.Settings.Current.KujiequToken;
         RoleIdText = AppServices.Settings.Current.RoleId;
         SkillDemoVideoEnabled = AppServices.Settings.Current.RoleSkillDemoEnabled;

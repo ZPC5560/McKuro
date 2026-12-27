@@ -302,10 +302,6 @@ public sealed partial class TowerViewModel : ViewModelBase
     public bool ShowWavesTowerContent => !IsPunishSelected && HasData;
     public bool ShowWavesEmptyState => !IsPunishSelected && !HasData;
 
-    [RelayCommand]
-    private void OpenCalendar()
-        => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Activity));
-
     [ObservableProperty]
     private string _punishChallengeStatus = "";
 

@@ -138,12 +138,12 @@
                 </ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="roles:RoleDetail">
-                        <Border CornerRadius="10" Padding="8" Margin="0,0,8,8" Width="96"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="8" Margin="0,0,8,8" Width="96"
                                 Background="{DynamicResource SemiColorBg2}">
                             <StackPanel Spacing="4">
                                 <!-- 图标 + 左上属性 + 右上链数(参照 WutheringWavesTool RoleCell) -->
                                 <Grid>
-                                    <Border Width="80" Height="80" CornerRadius="8"
+                                    <Border Width="80" Height="80" CornerRadius="{StaticResource McKuroCornerRadius}"
                                             Background="{DynamicResource SemiColorBg3}"
                                             ClipToBounds="True"
                                             HorizontalAlignment="Center">
@@ -188,7 +188,7 @@
                     </Style>
                     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                         <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
-                        <Setter Property="CornerRadius" Value="10" />
+                        <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
                     </Style>
                 </ListBox.Styles>
             </ListBox>
@@ -223,12 +223,12 @@
                             <Setter Property="Padding" Value="0" />
                             <Setter Property="Margin" Value="0" />
                             <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
-                            <Setter Property="CornerRadius" Value="8" />
+                            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
                             <Setter Property="MinHeight" Value="30" />
                         </Style>
                         <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                             <Setter Property="Background" Value="{DynamicResource SemiColorPrimary}" />
-                            <Setter Property="CornerRadius" Value="8" />
+                            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
                         </Style>
                         <Style Selector="ListBoxItem:selected TextBlock">
                             <Setter Property="Foreground" Value="White" />
@@ -242,12 +242,12 @@
 
                     <!-- ===== 0 概览 ===== -->
                     <StackPanel x:Name="SecOverview">
-                <Border CornerRadius="12"
+                <Border CornerRadius="{StaticResource McKuroCornerRadius}"
                         Background="{DynamicResource SemiColorBg2}"
                         Padding="20,12,16,16">
                     <StackPanel Spacing="14">
                                                                         <!-- ① 角色大图卡片:仅角色图 + 基本信息,背景右下放射渐变 -->
-                        <Border CornerRadius="12" Height="430" ClipToBounds="True"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Height="430" ClipToBounds="True"
                                 Background="{Binding RoleHeaderBackground}">
                             <Grid>
                                 <!-- 角色大图:右下角完整显示。按显示尺寸解码(立绘源图常为 4K,
@@ -277,7 +277,7 @@
                                                    FontSize="16" Foreground="{Binding Converter={StaticResource EmphasisBrush}}"
                                                    VerticalAlignment="Bottom" FontWeight="Bold" />
                                         <!-- 属性图标(已放大,原 20 → 36) -->
-                                        <Border Background="{DynamicResource SemiColorBg1}" CornerRadius="6"
+                                        <Border Background="{DynamicResource SemiColorBg1}" CornerRadius="{StaticResource McKuroCornerRadius}"
                                                 Padding="4" Opacity="0.92" VerticalAlignment="Center"
                                                 IsVisible="{Binding SelectedRole.Role.AttributeId, Converter={StaticResource GreaterThanZero}}">
                                             <controls:AsyncImage ImageUrl="{Binding SelectedRole.AttributeIconPath}"
@@ -345,7 +345,7 @@
                                             HorizontalAlignment="Left" Spacing="14">
                                     <!-- 武器:当前佩戴 + 推荐武器对比(登录攻略站后) -->
                                     <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Border Width="56" Height="56" CornerRadius="8" ClipToBounds="True"
+                                        <Border Width="56" Height="56" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True"
                                                 Background="{Binding SelectedRole.WeaponData.StarLevel, Converter={StaticResource WeaponStarBrush}}">
                                             <controls:AsyncImage ImageUrl="{Binding SelectedRole.WeaponData.Weapon.WeaponIcon}"
                                                                  Width="56" Height="56" Stretch="UniformToFill" />
@@ -379,7 +379,7 @@
                                                            Foreground="{DynamicResource SemiColorText3}"
                                                            IsVisible="{Binding RecommendedWeaponIcon,
                                                            Converter={StaticResource StringNotEmpty}}" />
-                                            <Border Width="44" Height="44" CornerRadius="7" ClipToBounds="True"
+                                            <Border Width="44" Height="44" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True"
                                                     BorderThickness="1.5" BorderBrush="{DynamicResource McKuroSuccess}"
                                                     ToolTip.Tip="{Binding RecommendedWeaponName}"
                                                     IsVisible="{Binding RecommendedWeaponIcon,
@@ -399,7 +399,7 @@
 
                     <!-- ===== 1 属性(折叠默认 7 项 + 达标明细) ===== -->
                     <StackPanel x:Name="SecAttributes">
-                    <Border CornerRadius="12" Padding="14" Background="{DynamicResource SemiColorBg2}"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14" Background="{DynamicResource SemiColorBg2}"
                             IsVisible="{Binding SelectedRole.HasAttributes}">
                         <StackPanel Spacing="8">
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -426,7 +426,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:RoleAttributeItem">
-                                        <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}"
+                                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}"
                                                 Padding="12,9" Margin="0,0,10,10">
                                             <!-- 两行布局:第一行「图标 + 属性名 + 当前值」,第二行「推荐值 + 达标/差值」。
                                                  为什么拆两行:原先四项挤在一行时,单项最小宽度会超过
@@ -483,7 +483,7 @@
                          共鸣解放/变奏技能为主节点,延奏技能/谐度破坏为下方小节点),
                          点击任一图标即切换到该技能的演示视频(不再单独列一排演示图标)。 -->
                     <StackPanel x:Name="SecSkills">
-                    <Border CornerRadius="12" Padding="14" Background="{DynamicResource SemiColorBg2}"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14" Background="{DynamicResource SemiColorBg2}"
                             IsVisible="{Binding SelectedRole.Skills.Count, Converter={StaticResource GreaterThanZero}}">
                         <StackPanel Spacing="14">
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -569,7 +569,7 @@
                                                                                        Width="50" Height="50"
                                                                                        HorizontalAlignment="Center"
                                                                                        VerticalAlignment="Center" />
-                                                            <Border CornerRadius="8" Padding="6,1"
+                                                            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="6,1"
                                                                     HorizontalAlignment="Center" VerticalAlignment="Bottom"
                                                                     Margin="0,0,0,-7"
                                                                     Background="{DynamicResource SemiColorBg1}"
@@ -708,7 +708,7 @@
                             </StackPanel>
 
                             <!-- 技能演示 + 基础连招:视频左,右侧显示当前技能名/说明与基础连招 -->
-                            <Border x:Name="SkillDemoSection" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="12"
+                            <Border x:Name="SkillDemoSection" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="12"
                                     IsVisible="{Binding HasSkillDemo}">
                                 <StackPanel Spacing="10">
                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -726,7 +726,7 @@
                                         <!-- 左:演示视频。控件层默认隐藏,鼠标悬停时才显示(可点击暂停/重播);
                                              播放中不遮挡画面(用户要求"播放自动隐藏,悬停显示控件") -->
                                         <StackPanel Grid.Column="0" Spacing="8" Width="360">
-                                            <Border x:Name="SkillDemoHost" CornerRadius="8" Height="200" ClipToBounds="True"
+                                            <Border x:Name="SkillDemoHost" CornerRadius="{StaticResource McKuroCornerRadius}" Height="200" ClipToBounds="True"
                                                     Background="{DynamicResource McKuroIconPlate}">
                                                 <Grid>
                                                     <!-- 接口无独立封面字段:复用技能图标作为 mpv 会话释放后的静态兜底;播放器会话不因此常驻。 -->
@@ -807,7 +807,7 @@
 
                     <!-- ===== 3 共鸣链(图标 + 推荐链标识) ===== -->
                     <StackPanel x:Name="SecChains">
-                    <Border CornerRadius="12" Padding="14" Background="{DynamicResource SemiColorBg2}">
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14" Background="{DynamicResource SemiColorBg2}">
                         <StackPanel Spacing="10">
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -910,7 +910,7 @@
                     <StackPanel x:Name="SecEchoes">
                     <StackPanel Spacing="6" IsVisible="{Binding SelectedRole.HasEchoRating}">
                         <!-- 总评分/评级(5 件均值;权重来源见 EchoRatingService) -->
-                        <Border CornerRadius="8" Background="{DynamicResource SemiColorBg3}" Padding="12,8"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="12,8"
                                 IsVisible="{Binding SelectedRole.HasEchoTotal}">
                             <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
                                 <TextBlock Text="{loc:Localize Key=Roles.EchoTotal}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center"
@@ -928,7 +928,7 @@
                         <ItemsControl ItemsSource="{Binding GuideRecommendations}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:GuideRecommendItem">
-                                    <Border CornerRadius="8" Background="{DynamicResource SemiColorBg3}" Padding="10,7" Margin="0,0,0,6"
+                                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="10,7" Margin="0,0,0,6"
                                             IsVisible="{Binding Title, Converter={StaticResource TitleEquals}, ConverterParameter={loc:Localize Key=Roles.Guide.PhantomTitle}}">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Bold"
@@ -955,12 +955,12 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="roles:EchoInfo">
-                                    <Border CornerRadius="8" Background="{DynamicResource SemiColorBg2}"
+                                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}"
                                             Padding="14" Margin="0,0,12,12" Width="320">
                                         <StackPanel Spacing="8">
                                             <!-- 头部:品质底色图标 + 名字/套装/等级 -->
                                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                                <Border Width="64" Height="64" CornerRadius="8"
+                                                <Border Width="64" Height="64" CornerRadius="{StaticResource McKuroCornerRadius}"
                                                         ClipToBounds="True"
                                                         Background="{Binding Quality, Converter={StaticResource PhantomQualityBrush}}">
                                                     <controls:AsyncImage ImageUrl="{Binding IconUrl}"
@@ -1063,7 +1063,7 @@
                     <StackPanel x:Name="SecRecommend">
                     <StackPanel Spacing="12">
                         <!-- 攻略切换:标题+作者下拉(≥1 篇时显示) -->
-                        <Border CornerRadius="12" Padding="14" Background="{DynamicResource SemiColorBg2}"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14" Background="{DynamicResource SemiColorBg2}"
                                 IsVisible="{Binding HasGuideOptions}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <ic:FluentIcon Icon="BookStar" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
@@ -1090,7 +1090,7 @@
                     <StackPanel x:Name="SecTeammates">
                             <!-- 队友推荐(攻略站 teammate:主推队友 + 推荐武器/声骸/套装/词条 + 备选队友;
                                  「未拥有」取接口 isAcquired,主推与备选各自标注) -->
-                            <Border CornerRadius="12" Padding="14" Background="{DynamicResource SemiColorBg2}"
+                            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14" Background="{DynamicResource SemiColorBg2}"
                                     IsVisible="{Binding HasTeammates}">
                                 <StackPanel Spacing="10">
                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -1101,13 +1101,13 @@
                                     <ItemsControl ItemsSource="{Binding Teammates}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:TeammateGroupItem">
-                                                <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}"
+                                                <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}"
                                                         Padding="14" Margin="0,0,0,10">
                                                     <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="16">
                                                         <!-- 主推队友:头像 + 名字 + 未拥有标记 -->
                                                         <StackPanel Grid.Column="0" Spacing="4" Width="108">
                                                             <Grid HorizontalAlignment="Center">
-                                                                <Border Width="72" Height="72" CornerRadius="10"
+                                                                <Border Width="72" Height="72" CornerRadius="{StaticResource McKuroCornerRadius}"
                                                                         ClipToBounds="True"
                                                                         Background="{DynamicResource McKuroIconPlate}">
                                                                     <controls:AsyncImage ImageUrl="{Binding MainIconUrl}"
@@ -1137,7 +1137,7 @@
                                                             <TextBlock Text="{loc:Localize Key=Roles.Guide.WeaponTitle}" FontSize="11"
                                                                        HorizontalAlignment="Center"
                                                                        Foreground="{DynamicResource SemiColorText3}" />
-                                                            <Border Width="52" Height="52" CornerRadius="8" ClipToBounds="True"
+                                                            <Border Width="52" Height="52" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True"
                                                                     HorizontalAlignment="Center"
                                                                     Background="{DynamicResource McKuroIconPlate}">
                                                                 <controls:AsyncImage ImageUrl="{Binding WeaponIconUrl}"
@@ -1160,7 +1160,7 @@
                                                             <TextBlock Text="{loc:Localize Key=Roles.Guide.PhantomTitle}" FontSize="11"
                                                                        HorizontalAlignment="Center"
                                                                        Foreground="{DynamicResource SemiColorText3}" />
-                                                            <Border Width="52" Height="52" CornerRadius="8" ClipToBounds="True"
+                                                            <Border Width="52" Height="52" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True"
                                                                     HorizontalAlignment="Center"
                                                                     Background="{DynamicResource McKuroIconPlate}">
                                                                 <controls:AsyncImage ImageUrl="{Binding EchoIconUrl}"
@@ -1223,7 +1223,7 @@
                                                                     <DataTemplate x:DataType="vm:TeammateRefItem">
                                                                         <StackPanel Spacing="2" Width="40">
                                                                             <Grid>
-                                                                                <Border Width="40" Height="40" CornerRadius="8"
+                                                                                <Border Width="40" Height="40" CornerRadius="{StaticResource McKuroCornerRadius}"
                                                                                         ClipToBounds="True"
                                                                                         Background="{DynamicResource McKuroIconPlate}">
                                                                                     <controls:AsyncImage ImageUrl="{Binding IconUrl}"

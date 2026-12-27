@@ -36,7 +36,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 8 秒与全局悬浮提醒(活动临期/登录失效等)的停留时长一致,保持同一套节奏。
     /// </para>
     /// </summary>
-    private static readonly TimeSpan TransientStatusLifetime = TimeSpan.FromSeconds(8);
+    internal static readonly TimeSpan TransientStatusLifetime = TimeSpan.FromSeconds(8);
 
     /// <summary>当前挂着的自动清除计时器;新提示到达或页面离开时取消。</summary>
     private Avalonia.Threading.DispatcherTimer? _transientStatusTimer;

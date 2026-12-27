@@ -30,7 +30,7 @@
 
             <!-- 统计卡 -->
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="16">
-                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Localize Key=PT.TotalHours}" FontSize="12"
                                    Foreground="{DynamicResource SemiColorText2}" />
@@ -38,7 +38,7 @@
                                    Foreground="{DynamicResource SemiColorPrimary}" />
                     </StackPanel>
                 </Border>
-                <Border Grid.Column="1" CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border Grid.Column="1" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Localize Key=PT.Today}" FontSize="12"
                                    Foreground="{DynamicResource SemiColorText2}" />
@@ -46,7 +46,7 @@
                                    Foreground="{DynamicResource SemiColorPrimary}" />
                     </StackPanel>
                 </Border>
-                <Border Grid.Column="2" CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border Grid.Column="2" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Localize Key=PT.RecordDays}" FontSize="12"
                                    Foreground="{DynamicResource SemiColorText2}" />
@@ -56,14 +56,14 @@
                 </Border>
             </Grid>
 
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
                     IsVisible="{Binding !WeeklyReport.HasData}">
                 <TextBlock Text="{loc:Localize Key=PT.NoRecords7}" FontSize="14" TextWrapping="Wrap"
                            Foreground="{DynamicResource SemiColorText2}" />
             </Border>
 
             <!-- 最近 7 天每日时长柱状 -->
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
                     IsVisible="{Binding WeeklyReport.HasData}">
                 <StackPanel Spacing="12">
                     <TextBlock Text="{loc:Localize Key=PT.Last7Days}" FontSize="15" FontWeight="Bold" />
@@ -117,7 +117,7 @@
             </Border>
 
             <!-- 最近 7 天游玩分析报告(关键指标 + 行为洞察 + 自动总结) -->
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
                     IsVisible="{Binding WeeklyReport.HasData}">
                 <StackPanel Spacing="14">
                     <Grid ColumnDefinitions="*,Auto">
@@ -125,7 +125,7 @@
                             <ic:FluentIcon Icon="DocumentText" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
                             <TextBlock Text="{loc:Localize Key=PT.Report}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
                         </StackPanel>
-                        <Border Grid.Column="1" CornerRadius="10" Padding="10,3"
+                        <Border Grid.Column="1" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="10,3"
                                 Background="{DynamicResource SemiColorBg3}" VerticalAlignment="Center">
                             <TextBlock Text="{Binding ReportSummaryText}" FontSize="11"
                                        Foreground="{DynamicResource SemiColorText2}" />
@@ -134,7 +134,7 @@
 
                     <!-- 关键指标:日均 / 最长单次 / 连续游玩 / 最活跃日 -->
                     <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
-                        <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.AvgPerDay}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.AvgPerDayText}" FontSize="22" FontWeight="Bold"
@@ -142,7 +142,7 @@
                                 <TextBlock Text="{loc:Localize Key=PT.AvgPerDayDesc}" FontSize="10" Foreground="{DynamicResource SemiColorText3}" />
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="1" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border Grid.Column="1" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.Longest}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.LongestSessionText}" FontSize="22" FontWeight="Bold"
@@ -151,7 +151,7 @@
                                            Foreground="{DynamicResource SemiColorText3}" />
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="2" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border Grid.Column="2" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.Streak}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.StreakText}" FontSize="22" FontWeight="Bold"
@@ -159,7 +159,7 @@
                                 <TextBlock Text="{loc:Localize Key=PT.UpToToday}" FontSize="10" Foreground="{DynamicResource SemiColorText3}" />
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="3" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border Grid.Column="3" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.PeakDay}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.PeakDayText}" FontSize="22" FontWeight="Bold"
@@ -172,7 +172,7 @@
 
                     <!-- 行为洞察:时段偏好 / 作息规律 / 游玩方式 / 周内趋势 -->
                     <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
-                        <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.Habit}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.HabitTag}" FontSize="17" FontWeight="Bold"
@@ -181,7 +181,7 @@
                                            Foreground="{DynamicResource SemiColorText3}" />
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="1" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border Grid.Column="1" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.Regularity}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.RegularityTag}" FontSize="17" FontWeight="Bold"
@@ -190,7 +190,7 @@
                                            Foreground="{DynamicResource SemiColorText3}" />
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="2" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border Grid.Column="2" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.Style}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.StyleTag}" FontSize="17" FontWeight="Bold"
@@ -199,7 +199,7 @@
                                            Foreground="{DynamicResource SemiColorText3}" />
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="3" CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
+                        <Border Grid.Column="3" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="14,12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{loc:Localize Key=PT.Trend}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
                                 <TextBlock Text="{Binding WeeklyReport.TrendTag}" FontSize="17" FontWeight="Bold"
@@ -211,7 +211,7 @@
                 </Grid>
 
                     <!-- 自动生成的本周总结 -->
-                    <Border CornerRadius="10" Background="{DynamicResource SemiColorBg3}" Padding="16,12"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}" Padding="16,12"
                             BorderBrush="{DynamicResource SemiColorPrimary}" BorderThickness="3,0,0,0">
                         <StackPanel Spacing="6">
                             <TextBlock Text="{loc:Localize Key=PT.Summary}" FontSize="12" FontWeight="Bold"
@@ -225,7 +225,7 @@
             </Border>
 
             <!-- 最近 7 天时段热力图(7 行 × 24 小时,放页面最底部) -->
-            <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
                     IsVisible="{Binding WeeklyReport.HasData}">
                 <StackPanel Spacing="8">
                     <TextBlock Text="{loc:Localize Key=PT.Heatmap}" FontSize="15" FontWeight="Bold" />

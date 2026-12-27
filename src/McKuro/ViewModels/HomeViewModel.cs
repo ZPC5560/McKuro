@@ -13,7 +13,7 @@ using McKuro.Services;
 
 namespace McKuro.ViewModels;
 
-/// <summary>首页每日数据项(体力/结晶单质/活跃度/战歌同奏/终焉矩阵/冥歌海墟/千道门扉/周度游历/战令)。</summary>
+/// <summary>首页每日数据项(体力/结晶单质/活跃度/战歌同奏/周度游历/战令)。</summary>
 public sealed class DailyItem : System.ComponentModel.INotifyPropertyChanged
 {
     public required Icon Icon { get; init; }
@@ -371,7 +371,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         Live2DShow = valid && Live2DLocator.IsCoreAvailable;
     }
 
-    /// <summary>每日数据项(体力/结晶单质/活跃度/战歌同奏/终焉矩阵/冥歌海墟/千道门扉/周度游历/战令)。</summary>
+    /// <summary>每日数据项(体力/结晶单质/活跃度/战歌同奏/周度游历/战令)。</summary>
     public ObservableCollection<DailyItem> DailyItems { get; } = [];
 
     /// <summary>默认头像(对齐 Haiyu GameRoilDataWrapper:库街区未绑定头像时的官方默认图)。</summary>
@@ -1462,18 +1462,17 @@ public sealed partial class HomeViewModel : ViewModelBase
             {
                 if (c is null) continue;
                 var name = !string.IsNullOrWhiteSpace(c.Name) ? c.Name! : LanguageService.Get("Punish.WeeklyCycleFallback");
+                if (name.Contains("映射") || name.Contains("诺曼") || name.Contains("矿区")) continue;
                 AddPunishItem(c, name, ResolvePunishIconFile(name), badgeKind: c.Status == 1 ? "lock" : "", useKuroUrlFirst: false);
             }
         }
     }
 
-    /// <summary>按战双玩法名称映射官方小组件对应图标文件（囚笼骷髅头、战区旗帜、历战手机、矿区蓝晶、宿舍箱）。</summary>
-    internal static string ResolvePunishIconFile(string name)
+    /// <summary>按战双玩法名称映射官方小组件对应图标文件（囚笼骷髅头、战区旗帜、宿舍箱）。</summary>
+    private static string ResolvePunishIconFile(string name)
     {
         if (name.Contains("囚笼", StringComparison.Ordinal) || name.Contains("boss", StringComparison.OrdinalIgnoreCase)) return "bossIcon.png";
         if (name.Contains("战区", StringComparison.Ordinal) || name.Contains("纷争", StringComparison.Ordinal)) return "arenaIcon.png";
-        if (name.Contains("历战", StringComparison.Ordinal) || name.Contains("映射", StringComparison.Ordinal)) return "transfiniteIcon.png";
-        if (name.Contains("诺曼", StringComparison.Ordinal) || name.Contains("矿区", StringComparison.Ordinal) || name.Contains("复兴", StringComparison.Ordinal)) return "strongHoldIcon.png";
         if (name.Contains("宿舍", StringComparison.Ordinal) || name.Contains("委托", StringComparison.Ordinal)) return "dormIcon.png";
         if (name.Contains("活跃", StringComparison.Ordinal)) return "activeIcon.png";
         return "bossIcon.png";
@@ -1583,7 +1582,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     }
 
     /// <summary>应用全量每日数据(缺字段的项自动跳过)。</summary>
-    private void ApplyDailyData(RoleDailyData data)
+    internal void ApplyDailyData(RoleDailyData data)
     {
         DailyItems.Clear();
         ApplyProfile(data);
@@ -1599,9 +1598,6 @@ public sealed partial class HomeViewModel : ViewModelBase
         // 接口无总量时回退 3(数据中心 weeklyInstCountLimit)
         AddItem(data.WeeklyData, Icon.Trophy, LanguageService.Format("Home.ItemWeekly"), iconFile: "weeklyInst.png", forcedUrl: data.WeeklyIconUrl,
             totalFallback: data.WeeklyLimit > 0 ? data.WeeklyLimit : 3);
-        AddItem(data.NewTowerData, Icon.BuildingSkyscraper, LanguageService.Format("Tower.TabMatrix"));
-        AddItem(data.SlashTowerData, Icon.Beach, LanguageService.Format("Home.ItemSlash"));
-        AddItem(data.RougeData, Icon.Door, LanguageService.Format("Home.ItemRouge"), curOnly: true);
         AddItem(data.WeeklyFrameData, Icon.Map, LanguageService.Format("Home.ItemWeeklyFrame"), curOnly: true);
         AddBattlePass(data.BattlePassData);
         // 页面已精简:不再展示「已更新(来源)」这类成功提示(数据本身即反馈)。

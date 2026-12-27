@@ -17,7 +17,7 @@
         <ImageBrush x:Key="WavesArt" Source="avares://McKuro/Assets/home_waves.webp" Stretch="UniformToFill" />
         <ImageBrush x:Key="PunishArt" Source="avares://McKuro/Assets/home_punish.webp" Stretch="UniformToFill" />
         <DataTemplate x:Key="WavesDaily" x:DataType="vm:DailyItem">
-            <Border MinHeight="106" Margin="0,0,12,12" CornerRadius="12"
+            <Border MinHeight="106" Margin="0,0,12,12" CornerRadius="{StaticResource McKuroCornerRadius}"
                     Background="{DynamicResource McKuroGlassFill}" BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
                     Padding="12,10" ClipToBounds="True">
                 <Grid RowDefinitions="Auto" ClipToBounds="False">
@@ -81,9 +81,9 @@
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroGlassStroke}" />
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border CornerRadius="14" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}"
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}"
                             Padding="2" Background="{DynamicResource McKuroGlassFillStrong}">
-                        <Border CornerRadius="10" ClipToBounds="True" Background="{TemplateBinding Background}">
+                        <Border CornerRadius="6" ClipToBounds="True" Background="{TemplateBinding Background}">
                             <Panel>
                                 <Image Source="{TemplateBinding Tag}" Stretch="UniformToFill" />
                                 <Border>
@@ -138,7 +138,7 @@
             </Setter>
             <Setter Property="ItemTemplate">
                 <DataTemplate x:DataType="vm:DailyItem">
-                    <Border Classes="compactDaily" Padding="9,7" Margin="0,0,8,8" CornerRadius="12"
+                    <Border Classes="compactDaily" Padding="9,7" Margin="0,0,8,8" CornerRadius="{StaticResource McKuroCornerRadius}"
                             Background="{DynamicResource McKuroGlassFill}"
                             BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
                         <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="2">
@@ -241,7 +241,7 @@
                                     AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}">
                                 <Border Width="108" Height="28" Background="White" OpacityMask="{StaticResource PunishWordmark}" />
                             </Button>
-                            <Border x:Name="SelectionFrame" Margin="0,0,10,0" CornerRadius="14" BorderThickness="2"
+                            <Border x:Name="SelectionFrame" Margin="0,0,10,0" CornerRadius="{StaticResource McKuroCornerRadius}" BorderThickness="2"
                                     BorderBrush="{DynamicResource McKuroAccent}" IsHitTestVisible="False">
                                 <Border Background="{DynamicResource McKuroBadgeFill}" CornerRadius="12"
                                         Width="22" Height="22" Margin="9" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -270,7 +270,7 @@
                             <TextBlock Text="{Binding ServerTypeText}" FontSize="14" Foreground="{DynamicResource McKuroTextMuted}" />
                         </StackPanel>
                         <Button Command="{Binding OpenLauncherCommand}" HorizontalAlignment="Left" Margin="0,30,0,0"
-                                Height="46" Padding="23,0" CornerRadius="12" Classes="primary"
+                                Height="46" Padding="23,0" Classes="primary"
                                 Background="{DynamicResource McKuroBadgeFill}" Foreground="White"
                                 AutomationProperties.Name="{loc:Localize Key=Home.OpenLauncher}">
                             <StackPanel Orientation="Horizontal" Spacing="12">
@@ -283,7 +283,7 @@
                     <ScrollViewer x:Name="TodayScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Classes.compact="{Binding IsPunishHomeSelected}">
                         <StackPanel Spacing="16" VerticalAlignment="Center">
                             <!-- 资料卡:头像/昵称/等级/开服玩家徽章/游玩天数 -->
-                            <Border CornerRadius="16" Background="{DynamicResource McKuroGlassFill}"
+                            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroGlassFill}"
                                     BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
                                     Padding="16,12" IsVisible="{Binding ShowProfileCard}">
                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
@@ -307,7 +307,7 @@
                                                        VerticalAlignment="Center" />
                                             <Button x:Name="SwitchAccountButton" Grid.Column="1" Classes="mcChrome"
                                                     IsVisible="{Binding HasHomeAccountChoice}"
-                                                    Width="32" Height="32" Padding="0" CornerRadius="8"
+                                                    Width="32" Height="32" Padding="0"
                                                     VerticalAlignment="Center" Click="OnSwitchAccountClick"
                                                     AutomationProperties.Name="{loc:Localize Key=Home.AccountPick}"
                                                     ToolTip.Tip="{loc:Localize Key=Home.AccountPick}">
@@ -343,7 +343,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border CornerRadius="20" Background="{DynamicResource McKuroGlassFillStrong}"
+                            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroGlassFillStrong}"
                                     BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
                                     Padding="26" MaxWidth="440" HorizontalAlignment="Center"
                                     IsVisible="{Binding !DailyItems.Count}">
@@ -356,7 +356,7 @@
                                     <TextBlock Text="{Binding DailyStatus}" TextWrapping="Wrap" FontSize="14" LineHeight="23"
                                                Foreground="{DynamicResource McKuroTextMuted}" />
                                     <Button Command="{Binding OpenAccountPageCommand}" HorizontalAlignment="Left"
-                                            IsVisible="{Binding !IsBusy}" Height="36" CornerRadius="9" Padding="12,0"
+                                            IsVisible="{Binding !IsBusy}" Height="36" Padding="12,0"
                                             AutomationProperties.Name="{loc:Localize Key=Home.OpenAccount}">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <TextBlock Text="{loc:Localize Key=Home.OpenAccount}" />

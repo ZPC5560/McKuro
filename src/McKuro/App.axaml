@@ -230,6 +230,8 @@
             -->
             <SolidColorBrush x:Key="McKuroTextOnVideo" Color="#F5F8FF" />
 
+            <CornerRadius x:Key="McKuroCornerRadius">10</CornerRadius>
+
             <!-- 动效令牌（与官网 00-base.css 节奏对齐） -->
             <sys:TimeSpan x:Key="McKuroMotionPressDuration">0:0:0.12</sys:TimeSpan>
             <sys:TimeSpan x:Key="McKuroMotionHoverDuration">0:0:0.18</sys:TimeSpan>
@@ -239,10 +241,17 @@
     <Application.Styles>
         <semi:SemiTheme Locale="zh-CN" />
 
+        <Style Selector="Button, ComboBox, TextBox, NumericUpDown, ComboBoxItem, ListBoxItem">
+            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
+        </Style>
+        <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
+        </Style>
+
         <!-- 全站统一的「透明底图标按键」(主页昵称旁的账号切换 / 启动页右下角的资源分级切换 /
              启动页左上角的游戏功能菜单):按键底完全透明,只有按键上的图标呈半透明;
              悬停才浮出一点玻璃底作为可点反馈。
-             尺寸/圆角/内边距由使用处自己设(局部属性优先于本样式),外观一处改全站生效。
+             尺寸/内边距由使用处自己设(局部属性优先于本样式),外观一处改全站生效。
              前景色<b>也</b>由使用处自己设:压在自有玻璃底上的用主题令牌(McKuroTextOnWallpaper),
              直接压在视频上的用不随主题翻转的 McKuroTextOnVideo + VideoTextChrome 反向投影阴影。 -->
         <Style Selector="Button.mcChrome">
@@ -289,7 +298,6 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1.5" />
             <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource SemiColorPrimary}" />
         </Style>
@@ -322,7 +330,7 @@
             <Setter Property="Background" Value="{DynamicResource McKuroDialogSurface}" />
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroSwitchChipStroke}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
             <Setter Property="ClipToBounds" Value="True" />
         </Style>
     </Application.Styles>

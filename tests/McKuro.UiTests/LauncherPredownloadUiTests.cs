@@ -559,6 +559,22 @@ public sealed class LauncherPredownloadUiTests
     }
 
     [AvaloniaFact]
+    public async Task PunishStatus_AutoHidesAndRepeatingTheSameMessageShowsItAgain()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
+        var status = ui.View.FindControl<TextBlock>("PunishStatus")!;
+        Assert.True(status.IsEffectivelyVisible);
+        var message = ui.Page.Status;
+        await WaitUntilAsync(() => !status.IsEffectivelyVisible);
+        Assert.True(ui.Page.ShowUpdatePreview);
+        ui.Page.Status = message;
+        Assert.True(status.IsEffectivelyVisible);
+        ui.Page.SetPageActive(false);
+        Assert.False(status.IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
     public async Task PunishCheck_MissingPackAndUnfinishedMoveWithdrawCopyUntilStable()
     {
         await using var ui = new CopyUi();

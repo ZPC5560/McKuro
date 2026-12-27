@@ -91,7 +91,6 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="7" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
@@ -108,7 +107,6 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="7" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
@@ -161,7 +159,6 @@
         <Style Selector="Button.updateLangTab">
             <Setter Property="Background" Value="{DynamicResource SemiColorBg2}" />
             <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
-            <Setter Property="CornerRadius" Value="6" />
         </Style>
         <Style Selector="Button.updateLangTab:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
@@ -221,7 +218,7 @@
                      位于图标下层,不遮挡内容;指针由 NavList 捕获并实时驱动胶囊。 -->
                 <Border x:Name="NavPill" IsHitTestVisible="False"
                         HorizontalAlignment="Left" VerticalAlignment="Top"
-                        Width="64" Height="48" CornerRadius="13"
+                        Width="64" Height="48" CornerRadius="{StaticResource McKuroCornerRadius}"
                         RenderTransformOrigin="50%, 50%"
                         Background="{DynamicResource McKuroGlassFillStrong}"
                         BorderBrush="#4A8CA3C4" BorderThickness="1"
@@ -290,18 +287,17 @@
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem">
                                 <!-- 选中高亮由 NavPill 滑动胶囊承担:项背景保持透明,胶囊在项下层滑动;
-                                     常态即固定 CornerRadius=12,避免仅在 :pointerover 改圆角导致指针停在四角时
+                                     常态即固定圆角,避免仅在 :pointerover 改圆角导致指针停在四角时
                                      命中区域随圆角收缩/还原反复进出 :pointerover 而闪烁 -->
                                 <Setter Property="Padding" Value="0" />
                                 <Setter Property="Margin" Value="3,0" />
                                 <Setter Property="MinHeight" Value="24" />
-                                <Setter Property="CornerRadius" Value="12" />
                                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                                 <Setter Property="Background" Value="Transparent" />
                                 <Setter Property="AutomationProperties.Name" Value="{Binding ((vm:NavigationItem)DataContext).Title, RelativeSource={RelativeSource Self}}" />
                             </Style>
                             <Style Selector="ListBoxItem /template/ ContentPresenter">
-                                <Setter Property="CornerRadius" Value="12" />
+                                <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
                             </Style>
                             <Style Selector="ListBox.compact ListBoxItem Viewbox">
                                 <Setter Property="IsVisible" Value="False" />
@@ -323,7 +319,7 @@
                             </Style>
                             <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
                                 <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFillHover}" />
-                                <Setter Property="CornerRadius" Value="12" />
+                                <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
                             </Style>
                         </ListBox.Styles>
                     </ListBox>
@@ -395,7 +391,7 @@
 
         <!-- 应用更新询问弹窗(启动自动检查触发;「自动下载安装」开启时不弹,直接静默升级) -->
         <Panel Background="#66000000" IsVisible="{Binding AppUpdatePromptVisible}" ZIndex="200">
-            <Border MaxWidth="520" Padding="28,24" CornerRadius="14" VerticalAlignment="Center" HorizontalAlignment="Center"
+            <Border MaxWidth="520" Padding="28,24" CornerRadius="{StaticResource McKuroCornerRadius}" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Background="{DynamicResource McKuroDialogFill}" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="1"
                     BoxShadow="0 16 64 0 #40000000">
                 <StackPanel Spacing="10">
@@ -431,7 +427,7 @@
                         <TextBlock Text="{Binding SettingsPage.AppUpdateNotesFallbackText}" FontSize="11"
                                    Foreground="{DynamicResource SemiColorText3}" TextWrapping="Wrap"
                                    IsVisible="{Binding SettingsPage.AppUpdateNotesFallbackVisible}" />
-                        <Border CornerRadius="10" Padding="14,10"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14,10"
                                 Background="{DynamicResource SemiColorBg2}"
                                 BorderBrush="{DynamicResource McKuroSwitchChipStroke}"
                                 BorderThickness="1">
@@ -464,7 +460,7 @@
                 <DataTemplate x:DataType="svc:ReminderCardItem">
                     <!-- 卡片面用不透明面色:原先的 ExperimentalAcrylicBorder + DynamicResource 会在卡片
                          加入可视树时抛 NullReferenceException(Avalonia 12.1.2)并终止进程 —— 即"通知一来就卡死" -->
-                    <Border Margin="0,0,0,10" CornerRadius="14" Width="356"
+                    <Border Margin="0,0,0,10" CornerRadius="{StaticResource McKuroCornerRadius}" Width="356"
                             Background="{DynamicResource McKuroCardFill}"
                             BorderBrush="{DynamicResource McKuroCardStroke}" BorderThickness="1"
                             BoxShadow="{DynamicResource McKuroCardShadow}">
@@ -499,7 +495,7 @@
         <!-- 悬浮通知(Toast):内容区中间靠上,3 秒自动关闭,不拦截点击;面色与通知卡片同款 -->
         <Panel IsHitTestVisible="False" ZIndex="300">
             <Border MaxWidth="420"
-                    CornerRadius="10"
+                    CornerRadius="{StaticResource McKuroCornerRadius}"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Top"
                     Margin="0,28,0,0"

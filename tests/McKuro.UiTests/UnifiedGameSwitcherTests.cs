@@ -222,9 +222,9 @@ public sealed class UnifiedGameSwitcherTests
 
             var roles = Assert.IsType<RolesViewModel>(rolesNav.ViewModel);
             Assert.True(roles.IsPunishSelected);
-            Assert.True(roles.Punish.Catalogue is not null);
             var rolesTexts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
             Assert.Contains("我的指挥官", rolesTexts);
+            Assert.DoesNotContain("公开角色图鉴", rolesTexts);
 
             vm.NavigateToKey(NavigationKeys.Tower);
             Dispatcher.UIThread.RunJobs();

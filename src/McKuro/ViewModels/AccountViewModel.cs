@@ -449,19 +449,9 @@ public sealed partial class AccountViewModel : ViewModelBase
 
     private KuroAccountService _accounts;
     public bool IsPunishAccountSelected => _accounts.SelectedGame == KuroGame.Punish;
-    public bool BothGamesEnabled => AppServices.Settings.Current is { WavesGameEnabled: true, PunishGameEnabled: true };
-
-    [RelayCommand]
-    private void SelectAccountGame(KuroGame game)
-    {
-        if (!BothGamesEnabled || _accounts.SelectedGame == game) return;
-        ApplyGlobalGame(game == KuroGame.Punish);
-        RefreshLoginState();
-    }
 
     internal void ApplyGlobalGame(bool punish)
     {
-        OnPropertyChanged(nameof(BothGamesEnabled));
         if (IsPunishAccountSelected == punish)
         {
             NotifySharingChanged();

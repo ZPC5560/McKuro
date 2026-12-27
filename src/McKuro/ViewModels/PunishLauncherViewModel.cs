@@ -98,8 +98,30 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     [ObservableProperty] private string _serverVersion = "—";
     [ObservableProperty] private string _localVersion = "—";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatusBar))] private string _status = "";
-    public bool ShowStatusBar => Status.Length > 0 && Status != LanguageService.Get("Launcher.Punish.NoDirectory");
+    private IDisposable? _statusTimer;
+    private string _status = "";
+    [ObservableProperty] private bool _showStatusBar;
+
+    public string Status
+    {
+        get => _status;
+        set
+        {
+            SetProperty(ref _status, value);
+            _statusTimer?.Dispose();
+            _statusTimer = null;
+            ShowStatusBar = value.Length > 0 && value != LanguageService.Get("Launcher.Punish.NoDirectory");
+            if (_active && ShowStatusBar && value != LanguageService.Get("Launcher.Checking"))
+            {
+                _statusTimer = Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+                {
+                    ShowStatusBar = false;
+                    _statusTimer = null;
+                }, LauncherViewModel.TransientStatusLifetime);
+            }
+        }
+    }
+
     [ObservableProperty] private bool _isChecking;
 
     public bool HasDirectory => !string.IsNullOrWhiteSpace(GameRootDir);
@@ -178,9 +200,14 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     public override void SetPageActive(bool active)
     {
+        if (active == _active) return;
         _active = active;
+        if (active && ShowStatusBar) Status = _status;
         if (!active)
         {
+            _statusTimer?.Dispose();
+            _statusTimer = null;
+            ShowStatusBar = false;
             ++_selectionGeneration;
             // 已确认的任务跨页面继续；不能清掉副本所属的渠道和目录，否则返回时无法取消。
             if (!IsInstalling)

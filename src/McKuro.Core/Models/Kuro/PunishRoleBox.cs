@@ -24,6 +24,7 @@ public sealed class PunishFrame
     public string? BodyName { get; init; }
     public string? IconUrl { get; init; }
     public string? Element { get; init; }
+    public string? Effect { get; init; }
     public string? Grade { get; init; }
     public int? FightAbility { get; init; }
     public int? Level { get; init; }

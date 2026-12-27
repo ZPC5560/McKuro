@@ -32,7 +32,6 @@
     <!-- 页签:与设置页顶部分类同一套胶囊语义(未选中弱化、选中强调色) -->
     <Style Selector="Button.rsTab">
       <Setter Property="Padding" Value="13,7" />
-      <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
       <Setter Property="BorderThickness" Value="0" />
@@ -50,7 +49,7 @@
 
     <!-- 图例行:整行可悬停(有目录时才能点开),悬停给一点面色反馈 -->
     <Style Selector="Border.legendRow">
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
       <Setter Property="Padding" Value="8,7" />
       <Setter Property="Background" Value="Transparent" />
     </Style>
@@ -86,7 +85,7 @@
 
       <!-- ============ 标题栏 ============ -->
       <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-        <Border Width="38" Height="38" CornerRadius="10"
+        <Border Width="38" Height="38" CornerRadius="{StaticResource McKuroCornerRadius}"
                 Background="{DynamicResource SemiColorBg3}">
           <ic:FluentIcon Icon="DataPie" IconVariant="Regular" IconSize="Size20"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -130,7 +129,7 @@
                      Foreground="{DynamicResource SemiColorText2}" />
         </StackPanel>
 
-        <Button Grid.Column="2" Padding="12,6" CornerRadius="8"
+        <Button Grid.Column="2" Padding="12,6"
                 Click="OnRescanClick"
                 IsEnabled="{Binding !IsScanning}"
                 Content="{loc:Localize Key=Launcher.Resource.Rescan}" />
@@ -142,7 +141,7 @@
 
         <!-- 左:同心圆 + 总量 + 磁盘占用 -->
         <StackPanel Grid.Column="0" Spacing="10" Width="286" VerticalAlignment="Top">
-          <Border CornerRadius="14" Padding="14,16"
+          <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14,16"
                   Background="{DynamicResource SemiColorBg2}">
             <StackPanel Spacing="10">
               <!-- 同心圆:必须 Stretch 填满这 250×250 的格子。
@@ -189,7 +188,7 @@
           </Border>
 
           <!-- 占整块硬盘:一条细进度 + 一行读数。读不到磁盘容量时整块隐藏 -->
-          <Border CornerRadius="12" Padding="14,11"
+          <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14,11"
                   Background="{DynamicResource SemiColorBg2}"
                   IsVisible="{Binding HasDiskInfo}">
             <StackPanel Spacing="7">
@@ -209,7 +208,7 @@
           </Border>
 
           <!-- 预下载明细(多个版本暂存时逐条列出) -->
-          <Border CornerRadius="12" Padding="14,11"
+          <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="14,11"
                   Background="{DynamicResource SemiColorBg2}"
                   IsVisible="{Binding HasPredownloadDetail}">
             <StackPanel Spacing="4">
@@ -224,7 +223,7 @@
         </StackPanel>
 
         <!-- 右:图例(五类恒定五行,颜色对环;可点开对应目录) -->
-        <Border Grid.Column="1" CornerRadius="14" Padding="6,4"
+        <Border Grid.Column="1" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="6,4"
                 Background="{DynamicResource SemiColorBg2}"
                 VerticalAlignment="Top">
           <ItemsControl ItemsSource="{Binding Legend}">
@@ -279,7 +278,7 @@
       <!-- ============ 设备信息页 ============ -->
       <Grid Grid.Row="2" RowDefinitions="*,Auto" RowSpacing="10"
             IsVisible="{Binding IsDeviceTabActive}">
-        <Border Grid.Row="0" CornerRadius="14"
+        <Border Grid.Row="0" CornerRadius="{StaticResource McKuroCornerRadius}"
                 Background="{DynamicResource SemiColorBg2}"
                 ClipToBounds="True">
           <Grid RowDefinitions="Auto,*">
@@ -293,7 +292,7 @@
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource SemiColorText3}" />
               </StackPanel>
-              <Button Grid.Column="1" Padding="12,6" CornerRadius="8" VerticalAlignment="Center"
+              <Button Grid.Column="1" Padding="12,6" VerticalAlignment="Center"
                       Click="OnCopyDeviceInfoClick"
                       IsEnabled="{Binding DeviceRows.Count}"
                       Foreground="{DynamicResource SemiColorPrimary}">
@@ -346,11 +345,11 @@
 
       <!-- ============ 底部操作 ============ -->
       <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
-        <Button MinWidth="96" Padding="16,8" CornerRadius="8"
+        <Button MinWidth="96" Padding="16,8"
                 Click="OnOpenFolderClick"
                 IsEnabled="{Binding HasGameDir}"
                 Content="{loc:Localize Key=Launcher.Resource.OpenFolder}" />
-        <Button MinWidth="96" Padding="16,8" CornerRadius="8"
+        <Button MinWidth="96" Padding="16,8"
                 Classes="primary"
                 Click="OnCloseClick"
                 Content="{loc:Localize Key=Win.Close}" />

@@ -2,17 +2,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Services.Kuro;
-using McKuro.Core.Services.Wiki;
 using McKuro.Services;
 
 namespace McKuro.ViewModels;
 
-/// <summary>战双指挥官信息仅在本页内存中保留。公开图鉴不依赖登录，也不是个人拥有列表。</summary>
+/// <summary>战双指挥官信息仅在本页内存中保留。</summary>
 public sealed partial class PunishRolesViewModel(
-    IKuroClient client, Func<KuroAccount?> currentAccount, WikiClient wiki,
+    IKuroClient client, Func<KuroAccount?> currentAccount,
     PunishCommanderService commanders) : ViewModelBase
 {
-    public PunishCatalogueViewModel Catalogue { get; } = new(wiki);
     private bool _active;
     private CancellationTokenSource? _request;
     private KuroAccount? _owner;
@@ -42,22 +40,19 @@ public sealed partial class PunishRolesViewModel(
             ClearCollection();
             SetSelection(value);
             commanders.Select(value.Role);
-            if (TabIndex is > 0 and < CatalogueTab) CollectionLoad = LoadCollectionAsync();
+            CollectionLoad = LoadCollectionAsync();
         }
     }
 
     public bool HasSelection => Selected is not null;
     internal Task CurrentLoad { get; private set; } = Task.CompletedTask;
 
-    internal const int CatalogueTab = 4;
-
     partial void OnTabIndexChanged(int value)
     {
         ClearCollection();
-        Catalogue.SetPageActive(_active && value == CatalogueTab);
-        if (!_active || !LoggedIn || value == CatalogueTab) return;
+        if (!_active || !LoggedIn || value < 0) return;
         if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync();
-        else if (HasSelection && value != 0) CollectionLoad = LoadCollectionAsync();
+        else if (HasSelection) CollectionLoad = LoadCollectionAsync();
     }
 
     public override void SetPageActive(bool active)
@@ -65,8 +60,7 @@ public sealed partial class PunishRolesViewModel(
         if (_active == active) return;
         _active = active;
         ResetAccount();
-        if (LoggedIn && TabIndex != CatalogueTab) CurrentLoad = LoadAsync();
-        Catalogue.SetPageActive(active && TabIndex == CatalogueTab);
+        if (LoggedIn) CurrentLoad = LoadAsync();
     }
 
     internal void ResetAccount()
@@ -139,7 +133,7 @@ public sealed partial class PunishRolesViewModel(
             var selectedRole = commanders.SelectedFrom(roles);
             SetSelection(Commanders.Single(c => ReferenceEquals(c.Role, selectedRole)));
             StatusText = "";
-            if (TabIndex is > 0 and < CatalogueTab) CollectionLoad = LoadCollectionAsync();
+            CollectionLoad = LoadCollectionAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
         {

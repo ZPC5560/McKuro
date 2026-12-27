@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:McKuro.ViewModels"
-             xmlns:views="using:McKuro.Views"
              xmlns:controls="using:McKuro.Controls"
              xmlns:ic="using:FluentIcons.Avalonia"
              xmlns:loc="clr-namespace:McKuro.Services"
@@ -10,7 +9,7 @@
         <DataTemplate x:Key="InfoRow" x:DataType="vm:PunishInfoRow">
             <Border Classes="reveal" Padding="0,8" BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="Auto,*,2*" ColumnSpacing="10">
-                    <Border Width="48" Height="48" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource SemiColorBg3}"
+                    <Border Width="48" Height="48" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Background="{DynamicResource SemiColorBg3}"
                             IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <controls:AsyncImage ImageUrl="{Binding ImageUrl}" DecodeWidth="110" Stretch="Uniform" />
                     </Border>
@@ -34,63 +33,13 @@
                 </Grid>
                 <TextBlock Grid.Row="1" Text="{Binding CollectionStatus}" TextWrapping="Wrap"
                            IsVisible="{Binding CollectionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <Grid Grid.Row="2" ColumnDefinitions="4*,5*" ColumnSpacing="14" IsVisible="{Binding !!Frames.Count}">
-                    <ListBox x:Name="OwnedFrames" Classes="collection" ItemsSource="{Binding Frames}"
-                             SelectedItem="{Binding PickedFrame, Mode=TwoWay}"
-                             AutomationProperties.Name="{loc:Localize Key=Punish.Frames}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:OwnedFrame">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                                    <Border Width="56" Height="56" CornerRadius="9" ClipToBounds="True"
-                                            Background="{DynamicResource SemiColorBg3}">
-                                        <Grid>
-                                            <controls:AsyncImage x:Name="Portrait" ImageUrl="{Binding ImageUrl}" DecodeWidth="144" Stretch="UniformToFill" />
-                                            <ic:FluentIcon Icon="Person" IconSize="Size24" IsVisible="{Binding !#Portrait.ImageLoaded}"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
-                                        <TextBlock Text="{Binding Frame.BodyName}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="12"
-                                                   Foreground="{DynamicResource SemiColorText2}" />
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <Border Grid.Column="1" CornerRadius="14" Padding="18" Background="{DynamicResource McKuroGlassFillStrong}"
-                            BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
-                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Spacing="14">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" IsVisible="{Binding HasPickedFrame}">
-                                    <Border CornerRadius="12" Width="78" Height="78" ClipToBounds="True"
-                                            Background="{DynamicResource SemiColorBg3}">
-                                        <Grid>
-                                            <controls:AsyncImage x:Name="Preview" ImageUrl="{Binding PickedFrame.ImageUrl}" DecodeWidth="168" Stretch="UniformToFill" />
-                                            <ic:FluentIcon Icon="Person" IconSize="Size24" IsVisible="{Binding !#Preview.ImageLoaded}"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                    <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding PickedFrame.Frame.BodyName}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding PickedFrame.Summary}" Foreground="{DynamicResource McKuroAccent}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding PickedFrame.Frame.Element}" TextWrapping="Wrap" FontSize="12" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock Text="{Binding BuildStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}"
-                                           IsVisible="{Binding BuildStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                <ItemsControl ItemsSource="{Binding Equipment}" ItemTemplate="{StaticResource InfoRow}" />
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
-                </Grid>
                 <ListBox Grid.Row="2" Classes="collection" ItemsSource="{Binding Skins}" IsVisible="{Binding !!Skins.Count}"
                          AutomationProperties.Name="{Binding CollectionCount}">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:PunishInfoRow">
                             <Border Classes="reveal">
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                                    <Border Width="70" Height="70" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource SemiColorBg3}">
+                                    <Border Width="70" Height="70" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Background="{DynamicResource SemiColorBg3}">
                                         <Grid>
                                             <controls:AsyncImage x:Name="Skin" ImageUrl="{Binding ImageUrl}" DecodeWidth="152" Stretch="Uniform" />
                                             <ic:FluentIcon Icon="Image" IconSize="Size24" IsVisible="{Binding !#Skin.ImageLoaded}"
@@ -141,8 +90,8 @@
     </UserControl.Styles>
     <TabControl x:Name="PunishTabs" SelectedIndex="{Binding TabIndex, Mode=TwoWay}" Padding="0" Background="Transparent">
         <TabItem Header="{loc:Localize Key=Punish.Commander}">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <StackPanel Spacing="14" Margin="20,12,26,20">
+            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="20,12,26,16">
+                <StackPanel Spacing="10">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                         <TextBlock Text="{Binding AccountName}" FontSize="14" VerticalAlignment="Center"
                                    IsVisible="{Binding LoggedIn}" TextTrimming="CharacterEllipsis" />
@@ -153,12 +102,12 @@
                                 IsEnabled="{Binding !IsBusy}" MinHeight="44" />
                     </Grid>
 
-                    <Border CornerRadius="16" ClipToBounds="True" Classes="reveal">
+                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Classes="reveal">
                         <Border.Background>
                             <ImageBrush Source="avares://McKuro/Assets/home_punish.webp" Stretch="UniformToFill"
                                         AlignmentY="Center" />
                         </Border.Background>
-                        <StackPanel MinHeight="156">
+                        <StackPanel>
                             <StackPanel.Background>
                                 <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
                                     <GradientStop Color="#F0112034" Offset="0" />
@@ -166,7 +115,7 @@
                                     <GradientStop Color="#57142741" Offset="1" />
                                 </LinearGradientBrush>
                             </StackPanel.Background>
-                            <StackPanel IsVisible="{Binding HasSelection}" Margin="22,20" Spacing="20">
+                            <StackPanel IsVisible="{Binding HasSelection}" Margin="20,12" Spacing="10">
                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                                     <Border Width="60" Height="60" CornerRadius="30" ClipToBounds="True"
                                             Background="#47283B56" BorderThickness="1" BorderBrush="#80FFFFFF">
@@ -184,7 +133,7 @@
                                     <ComboBox x:Name="CommanderPicker" Grid.Column="2" ItemsSource="{Binding Commanders}"
                                               SelectedItem="{Binding Selected, Mode=TwoWay}" VerticalAlignment="Center"
                                               MinHeight="44" IsVisible="{Binding CanSwitchCommander}"
-                                              Background="{DynamicResource McKuroGlassFillStrong}" CornerRadius="8"
+                                              Background="{DynamicResource McKuroGlassFillStrong}"
                                               AutomationProperties.Name="{loc:Localize Key=Punish.SwitchCommander}">
                                         <ComboBox.SelectionBoxItemTemplate>
                                             <DataTemplate x:DataType="vm:CommanderOption">
@@ -225,11 +174,67 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-            </ScrollViewer>
-        </TabItem>
-        <TabItem Header="{loc:Localize Key=Punish.Frames}">
-            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Collection}"
-                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" IsVisible="{Binding HasSelection}">
+                    <TextBlock Text="{loc:Localize Key=Punish.Frames}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding CollectionCount}" VerticalAlignment="Center"
+                               Foreground="{DynamicResource SemiColorText2}" />
+                    <ComboBox x:Name="FrameCategory" Grid.Column="2" ItemsSource="{Binding FrameCategories}"
+                              SelectedIndex="{Binding CategoryIndex, Mode=TwoWay}" IsVisible="{Binding !!Frames.Count}"
+                              MinWidth="140" MinHeight="44" AutomationProperties.Name="{loc:Localize Key=Punish.Catalogue.Category}" />
+                </Grid>
+                <TextBlock Grid.Row="2" Text="{Binding CollectionStatus}" TextWrapping="Wrap"
+                           IsVisible="{Binding CollectionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Grid Grid.Row="2" ColumnDefinitions="4*,5*" ColumnSpacing="14" IsVisible="{Binding !!Frames.Count}">
+                    <ListBox x:Name="OwnedFrames" Classes="collection" ItemsSource="{Binding Frames}"
+                             SelectedItem="{Binding PickedFrame, Mode=TwoWay}"
+                             AutomationProperties.Name="{loc:Localize Key=Punish.Frames}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OwnedFrame">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                    <Border Width="56" Height="56" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True"
+                                            Background="{DynamicResource SemiColorBg3}">
+                                        <Grid>
+                                            <controls:AsyncImage x:Name="Portrait" ImageUrl="{Binding ImageUrl}" DecodeWidth="144" Stretch="UniformToFill" />
+                                            <ic:FluentIcon Icon="Person" IconSize="Size24" IsVisible="{Binding !#Portrait.ImageLoaded}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                        <TextBlock Text="{Binding Frame.BodyName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="12"
+                                                   Foreground="{DynamicResource SemiColorText2}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Border Grid.Column="1" Classes="reveal" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="18" Background="{DynamicResource McKuroGlassFillStrong}"
+                            BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="14">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" IsVisible="{Binding HasPickedFrame}">
+                                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Width="78" Height="78" ClipToBounds="True"
+                                            Background="{DynamicResource SemiColorBg3}">
+                                        <Grid>
+                                            <controls:AsyncImage x:Name="Preview" ImageUrl="{Binding PickedFrame.ImageUrl}" DecodeWidth="168" Stretch="UniformToFill" />
+                                            <ic:FluentIcon Icon="Person" IconSize="Size24" IsVisible="{Binding !#Preview.ImageLoaded}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PickedFrame.Frame.BodyName}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding PickedFrame.Summary}" Foreground="{DynamicResource McKuroAccent}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding PickedFrame.Frame.Element}" TextWrapping="Wrap" FontSize="12" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding BuildStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}"
+                                           IsVisible="{Binding BuildStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <ItemsControl ItemsSource="{Binding Equipment}" ItemTemplate="{StaticResource InfoRow}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </Grid>
         </TabItem>
         <TabItem Header="{loc:Localize Key=Punish.FrameSkins}">
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Collection}"
@@ -238,9 +243,6 @@
         <TabItem Header="{loc:Localize Key=Punish.WeaponSkins}">
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Collection}"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-        </TabItem>
-        <TabItem Header="{loc:Localize Key=Punish.Catalogue.List}">
-            <Grid Margin="20,12,26,20"><views:PunishCatalogueView DataContext="{Binding Catalogue}" /></Grid>
         </TabItem>
     </TabControl>
 </UserControl>

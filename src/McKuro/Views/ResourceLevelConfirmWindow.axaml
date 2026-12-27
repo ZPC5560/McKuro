@@ -18,20 +18,18 @@
   <Window.Styles>
     <Style Selector="Button.dlgCancel">
       <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
-      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="18,8" />
     </Style>
 
     <Style Selector="Button.dlgConfirm">
       <Setter Property="Foreground" Value="{DynamicResource McKuroSuccess}" />
-      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="18,8" />
     </Style>
   </Window.Styles>
   <Border Padding="22" Background="{DynamicResource SemiColorBg1}">
     <StackPanel Spacing="14">
       <StackPanel Orientation="Horizontal" Spacing="10">
-        <Border Width="36" Height="36" CornerRadius="8" Background="{DynamicResource SemiColorBg3}">
+        <Border Width="36" Height="36" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg3}">
           <ic:FluentIcon Icon="ArrowDownload" IconVariant="Regular" IconSize="Size20"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
                          Foreground="{DynamicResource SemiColorPrimary}" />

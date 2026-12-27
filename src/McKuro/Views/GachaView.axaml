@@ -44,7 +44,7 @@
                     Margin="0,0,5,10"
                     Padding="12"
                     Background="{DynamicResource SemiColorBg2}"
-                    CornerRadius="10">
+                    CornerRadius="{StaticResource McKuroCornerRadius}">
                 <Grid RowDefinitions="Auto,*">
                     <!-- 卡池选择 + 当前池摘要(同排,省一行) -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
@@ -67,14 +67,14 @@
                             <!-- 已垫行:出五星(不论歪/UP)后刷新为角色行;列结构与角色行一致保持等长 -->
                             <Border Margin="0,2"
                                     Padding="8,7"
-                                    CornerRadius="8"
+                                    CornerRadius="{StaticResource McKuroCornerRadius}"
                                     Background="{DynamicResource SemiColorBg3}"
                                     IsVisible="{Binding ShowCurrentPityRow}">
                                 <Grid ColumnDefinitions="Auto,*,44" RowDefinitions="Auto,Auto">
                                     <!-- 空图标占位(无图片),与角色行图标同列同宽 -->
                                     <Border Grid.RowSpan="2"
                                             Width="32" Height="32"
-                                            CornerRadius="6"
+                                            CornerRadius="{StaticResource McKuroCornerRadius}"
                                             Background="{DynamicResource SemiColorBg2}" />
                                     <StackPanel Grid.Column="1"
                                                 Margin="8,0,0,0"
@@ -105,11 +105,11 @@
                                             Background="{DynamicResource SemiColorBg3}"
                                             BorderBrush="{DynamicResource McKuroNavDivider}"
                                             BorderThickness="1"
-                                            CornerRadius="10">
+                                            CornerRadius="{StaticResource McKuroCornerRadius}">
                                         <Grid ColumnDefinitions="Auto,*,44" RowDefinitions="Auto,Auto">
                                             <Border Grid.RowSpan="2"
                                                     Width="32" Height="32"
-                                                    CornerRadius="6"
+                                                    CornerRadius="{StaticResource McKuroCornerRadius}"
                                                     Background="{Binding IsOffBanner, Converter={x:Static vm:FiveStarFlagBgConverter.Instance}}"
                                                     ClipToBounds="True">
                                                 <Grid>
@@ -169,7 +169,7 @@
                 
                     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
                         <!-- 统计条 (8 列) -->
-                        <Border CornerRadius="10" Padding="12,10"
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="12,10"
                                 Background="{DynamicResource SemiColorBg2}">
                             <UniformGrid Columns="4">
                                 <StackPanel HorizontalAlignment="Center" Spacing="2">
@@ -215,7 +215,7 @@
                         </Border>
 
                         <!-- 统计图(三图合一:下拉切换 保底状态/出货占比/各卡池占比,环形) -->
-                        <Border Grid.Row="1" CornerRadius="10" Padding="12"
+                        <Border Grid.Row="1" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="12"
                                 Background="{DynamicResource SemiColorBg2}">
                             <Grid RowDefinitions="Auto,*">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -356,7 +356,7 @@
                         </Border>
 
                         <!-- 每日抽数平滑面积图(自绘:平滑曲线 + 左侧单位刻度 + 网格线) -->
-                        <Border Grid.Row="2" CornerRadius="10" Padding="12"
+                        <Border Grid.Row="2" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="12"
                                 Background="{DynamicResource SemiColorBg2}">
                             <Grid RowDefinitions="Auto,*">
                                 <TextBlock Text="{loc:Localize Key=Gacha.DailyPulls}" FontSize="13" FontWeight="Bold" Margin="0,0,0,6" />
@@ -382,7 +382,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="gacha:PoolStats">
-                                <Border Margin="6" Padding="16,14,16,14" CornerRadius="12" MinWidth="268"
+                                <Border Margin="6" Padding="16,14,16,14" CornerRadius="{StaticResource McKuroCornerRadius}" MinWidth="268"
                                         Background="{DynamicResource SemiColorBg2}">
                                     <StackPanel>
                                         <!-- 顶行:池名 + 保底规则徽标 + 总抽 -->
@@ -483,13 +483,13 @@
             <TabItem Header="{loc:Localize Key=Gacha.TabTable}">
                 <Grid RowDefinitions="Auto,*,Auto">
                     <ComboBox Grid.Row="0" ItemsSource="{Binding TablePoolTypes}" SelectedItem="{Binding SelectedTablePool, Mode=TwoWay}" Margin="0,0,0,8" />
-                    <Border Grid.Row="1" CornerRadius="10" Background="{DynamicResource SemiColorBg2}" Padding="10">
+                    <Border Grid.Row="1" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="10">
                         <ScrollViewer>
                             <ItemsControl ItemsSource="{Binding TableRecords}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="gacha:GachaPullEntry">
                                         <Border Margin="0,6" Padding="12,10"
-                                                Background="{DynamicResource SemiColorBg3}" CornerRadius="6">
+                                                Background="{DynamicResource SemiColorBg3}" CornerRadius="{StaticResource McKuroCornerRadius}">
                                             <Grid ColumnDefinitions="2*,65,70,1*,55,65,160">
                                                 <TextBlock Text="{Binding Record.Name}" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="{Binding QualityLevelText}" FontSize="14"

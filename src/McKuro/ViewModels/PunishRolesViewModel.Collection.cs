@@ -14,6 +14,8 @@ public sealed record PunishInfoRow(string Name, string? Value, string? Icon = nu
 public sealed record OwnedFrame(PunishFrame Frame)
 {
     public string? ImageUrl => PunishRolesViewModel.HttpsImage(Frame.IconUrl);
+    public string[] Categories { get; } = string.Join(',', Frame.Element, Frame.Effect, Frame.Career, Frame.Grade)
+        .Split([',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     public string Summary => string.Join("  ·  ", new[] { Frame.Grade, Frame.Level is { } level ? $"Lv. {level}" : null,
         Frame.FightAbility is { } score ? LanguageService.Format("Punish.Power", score) : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
 }
@@ -22,13 +24,28 @@ public sealed partial class PunishRolesViewModel
 {
     private CancellationTokenSource? _collectionRequest;
     internal Task CollectionLoad { get; private set; } = Task.CompletedTask;
+    private OwnedFrame[] _roster = [];
     [ObservableProperty] private IReadOnlyList<OwnedFrame> _frames = [];
+    [ObservableProperty] private string[] _frameCategories = [];
+    [ObservableProperty] private int _categoryIndex = -1;
     [ObservableProperty] private IReadOnlyList<PunishInfoRow> _skins = [];
     [ObservableProperty] private IReadOnlyList<PunishInfoRow> _equipment = [];
     [ObservableProperty] private string? _collectionStatus;
     [ObservableProperty] private string? _buildStatus;
     [ObservableProperty] private string? _collectionCount;
     private OwnedFrame? _pickedFrame;
+
+    partial void OnCategoryIndexChanged(int value)
+    {
+        if (value < 0 || value >= FrameCategories.Length) return;
+        Frames = value == 0 ? _roster : _roster.Where(f => f.Categories.Contains(FrameCategories[value])).ToArray();
+        if (PickedFrame is not null && !Frames.Contains(PickedFrame))
+        {
+            ClearBuild();
+            BuildStatus = LanguageService.Get("Punish.PickFrame");
+        }
+        CollectionCount = LanguageService.Format("Punish.FrameCount", Frames.Count);
+    }
 
     public bool HasPickedFrame => PickedFrame is not null;
 
@@ -37,7 +54,7 @@ public sealed partial class PunishRolesViewModel
         get => _pickedFrame;
         set
         {
-            if (value is null || TabIndex != 1 || !Frames.Contains(value) || !SetProperty(ref _pickedFrame, value)) return;
+            if (value is null || TabIndex != 0 || !Frames.Contains(value) || !SetProperty(ref _pickedFrame, value)) return;
             OnPropertyChanged(nameof(HasPickedFrame));
             CollectionLoad = LoadCollectionAsync(value);
         }
@@ -46,21 +63,30 @@ public sealed partial class PunishRolesViewModel
     internal static string? HttpsImage(string? url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? url : null;
 
-    private void ClearCollection()
+    private void ClearBuild()
     {
         _collectionRequest?.Cancel();
         _collectionRequest = null;
         if (SetProperty(ref _pickedFrame, null, nameof(PickedFrame))) OnPropertyChanged(nameof(HasPickedFrame));
+        Equipment = [];
+        BuildStatus = null;
+    }
+
+    private void ClearCollection()
+    {
+        ClearBuild();
+        _roster = [];
+        CategoryIndex = -1;
+        FrameCategories = [];
         Frames = [];
         Skins = [];
-        Equipment = [];
-        CollectionCount = CollectionStatus = BuildStatus = null;
+        CollectionCount = CollectionStatus = null;
     }
 
     [RelayCommand]
     private void ReloadCollection()
     {
-        if (_collectionRequest is not null || !_active || TabIndex is <= 0 or >= CatalogueTab) return;
+        if (_collectionRequest is not null || !_active || TabIndex <= 0) return;
         if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync(forceRefresh: true);
         else CollectionLoad = LoadCollectionAsync();
     }
@@ -94,10 +120,10 @@ public sealed partial class PunishRolesViewModel
             PunishBox? box;
             if (frame is not null)
                 box = await client.GetPunishBuildAsync(owner, selected.Role, frame.Frame.BodyId, request.Token);
-            else if (TabIndex == 1)
+            else if (TabIndex == 0)
                 box = await client.GetPunishRosterAsync(owner, selected.Role, request.Token);
             else
-                box = await client.GetPunishFashionAsync(owner, selected.Role, TabIndex == 3, request.Token);
+                box = await client.GetPunishFashionAsync(owner, selected.Role, TabIndex == 2, request.Token);
             if (!IsCurrent()) return;
             request.Token.ThrowIfCancellationRequested();
             switch (box)
@@ -106,9 +132,14 @@ public sealed partial class PunishRolesViewModel
                     Error("Punish.Private");
                     break;
                 case PunishRoster { CharacterList: { } list }:
-                    Frames = list.Where(c => c is { BodyId: > 0 } && !string.IsNullOrWhiteSpace(c.BodyName))
+                    _roster = list.Where(c => c is { BodyId: > 0 } && !string.IsNullOrWhiteSpace(c.BodyName))
                         .DistinctBy(c => c.BodyId).OrderByDescending(c => c.FightAbility).Select(c => new OwnedFrame(c)).ToArray();
-                    if (Frames.Count > 0) CollectionCount = LanguageService.Format("Punish.FrameCount", Frames.Count);
+                    Frames = _roster;
+                    if (Frames.Count > 0)
+                    {
+                        FrameCategories = [LanguageService.Get("Punish.AllCategories"), .. Frames.SelectMany(f => f.Categories).Distinct().Order()];
+                        CategoryIndex = 0;
+                    }
                     CollectionStatus = Frames.Count > 0 ? null : LanguageService.Get(list.Count > 0 ? "Punish.BoxFailed" : "Punish.NoItems");
                     BuildStatus = Frames.Count > 0 ? LanguageService.Get("Punish.PickFrame") : null;
                     break;

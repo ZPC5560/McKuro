@@ -38,7 +38,7 @@
 
         <!-- 库街区官方资讯卡片:封面 + 标题 + 日期 -->
         <DataTemplate x:Key="KurobbsCard" x:DataType="vm:OfficialEventCard">
-            <Button Margin="6,0,6,12" Padding="0" CornerRadius="10" ClipToBounds="True"
+            <Button Margin="6,0,6,12" Padding="0" ClipToBounds="True"
                     Command="{Binding $parent[ItemsControl].((vm:WikiViewModel)DataContext).OpenLinkCommand}"
                     CommandParameter="{Binding Url}">
                 <StackPanel>
@@ -61,7 +61,7 @@
 
         <!-- 启动器游戏公告卡片:封面 + 标题 + 日期(同款) -->
         <DataTemplate x:Key="LauncherCard" x:DataType="vm:LauncherNoticeItem">
-            <Button Margin="6,0,6,12" Padding="0" CornerRadius="10" ClipToBounds="True"
+            <Button Margin="6,0,6,12" Padding="0" ClipToBounds="True"
                     Command="{Binding $parent[ItemsControl].((vm:WikiViewModel)DataContext).OpenLinkCommand}"
                     CommandParameter="{Binding Url}">
                 <StackPanel>
@@ -107,7 +107,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="NoticeColumn" Spacing="14">
                 <!-- 游戏公告(启动器同源:活动/公告/新闻 三页签,封面卡片):高度按内容自然展开,卡片完整显示 -->
-                <Border x:Name="NoticeHost" CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
+                <Border x:Name="NoticeHost" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
                         ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*">
                         <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*">
@@ -160,7 +160,7 @@
                 </Border>
 
                 <!-- 快捷入口按键(2x2,原视频左侧按键) -->
-                <Border CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <ItemsControl ItemsSource="{Binding WebLinks}" HorizontalAlignment="Stretch"
                                   VerticalAlignment="Stretch">
                         <ItemsControl.ItemsPanel>
@@ -170,7 +170,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:WikiLinkItem">
-                                <Button Margin="4,0,4,8" Padding="10,7" CornerRadius="10"
+                                <Button Margin="4,0,4,8" Padding="10,7"
                                         Background="{DynamicResource SemiColorBg3}"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                         VerticalAlignment="Stretch" VerticalContentAlignment="Center"
@@ -198,7 +198,7 @@
                 <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="14"
                       Height="{Binding #NoticeColumn.Bounds.Height}">
                 <!-- 封面主图轮播(点击跳转):图片保持原样式;视频项(直接视频/B站视频)在原控件内自动播放 -->
-                <Border x:Name="BannerHost" Grid.Row="0" CornerRadius="14" ClipToBounds="True" Height="220">
+                <Border x:Name="BannerHost" Grid.Row="0" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Height="220">
                     <Panel>
                         <Carousel ItemsSource="{Binding Banners}" SelectedIndex="{Binding SelectedBannerIndex, Mode=TwoWay}">
                             <Carousel.ItemTemplate>
@@ -246,14 +246,14 @@
                         <!-- 可跳转角标 -->
                         <Border IsVisible="{Binding CurrentBannerHasJump}" HorizontalAlignment="Right"
                                 VerticalAlignment="Top" Margin="10"
-                                CornerRadius="8" Background="#66000000" Padding="8,3">
+                                CornerRadius="{StaticResource McKuroCornerRadius}" Background="#66000000" Padding="8,3">
                             <TextBlock Text="{loc:Localize Key=Wiki.ViewDetails}" FontSize="11" Foreground="White" />
                         </Border>
                     </Panel>
                 </Border>
 
                 <!-- 库街区官方资讯(资讯/公告/活动 三页签,内部滚动,填满视频以下区域) -->
-                <Border Grid.Row="1" CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border Grid.Row="1" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <StackPanel Spacing="12">
                         <Grid ColumnDefinitions="Auto,Auto,*">
                             <ic:FluentIcon Grid.Column="0" Icon="News" IconVariant="Regular" IconSize="Size20" VerticalAlignment="Center" />
