@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Infrastructure;
+using McKuro.Core.Services.Game;
 using McKuro.ViewModels;
 using SkiaSharp;
 
@@ -15,7 +16,9 @@ namespace McKuro.Services;
 
 public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, IDisposable
 {
-    private readonly string _path = Path.Combine(dataDir, "home-wallpaper.img");
+    // 鸣潮沿用原路径，保留升级前设置的壁纸。
+    private string _path = Path.Combine(dataDir, "home-wallpaper.img");
+    private int _selection;
     private readonly Dictionary<SolidColorBrush, Color> _original = [];
 
     [ObservableProperty]
@@ -26,6 +29,22 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private bool _busy;
 
     public bool HasImage => Image is not null;
+
+    internal Task SelectGameAsync(KuroGame game)
+    {
+        var path = Path.Combine(dataDir, game switch
+        {
+            KuroGame.Waves => "home-wallpaper.img",
+            KuroGame.Punish => "home-wallpaper-punish.img",
+            _ => throw new ArgumentOutOfRangeException(nameof(game)),
+        });
+        if (_selection > 0 && _path == path) return Task.CompletedTask;
+        _selection++;
+        _path = path;
+        Busy = false;
+        SetImage(null, null);
+        return RestoreAsync();
+    }
 
     public Task RestoreAsync() => File.Exists(_path)
         ? UpdateAsync(async () =>
@@ -41,6 +60,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime
             { MainWindow: { } window }) return;
 
+        var selection = _selection;
         var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = LanguageService.Get("Settings.Wallpaper.Choose"),
@@ -50,7 +70,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
 
         using var file = files[0];
         await using var stream = await file.OpenReadAsync();
-        await LoadAsync(stream, save: true);
+        if (_selection == selection) await LoadAsync(stream, save: true);
     });
 
     [RelayCommand]
@@ -64,17 +84,21 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private async Task UpdateAsync(Func<Task> update)
     {
         if (Busy) return;
+        var selection = _selection;
         Busy = true;
         try { await update(); }
         catch (Exception ex)
         {
-            WeakReferenceMessenger.Default.Send(new ShowToastMessage(ex.Message));
+            if (_selection == selection)
+                WeakReferenceMessenger.Default.Send(new ShowToastMessage(ex.Message));
         }
-        finally { Busy = false; }
+        finally { if (_selection == selection) Busy = false; }
     }
 
     internal async Task LoadAsync(Stream stream, bool save)
     {
+        var selection = _selection;
+        var path = _path;
         var (bitmap, accent) = await Task.Run(() =>
         {
             var invalid = LanguageService.Get("Settings.Wallpaper.Invalid");
@@ -94,7 +118,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
             try
             {
                 var color = ColorThiefHelper.GetVividDominantColor(image);
-                if (save) AtomicFile.WriteAllBytes(_path, bytes, privateMode: true);
+                if (save) AtomicFile.WriteAllBytes(path, bytes, privateMode: true);
                 return (image, color);
             }
             catch
@@ -103,7 +127,8 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
                 throw;
             }
         });
-        SetImage(bitmap, accent);
+        if (_selection == selection) SetImage(bitmap, accent);
+        else bitmap.Dispose();
     }
 
     private void SetImage(Bitmap? bitmap, Color? accent)
@@ -144,5 +169,9 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         Set("McKuroSwitchChipSelectedFill", Color.FromArgb(dark ? (byte)55 : (byte)28, accent.R, accent.G, accent.B));
     }
 
-    public void Dispose() => SetImage(null, null);
+    public void Dispose()
+    {
+        _selection++;
+        SetImage(null, null);
+    }
 }

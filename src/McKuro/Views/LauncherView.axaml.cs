@@ -38,9 +38,9 @@ public partial class LauncherView : UserControl
         _slideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         _slideTimer.Tick += (_, _) =>
         {
-            if (DataContext is LauncherViewModel { IsPunishSelected: false } vm && vm.Slideshows.Count > 1)
+            if (SlideCarousel.IsEffectivelyVisible && SlideCarousel.ItemCount > 1)
             {
-                SlideCarousel.SelectedIndex = (SlideCarousel.SelectedIndex + 1) % vm.Slideshows.Count;
+                SlideCarousel.SelectedIndex = (SlideCarousel.SelectedIndex + 1) % SlideCarousel.ItemCount;
             }
         };
         // 不在这里 Start():计时器的启停跟着「进入/离开视觉树」走(见下方 AttachedToVisualTree),
@@ -126,9 +126,9 @@ public partial class LauncherView : UserControl
         }
 
         var item = SlideCarousel.SelectedItem as SlideshowItem;
-        if (item is null && SlideCarousel.SelectedIndex >= 0 && SlideCarousel.SelectedIndex < vm.Slideshows.Count)
+        if (item is null && SlideCarousel.SelectedIndex >= 0 && SlideCarousel.SelectedIndex < vm.CurrentSlideshows.Count)
         {
-            item = vm.Slideshows[SlideCarousel.SelectedIndex];
+            item = vm.CurrentSlideshows[SlideCarousel.SelectedIndex];
         }
 
         vm.OpenSlideshowLinkCommand.Execute(item);

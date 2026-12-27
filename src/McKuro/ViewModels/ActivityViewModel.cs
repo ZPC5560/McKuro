@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using McKuro.Core.Models.Kuro;
@@ -311,6 +312,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
 
     private bool _hasLoadedOnce;
     private readonly WikiClient? _wiki;
+    private readonly HttpClient? _imageClient;
     private readonly ISettingsService? _settings;
     private readonly Func<CancellationToken, Task<PunishDailyData?>>? _punishProgressLoader;
     private ISettingsService Settings => _settings ?? AppServices.Settings;
@@ -325,9 +327,10 @@ public sealed partial class ActivityViewModel : ViewModelBase
     }
 
     internal ActivityViewModel(WikiClient? wiki, ISettingsService? settings, Func<DateTime>? now = null,
-        Func<CancellationToken, Task<PunishDailyData?>>? punishProgressLoader = null)
+        Func<CancellationToken, Task<PunishDailyData?>>? punishProgressLoader = null, HttpClient? imageClient = null)
     {
         _wiki = wiki;
+        _imageClient = imageClient;
         _settings = settings;
         _punishProgressLoader = punishProgressLoader;
         if (now is not null) _now = now;
@@ -419,8 +422,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
                 }
             }
 
-            // 战双图片由视图按需加载，日历不额外等待一轮取色下载。鸣潮保留原取色行为。
-            var colors = punish ? null : await Task.WhenAll(candidates.Select(c => LoadActivityColorAsync(c.ImageUrl, request.Token)));
+            var colors = await Task.WhenAll(candidates.Select(c => LoadActivityColorAsync(c.ImageUrl, request.Token)));
             if (_pending != request) return; // 切换回来也不复用上一轮请求。
             VersionActivities.Clear();
             PoolActivities.Clear();
@@ -485,7 +487,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
                     HasDone = doneW > 0.5,
                     HasRemain = remainW > 0.5,
                     IsOngoing = isOngoing,
-                    BarBrush = new Avalonia.Media.SolidColorBrush(colors?[i] ?? Avalonia.Media.Color.Parse("#BB4957")),
+                    BarBrush = new Avalonia.Media.SolidColorBrush(colors[i]),
                     ProgressPercent = progress,
                     ImageUrl = item.ImageUrl,
                     IsExpiringSoon = expiringSoon,
@@ -648,7 +650,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
     /// 取出现次数前 5 候选色中「最鲜明」的颜色(高饱和主题色优先,避免大面积暗灰背景色)。
     /// 只返回 <see cref="Avalonia.Media.Color"/>(值类型,线程无关);Brush 由调用方在 UI 线程创建。
     /// 解码与取色在线程池执行:按 64px 宽解码(不解码全尺寸)且用完立即释放原生位图。</summary>
-    private static async Task<Avalonia.Media.Color> LoadActivityColorAsync(string? url, CancellationToken ct)
+    private async Task<Avalonia.Media.Color> LoadActivityColorAsync(string? url, CancellationToken ct)
     {
         var fallbackColor = Avalonia.Media.Color.Parse("#f8f05c");
         if (string.IsNullOrWhiteSpace(url))
@@ -661,7 +663,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
             cts.CancelAfter(ActivityColorTimeout);
             using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
             req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
-            using var resp = await AppServices.Http.SendAsync(req, cts.Token).ConfigureAwait(false);
+            using var resp = await (_imageClient ?? AppServices.Http).SendAsync(req, cts.Token).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
                 return fallbackColor;

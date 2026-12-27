@@ -137,7 +137,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>当前堆叠的提醒卡片(右上角,新的在下)。</summary>
     public System.Collections.ObjectModel.ObservableCollection<ReminderCardItem> ReminderCards { get; } = [];
 
-    // ---------- 全局唯一游戏切换入口（左侧导航栏顶部双游戏图标，对齐库洛官方启动器左栏切换方式） ----------
+    // ---------- 首页游戏卡片驱动全局切换 ----------
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPunishGameSelected), nameof(IsWavesGameSelected), nameof(CurrentGameLabel))]
@@ -278,6 +278,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void ApplyGameToAllPages(KuroGame game, bool initialActiveOnly)
     {
+        _ = AppServices.Wallpaper.SelectGameAsync(game);
         // 启动首次初始化：_launcher.InitializeGlobalGame 已静默同步标志，各页仅更新显示状态，
         // 后续 NavigateTo → OnNavigatedTo 再触发当前页加载；运行期切换则走 ApplyGlobalGame。
         if (initialActiveOnly) { ApplyGameToPagesOnly(game); return; }

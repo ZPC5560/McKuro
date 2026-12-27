@@ -1136,6 +1136,13 @@ public sealed class LauncherPredownloadUiTests
             await WaitUntilAsync(() => vm.Slideshows.Count == 1);
             Assert.Equal("Waves", vm.Slideshows[0].CarouselNotes);
             Assert.Empty(vm.PunishSlideshows);
+            window.UpdateLayout();
+            var banner = view.FindControl<Border>("LauncherBanner")!;
+            var carousel = view.FindControl<Carousel>("SlideCarousel")!;
+            Assert.Same(vm.Slideshows, carousel.ItemsSource);
+            Assert.Equal(340, banner.Bounds.Width);
+            var menuButton = view.FindControl<Button>("LauncherMenuButton")!;
+            var menuPosition = menuButton.TranslatePoint(default, window);
 
             var game = new GameSwitchProbe(vm);
             var waves = view.FindControl<Grid>("WavesSurface")!;
@@ -1157,6 +1164,10 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(vm.IsPunishSelected);
             Assert.False(waves.IsEffectivelyVisible);
             Assert.True(punish.IsEffectivelyVisible);
+            Assert.False(check.IsEffectivelyVisible);
+            Assert.Equal(menuPosition, menuButton.TranslatePoint(default, window));
+            Click(window, menuButton);
+            window.UpdateLayout();
             Assert.True(check.IsEffectivelyVisible && check.Bounds.Width > 0);
             Assert.False(view.FindControl<Button>("LaunchGameButton")!.IsEffectivelyVisible);
             Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
@@ -1164,6 +1175,10 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal("官服", page.ChannelNames[page.ChannelIndex]);
             Assert.False(check.IsEffectivelyEnabled);
             await vm.PunishLauncherInfoLoad;
+            window.UpdateLayout();
+            Assert.Same(vm.PunishSlideshows, carousel.ItemsSource);
+            Assert.Equal(340, banner.Bounds.Width);
+            Assert.Equal(new Size(220, 56), view.FindControl<Button>("PunishLaunchButton")!.Bounds.Size);
             Assert.Equal("Punish", Assert.Single(vm.PunishSlideshows).CarouselNotes);
             Assert.Equal("Waves", Assert.Single(vm.Slideshows).CarouselNotes);
             Assert.Equal(new[] { KuroGame.Waves, KuroGame.Punish }, infoRequests);
@@ -1199,6 +1214,8 @@ public sealed class LauncherPredownloadUiTests
             page.ChannelIndex = 3;
             Assert.Equal(root.FullName, page.GameRootDir);
             await WaitUntilAsync(() => !page.IsChecking);
+            if (!vm.IsGameMenuOpen) Click(window, menuButton);
+            Assert.True(check.IsEffectivelyVisible && check.IsEffectivelyEnabled);
             Click(window, check);
             await WaitUntilAsync(() => !page.IsChecking);
             Assert.Equal(6, handler.Requests.Count);

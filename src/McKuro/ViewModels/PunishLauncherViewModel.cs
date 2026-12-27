@@ -80,7 +80,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     [ObservableProperty] private string _serverVersion = "—";
     [ObservableProperty] private string _localVersion = "—";
-    [ObservableProperty] private string _status = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStatusBar))] private string _status = "";
+    public bool ShowStatusBar => Status.Length > 0 && Status != LanguageService.Get("Launcher.Punish.NoDirectory");
     [ObservableProperty] private bool _isChecking;
 
     public bool CanLaunchPunish => !IsInstalling && !IsChecking && ChannelIndex >= 0 && !string.IsNullOrWhiteSpace(GameRootDir);
@@ -126,7 +127,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     private PunishRecordSource _recordSource;
     // 另存完成后关联的仍是原目录，提示要保留到本次副本结果被清除。
-    public bool ShowLocateNotice => ShowInstall || _copyState != CopyState.None || _recordSource == PunishRecordSource.McKuroReceipt;
+    public bool ShowLocateNotice => (ShowInstall && InstallSummary.Length > 0) || _copyState != CopyState.None || _recordSource == PunishRecordSource.McKuroReceipt;
 
     private void NotifyDirectoryChanged()
     {

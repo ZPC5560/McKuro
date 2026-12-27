@@ -10,7 +10,7 @@ namespace McKuro.ViewModels;
 
 public sealed partial class LauncherViewModel
 {
-    // 当前游戏由主窗口左侧游戏切换栏统一驱动；本页不再单独放游戏切换下拉框。
+    // 当前游戏由首页游戏卡片统一切换。
     private int _selectionGeneration;
     private bool _wavesNavigationDeferred;
     private KuroGame _selectedGame;
@@ -64,7 +64,7 @@ public sealed partial class LauncherViewModel
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(GameIndex));
-        OnPropertyChanged(nameof(HasPunishSlides));
+        OnPropertyChanged(nameof(CurrentSlideshows));
         NotifyOperationStateChanged();
 
         if (IsPunishSelected)
@@ -100,6 +100,7 @@ public sealed partial class LauncherViewModel
         _pageVisible = active;
         Punish.SetPageActive(active && IsPunishSelected);
         OnPropertyChanged(nameof(IsPunishSelected));
+        OnPropertyChanged(nameof(CurrentSlideshows));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(GameIndex));
         if (active && IsPunishSelected) RefreshPunishBackgroundForNavigation();
@@ -125,7 +126,6 @@ public sealed partial class LauncherViewModel
         if (_launcherInfoLoader is null)
         {
             PunishSlideshows.Clear();
-            OnPropertyChanged(nameof(HasPunishSlides));
             _loadedPunishInfoServer = server;
             return Task.CompletedTask;
         }
@@ -134,7 +134,6 @@ public sealed partial class LauncherViewModel
 
         var requestId = ++_punishInfoRequestId;
         PunishSlideshows.Clear();
-        OnPropertyChanged(nameof(HasPunishSlides));
         PunishLauncherInfoLoad = LoadPunishLauncherInfoCoreAsync(server, requestId);
         return PunishLauncherInfoLoad;
     }
@@ -151,7 +150,6 @@ public sealed partial class LauncherViewModel
             {
                 if (!string.IsNullOrWhiteSpace(slide.Url)) PunishSlideshows.Add(slide);
             }
-            OnPropertyChanged(nameof(HasPunishSlides));
             _loadedPunishInfoServer = server;
         }
         catch (Exception)

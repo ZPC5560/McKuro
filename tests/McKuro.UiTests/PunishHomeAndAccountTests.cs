@@ -108,6 +108,28 @@ public sealed class PunishHomeAndAccountTests
                 Assert.Contains("里", texts);
                 Assert.DoesNotContain(texts, t => t is not null && t.Contains("结晶单质"));
 
+                // 战双 → 鸣潮 → 战双：先发的请求最后才返回，不能阻塞或覆盖新一轮血清数据。
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                handler.NextWidget = () =>
+                {
+                    started.SetResult();
+                    return delayed.Task;
+                };
+                var previous = vm.RefreshDailyCommand.ExecuteAsync(null);
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                settings.SelectedGame = 0;
+                vm.ApplyGlobalGame(0);
+                Assert.DoesNotContain("12 / 240", vm.DailyItems.Select(i => i.ValueText));
+                settings.SelectedGame = 1;
+                vm.ApplyGlobalGame(1);
+                await vm.CurrentDailyLoad.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Contains("12 / 240", vm.DailyItems.Select(i => i.ValueText));
+                delayed.SetResult(Widget("1002", "46218962", "里", 99));
+                await previous;
+                Assert.Contains("12 / 240", vm.DailyItems.Select(i => i.ValueText));
+                Assert.DoesNotContain("99 / 240", vm.DailyItems.Select(i => i.ValueText));
+
                 // 指定角色消失时不能回落到同 UID 的另一服。
                 vm.ApplyAccountSelection("cmd:710|missing|46218962");
                 await vm.CurrentDailyLoad;
@@ -270,9 +292,16 @@ public sealed class PunishHomeAndAccountTests
 
     private sealed class FakeHandler(Func<string, string, string> reply) : HttpMessageHandler
     {
+        public Func<Task<string>>? NextWidget { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            if (NextWidget is { } pending && !request.RequestUri!.AbsolutePath.Contains("/gamer/role/list"))
+            {
+                NextWidget = null;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(await pending()) };
+            }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply(request.RequestUri!.AbsoluteUri, body)) };
         }
     }

@@ -18,7 +18,7 @@ public sealed partial class LauncherViewModel
 
     /// <summary>切换左侧功能菜单。</summary>
     [RelayCommand]
-    private void ToggleGameMenu() => IsGameMenuOpen = !IsPunishSelected && !IsGameMenuOpen;
+    private void ToggleGameMenu() => IsGameMenuOpen = !IsGameMenuOpen;
 
     /// <summary>关闭左侧功能菜单(选中任一项后调用)。</summary>
     private void CloseGameMenu() => IsGameMenuOpen = false;

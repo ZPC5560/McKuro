@@ -17,13 +17,17 @@ public sealed partial class PunishLauncherViewModel
     [ObservableProperty] private bool _isInstalling;
     [ObservableProperty] private bool _isPreparing;
     [ObservableProperty] private bool _canConfirm;
-    [ObservableProperty] private string _installSummary = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowLocateNotice))] private string _installSummary = "";
     [ObservableProperty] private double _installPercent;
     public bool ShowInstall => _installer is not null && ChannelIndex >= 0 && string.IsNullOrWhiteSpace(GameRootDir);
     public bool ShowStop => IsPreparing || IsInstalling;
     public bool CanCheck => !ShowStop && !IsChecking;
 
-    partial void OnIsCheckingChanged(bool value) => OnPropertyChanged(nameof(CanCheck));
+    partial void OnIsCheckingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanCheck));
+        OnPropertyChanged(nameof(CanLaunchPunish));
+    }
     partial void OnIsPreparingChanged(bool value) => NotifyInstallState();
     partial void OnIsInstallingChanged(bool value) => NotifyInstallState();
 

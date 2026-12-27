@@ -668,7 +668,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     public ObservableCollection<SlideshowItem> Slideshows { get; } = [];
     /// <summary>战双独立的官方轮播；不得与鸣潮 Waves 数据集合共用。</summary>
     public ObservableCollection<SlideshowItem> PunishSlideshows { get; } = [];
-    public bool HasPunishSlides => IsPunishSelected && PunishSlideshows.Count > 0;
+    public ObservableCollection<SlideshowItem> CurrentSlideshows => IsPunishSelected ? PunishSlideshows : Slideshows;
 
     /// <summary>轮播图是否显示(可隐藏,参考 Haiyu 左下角卡片)。</summary>
     [ObservableProperty]

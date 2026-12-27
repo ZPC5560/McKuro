@@ -41,6 +41,36 @@ public sealed class PunishActivityViewTests
         """;
 
     [AvaloniaFact]
+    public async Task PunishCalendar_UsesIndividualCoverColors()
+    {
+        LanguageService.Load("zh-Hans");
+        var data = Punish
+            .Replace("\"同名活动\"", "\"同名活动\",\"contentUrl\":\"https://cdn.kurobbs.com/red.png\"")
+            .Replace("\"战双版本活动\"", "\"战双版本活动\",\"contentUrl\":\"https://cdn.kurobbs.com/blue.png\"");
+        using var wiki = new HttpClient(new Handler(Reply(data)));
+        using var images = new HttpClient(new Covers());
+        var settings = new MemorySettings();
+        settings.State.SelectedGame = 1;
+        var vm = new ActivityViewModel(new WikiClient(wiki), settings, () => new DateTime(2031, 1, 21, 9, 0, 0), imageClient: images);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        var colors = vm.VersionActivities.Select(i => Assert.IsType<Avalonia.Media.SolidColorBrush>(i.BarBrush).Color).ToArray();
+        Assert.Equal(2, colors.Length);
+        Assert.True(colors[0].R > colors[0].B, colors[0].ToString());
+        Assert.True(colors[1].B > colors[1].R, colors[1].ToString());
+    }
+
+    private sealed class Covers : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            using var bitmap = new SkiaSharp.SKBitmap(64, 64);
+            bitmap.Erase(request.RequestUri!.AbsolutePath == "/red.png" ? SkiaSharp.SKColors.Red : SkiaSharp.SKColors.Blue);
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data.ToArray()) });
+        }
+    }
+
+    [AvaloniaFact]
     public async Task HiddenGameSwitch_LoadsNewCalendarWhenReturningToActivity()
     {
         var handler = new Handler(Reply(Waves), Reply(Punish));

@@ -11,28 +11,80 @@
              x:Class="McKuro.Views.HomeView"
              x:DataType="vm:HomeViewModel">
 
+    <UserControl.Resources>
+        <ImageBrush x:Key="WavesArt" Source="avares://McKuro/Assets/home_waves.webp" Stretch="UniformToFill" />
+        <ImageBrush x:Key="PunishArt" Source="avares://McKuro/Assets/home_punish.webp" Stretch="UniformToFill" />
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="Button.gameCard">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Height" Value="100" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="BorderBrush" Value="{DynamicResource McKuroGlassStroke}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border CornerRadius="14" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}"
+                            Padding="2" Background="{DynamicResource McKuroGlassFillStrong}">
+                        <Border CornerRadius="10" ClipToBounds="True" Background="{TemplateBinding Background}">
+                            <Panel>
+                                <Border>
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0%,25%" EndPoint="0%,100%">
+                                            <GradientStop Color="#00061020" Offset="0" />
+                                            <GradientStop Color="#E0061020" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Viewbox Margin="10,0,10,8" StretchDirection="DownOnly"
+                                         HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                    <TextBlock Text="{TemplateBinding Content}" FontSize="15" FontWeight="SemiBold" Foreground="White" />
+                                </Viewbox>
+                                <Border Classes="selectedMark" Background="{DynamicResource McKuroBadgeFill}"
+                                        CornerRadius="12" Width="22" Height="22" Margin="7"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <ic:FluentIcon Icon="Checkmark" IconVariant="Filled" IconSize="Size16" Foreground="White" />
+                                </Border>
+                            </Panel>
+                        </Border>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.gameCard:pointerover, Button.gameCard:focus-visible, Button.gameCard.active">
+            <Setter Property="BorderBrush" Value="{DynamicResource McKuroAccent}" />
+        </Style>
+        <Style Selector="Button.gameCard /template/ Border.selectedMark, Border.punishBackdrop">
+            <Setter Property="Opacity" Value="0" />
+        </Style>
+        <Style Selector="Button.gameCard.active /template/ Border.selectedMark, Border.punishBackdrop.active">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Window.motion Border.punishBackdrop, Window.motion Button.gameCard /template/ Border.selectedMark">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
+                </Transitions>
+            </Setter>
+        </Style>
+    </UserControl.Styles>
+
     <Grid>
         <Panel IsHitTestVisible="False" ClipToBounds="True">
+            <Panel IsVisible="{Binding !Wallpaper.HasImage}" Background="{StaticResource WavesArt}">
+                <Border x:Name="PunishBackdrop" Background="{StaticResource PunishArt}"
+                        Classes="punishBackdrop" Classes.active="{Binding IsPunishHomeSelected}" />
+            </Panel>
             <Image Source="{Binding Wallpaper.Image}" Stretch="UniformToFill" />
             <Border Background="{DynamicResource McKuroHomeScrim}" />
-            <Border IsVisible="{Binding Wallpaper.HasImage}" Background="{DynamicResource McKuroGlassFill}"
-                    HorizontalAlignment="Stretch">
+            <Border Background="{DynamicResource McKuroGlassFillStrong}">
                 <Border.OpacityMask>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
                         <GradientStop Color="Black" Offset="0" />
-                        <GradientStop Color="#EE000000" Offset="0.32" />
-                        <GradientStop Color="Transparent" Offset="0.82" />
+                        <GradientStop Color="#EE000000" Offset="0.25" />
+                        <GradientStop Color="Transparent" Offset="0.62" />
                     </LinearGradientBrush>
                 </Border.OpacityMask>
             </Border>
-            <Grid IsVisible="{Binding !Wallpaper.HasImage}" RowDefinitions="*,0.85*">
-                <Path Grid.Row="1" Stretch="Fill" Fill="{DynamicResource McKuroAccent}" Opacity="0.09"
-                      Data="M0,50 C300,260 570,-150 1100,140 L1100,280 L0,280 Z" />
-                <Path Grid.Row="1" Stretch="Fill" Margin="0,48,0,0" Fill="{DynamicResource McKuroAccent}" Opacity="0.09"
-                      Data="M0,20 C320,230 630,-140 1100,90 L1100,280 L0,280 Z" />
-                <Path Grid.Row="1" Stretch="Fill" Margin="0,86,0,0" Fill="{DynamicResource McKuroAccent}" Opacity="0.12"
-                      Data="M0,20 C330,210 680,-100 1100,30 L1100,280 L0,280 Z" />
-            </Grid>
         </Panel>
 
         <!-- ═══ Live2D 模型(仅 Windows x64;设置页导入/配置;壁纸上方、内容卡片下层) ═══
@@ -61,7 +113,18 @@
         </Grid>
 
         <Grid Margin="40,0,28,0" ColumnDefinitions="0.85*,1.15*" ColumnSpacing="24">
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,0,44">
+                    <StackPanel VerticalAlignment="Center">
+                        <UniformGrid x:Name="HomeGameCards" Rows="1" Columns="2" Margin="0,0,-10,30"
+                                     IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AreBothGamesEnabled}">
+                            <Button x:Name="GameSwitchWavesButton" Classes="gameCard" Classes.active="{Binding !IsPunishHomeSelected}"
+                                    Background="{StaticResource WavesArt}" Content="{loc:Localize Key=Launcher.Punish.WavesLabel}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SwitchGameCommand}" CommandParameter="Waves"
+                                    AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToWaves}" />
+                            <Button x:Name="GameSwitchPunishButton" Classes="gameCard" Classes.active="{Binding IsPunishHomeSelected}"
+                                    Background="{StaticResource PunishArt}" Content="{loc:Localize Key=Launcher.Punish.Name}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SwitchGameCommand}" CommandParameter="Punish"
+                                    AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}" />
+                        </UniformGrid>
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <Border Width="28" Height="3" CornerRadius="1.5" VerticalAlignment="Center"
                                     Background="{DynamicResource McKuroAccent}" />

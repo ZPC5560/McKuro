@@ -14,7 +14,8 @@ public sealed class TestAppBuilder
             .UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions
             {
-                UseHeadlessDrawing = true,
+                // 甘特条取色需要读取真实像素；仍由无窗口平台承载，绘制交给 Skia。
+                UseHeadlessDrawing = false,
             })
             .WithInterFont();
     }

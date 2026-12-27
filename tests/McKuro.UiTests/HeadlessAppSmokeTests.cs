@@ -58,6 +58,15 @@ public sealed class HeadlessAppSmokeTests
         await wallpaper.RestoreAsync();
         Assert.NotSame(previous, wallpaper.Image);
         Assert.True(wallpaper.HasImage);
+        await wallpaper.SelectGameAsync(McKuro.Core.Services.Game.KuroGame.Punish);
+        Assert.False(wallpaper.HasImage);
+        await using var other = Avalonia.Platform.AssetLoader.Open(new Uri("avares://McKuro/Assets/waves_game_icon.png"));
+        await wallpaper.LoadAsync(other, save: true);
+        Assert.Equal(2, dir.GetFiles().Length);
+        await wallpaper.ResetCommand.ExecuteAsync(null);
+        Assert.Single(dir.GetFiles());
+        await wallpaper.SelectGameAsync(McKuro.Core.Services.Game.KuroGame.Waves);
+        Assert.True(wallpaper.HasImage);
         await wallpaper.ResetCommand.ExecuteAsync(null);
         Assert.False(wallpaper.HasImage);
         Assert.Empty(dir.GetFiles());

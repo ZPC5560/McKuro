@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
@@ -13,7 +16,7 @@ using McKuro.Views;
 namespace McKuro.UiTests;
 
 /// <summary>
-/// 统一游戏切换入口回归：左侧导航栏顶部双图标（官方启动器式）一键切换全局游戏，
+/// 统一游戏切换入口回归：首页双卡片切换全局游戏，单游戏隐藏整组卡片，
 /// 各数据页不再暴露独立游戏下拉框，所有已适配页同步跟随且持久化，下载/安装途中禁止切换。
 /// </summary>
 public sealed class UnifiedGameSwitcherTests
@@ -88,7 +91,7 @@ public sealed class UnifiedGameSwitcherTests
     }
 
     [AvaloniaFact]
-    public void RailIcons_AreTheOnlyGameSwitchers_AndSwitchAllAdaptedPagesTogether()
+    public void HomeCards_AreTheOnlyGameSwitchers_AndSwitchAllAdaptedPagesTogether()
     {
         EnsureInit();
         var settings = AppServices.Settings.Current;
@@ -121,8 +124,12 @@ public sealed class UnifiedGameSwitcherTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            var wavesBtn = window.FindControl<Button>("GameSwitchWavesButton")!;
-            var punishBtn = window.FindControl<Button>("GameSwitchPunishButton")!;
+            Assert.Null(window.FindControl<Button>("GameSwitchWavesButton"));
+            Assert.Null(window.FindControl<Button>("GameSwitchPunishButton"));
+            var view = Assert.Single(window.GetVisualDescendants().OfType<HomeView>());
+            var homePage = Assert.IsType<HomeViewModel>(view.DataContext);
+            var wavesBtn = view.FindControl<Button>("GameSwitchWavesButton")!;
+            var punishBtn = view.FindControl<Button>("GameSwitchPunishButton")!;
             Assert.NotNull(wavesBtn);
             Assert.NotNull(punishBtn);
             Assert.True(wavesBtn.IsEffectivelyVisible);
@@ -134,17 +141,25 @@ public sealed class UnifiedGameSwitcherTests
                 Assert.Null(FindInCurrentVisualTree(window, name));
             Assert.Null(window.FindControl<ComboBox>("LauncherGamePicker"));
 
-            // 导航到角色页再点战双图标：当前角色页、主页、活动、时长、账号与启动页全部同步到战双。
-            var rolesNav = vm.NavigationItems.First(n => n.Key == NavigationKeys.Roles);
-            vm.NavigateTo(rolesNav);
-            Dispatcher.UIThread.RunJobs();
-            vm.SwitchGameCommand.Execute("Punish");
+            homePage.DailyItems.Add(new DailyItem { Name = "鸣潮体力", Icon = default, Cur = 1, Total = 2, ValueText = "1/2" });
+            window.UpdateLayout();
+            Assert.Equal(wavesBtn.Bounds.Width, punishBtn.Bounds.Width, 1);
+            Assert.True(wavesBtn.Bounds.Width > wavesBtn.Bounds.Height);
+            var point = punishBtn.TranslatePoint(new Point(punishBtn.Bounds.Width / 2, punishBtn.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal(KuroGame.Punish.ToString() == "Punish" ? 1 : 0, settings.SelectedGame);
+            Assert.Equal(1, settings.SelectedGame);
+            Assert.Contains("active", view.FindControl<Border>("PunishBackdrop")!.Classes);
+            Assert.DoesNotContain(homePage.DailyItems, item => item.Name == "鸣潮体力");
             Assert.True(vm.IsPunishGameSelected);
             Assert.Contains("active", punishBtn.Classes);
             Assert.DoesNotContain("active", wavesBtn.Classes);
+            var rolesNav = vm.NavigationItems.First(n => n.Key == NavigationKeys.Roles);
+            vm.NavigateTo(rolesNav);
+            Dispatcher.UIThread.RunJobs();
 
             var towerNav = vm.NavigationItems.Single(n => n.Key == NavigationKeys.Tower);
             var tower = Assert.IsType<TowerViewModel>(towerNav.ViewModel);
@@ -281,11 +296,21 @@ public sealed class UnifiedGameSwitcherTests
         var window = new MainWindow { DataContext = vm, Width = 1180, Height = 700 };
         try
         {
+            // 直接检查导航完成后的页面，避免把交叉淡出中的前一页当成当前页。
+            window.FindControl<TransitioningContentControl>("Pages")!.PageTransition = null;
             window.Show();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            var wavesButton = window.FindControl<Button>("GameSwitchWavesButton")!;
-            var punishButton = window.FindControl<Button>("GameSwitchPunishButton")!;
+            void AssertCards(bool visible)
+            {
+                vm.NavigateToKey(NavigationKeys.Home);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var home = Assert.Single(window.GetVisualDescendants().OfType<HomeView>());
+                Assert.Equal(visible, home.FindControl<Button>("GameSwitchWavesButton")!.IsEffectivelyVisible);
+                Assert.Equal(visible, home.FindControl<Button>("GameSwitchPunishButton")!.IsEffectivelyVisible);
+            }
+            AssertCards(true);
 
             var settingsPage = vm.SettingsPage;
             vm.NavigateTo(vm.NavigationItems.Single(n => n.Key == NavigationKeys.Settings));
@@ -297,8 +322,7 @@ public sealed class UnifiedGameSwitcherTests
             var punishToggle = Assert.IsType<ToggleSwitch>(FindInCurrentVisualTree(window, "PunishGameEnabledSwitch"));
             Assert.True(wavesToggle.IsEffectivelyEnabled);
             Assert.True(punishToggle.IsEffectivelyEnabled);
-            Assert.True(wavesButton.IsEffectivelyVisible);
-            Assert.True(punishButton.IsEffectivelyVisible);
+            Assert.Null(FindInCurrentVisualTree(window, "HomeGameCards"));
 
             // Disabling the inactive game hides only its switcher; its saved directory remains intact.
             settingsPage.PunishGameEnabled = false;
@@ -306,8 +330,7 @@ public sealed class UnifiedGameSwitcherTests
             window.UpdateLayout();
             Assert.False(settings.PunishGameEnabled);
             Assert.Equal(0, settings.SelectedGame);
-            Assert.True(wavesButton.IsEffectivelyVisible);
-            Assert.False(punishButton.IsEffectivelyVisible);
+            Assert.False(vm.AreBothGamesEnabled);
             Assert.False(wavesToggle.IsEffectivelyEnabled); // The last enabled game cannot be disabled.
             Assert.True(punishToggle.IsEffectivelyEnabled); // The disabled game can always be re-enabled.
             Assert.Equal(@"C:\availability-punish", punishProfile.GameRootDir);
@@ -329,7 +352,7 @@ public sealed class UnifiedGameSwitcherTests
             settingsPage.PunishGameEnabled = true;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.True(punishButton.IsEffectivelyVisible);
+            Assert.True(vm.AreBothGamesEnabled);
             Assert.True(wavesToggle.IsEffectivelyEnabled);
             Assert.True(punishToggle.IsEffectivelyEnabled);
 
@@ -353,8 +376,7 @@ public sealed class UnifiedGameSwitcherTests
             Assert.True(settingsPage.IsPunishSelected);
             Assert.Equal(@"C:\availability-punish", settingsPage.GameRootDir);
             Assert.True(Assert.IsType<RolesViewModel>(vm.NavigationItems.Single(n => n.Key == NavigationKeys.Roles).ViewModel).IsPunishSelected);
-            Assert.False(wavesButton.IsEffectivelyVisible);
-            Assert.True(punishButton.IsEffectivelyVisible);
+            AssertCards(false);
             Assert.Equal(@"C:\availability-waves", wavesProfile.GameRootDir);
             Assert.Equal(@"C:\availability-punish", punishProfile.GameRootDir);
             launcher.IsDownloading = false;
@@ -370,14 +392,13 @@ public sealed class UnifiedGameSwitcherTests
             settingsPage.WavesGameEnabled = true;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.True(wavesButton.IsEffectivelyVisible);
-            Assert.True(punishButton.IsEffectivelyVisible);
+            AssertCards(true);
             Assert.Equal(1, settings.SelectedGame); // Enabling an inactive game does not switch context.
 
             settingsPage.PunishGameEnabled = false;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.False(punishButton.IsEffectivelyVisible);
+            AssertCards(false);
             Assert.Equal(0, settings.SelectedGame); // Disabling the selected game automatically falls back.
             Assert.True(vm.IsWavesGameSelected);
             Assert.True(settingsPage.IsWavesSelected);

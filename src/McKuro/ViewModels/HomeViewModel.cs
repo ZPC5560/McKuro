@@ -491,6 +491,11 @@ public sealed partial class HomeViewModel : ViewModelBase
         _homeGameIndex = gameIndex;
         if (switching)
         {
+            // 新游戏立即刷新；上一轮即使在切回原游戏后才返回，也不能覆盖新结果。
+            _dailyGeneration++;
+            _rerunDailyPending = false;
+            IsBusy = false;
+            CurrentDailyLoad = Task.CompletedTask;
             _autoShownRole = default;
             ClearProfile();
             DailyItems.Clear();
@@ -499,6 +504,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         OnPropertyChanged(nameof(HomeGameIndex));
         OnPropertyChanged(nameof(IsPunishHomeSelected));
         OnPropertyChanged(nameof(GameName));
+        OnPropertyChanged(nameof(DailyStatus));
         RefreshState();
         if (_isPageActive && changed)
         {
@@ -1068,6 +1074,7 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     /// <summary>拉取角色每日数据(优先本地游戏缓存 + PC 启动器 SDK,失败回退库街区接口)。</summary>
     internal Task CurrentDailyLoad { get; private set; } = Task.CompletedTask;
+    private int _dailyGeneration;
 
     [RelayCommand]
     private async Task RefreshDailyAsync()
@@ -1097,6 +1104,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             return;
         }
         RefreshState();
+        var generation = _dailyGeneration;
         IsBusy = true;
         _rerunDailyPending = false;
         _lastDailyLoadedAt = DateTime.Now;
@@ -1112,6 +1120,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             // await 返回后绑定已变:本次结果属于旧账号,不填卡片(finally 中按新绑定重拉)
             bool IsStale()
             {
+                if (generation != _dailyGeneration) return true;
                 if (!IsPunishHomeSelected && AppServices.Settings.Current.HomeBoundAccountId == boundKey)
                 {
                     return false;
@@ -1185,19 +1194,16 @@ public sealed partial class HomeViewModel : ViewModelBase
         catch (Exception ex)
         {
             // 页面不再有状态栏,真实错误改走悬浮提示,避免"静默失败"无迹可寻
-            NotifyUser(LanguageService.Format("Status.LoadFailedWith", ex.Message));
+            if (generation == _dailyGeneration)
+                NotifyUser(LanguageService.Format("Status.LoadFailedWith", ex.Message));
         }
         finally
         {
-            IsBusy = false;
-            if (_rerunDailyPending)
+            if (generation == _dailyGeneration)
             {
-                _rerunDailyPending = false;
-                _ = RefreshDailyTrackedAsync();
-            }
-            else
-            {
+                IsBusy = false;
                 CurrentDailyLoad = Task.CompletedTask;
+                if (_rerunDailyPending) _ = RefreshDailyTrackedAsync();
             }
         }
     }
@@ -1264,11 +1270,12 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private async Task RefreshPunishDailyCoreAsync()
     {
+        var generation = _dailyGeneration;
         var bound = AppServices.Settings.Current.PunishHomeBoundCommanderId;
         var commander = _lastCommander = CurrentCommander;
         // 确保候选已枚举（绑定弹窗可直接展示库街区指挥官与本地凭证角色）
         await LoadPunishCandidatesAsync(forceRefresh: false);
-        bool Stale() => !IsPunishHomeSelected || bound != AppServices.Settings.Current.PunishHomeBoundCommanderId
+        bool Stale() => generation != _dailyGeneration || !IsPunishHomeSelected || bound != AppServices.Settings.Current.PunishHomeBoundCommanderId
             || commander != CurrentCommander;
         if (Stale()) return;
 
@@ -1495,6 +1502,7 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private async Task ResolvePunishAvatarAsync(string? roleId, string? serverIdHint, GameRoilDataItem? known = null)
     {
+        var generation = _dailyGeneration;
         AvatarUrl = "";
         if (string.IsNullOrWhiteSpace(roleId) || string.IsNullOrWhiteSpace(serverIdHint)) return;
         var commander = CurrentCommander;
@@ -1515,7 +1523,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             }
             if (string.IsNullOrWhiteSpace(url)) return;
             await AppServices.IconCache.CacheUrlAsync(AvatarCacheCategory, key, url);
-            if (!IsPunishHomeSelected || commander != CurrentCommander || binding != CurrentHomeBoundKey) return;
+            if (generation != _dailyGeneration || !IsPunishHomeSelected || commander != CurrentCommander || binding != CurrentHomeBoundKey) return;
             var local = AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, key);
             AvatarUrl = local ?? url;
             if (!string.IsNullOrEmpty(local))
@@ -1610,6 +1618,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     /// </summary>
     private async Task ResolveAvatarAsync(string? headUrl, string? roleId)
     {
+        var generation = _dailyGeneration;
         try
         {
             var url = headUrl;
@@ -1647,7 +1656,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             // 键的构造收敛到 IconDiskCacheService.AvatarCacheKey,读/写两侧共用,避免再次漂移。
             var key = IconDiskCacheService.AvatarCacheKey(roleId, url);
             await AppServices.IconCache.CacheUrlAsync(AvatarCacheCategory, key, url);
-            if (IsPunishHomeSelected) return;
+            if (generation != _dailyGeneration || IsPunishHomeSelected) return;
             var local = AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, key);
             AvatarUrl = local ?? url;
             // 通知导航栏切换为真实账号头像(落盘后的本地路径;主页已用磁盘缓存,导航栏复用同一份)
