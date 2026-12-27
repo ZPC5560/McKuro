@@ -169,8 +169,7 @@ public sealed partial class SettingsViewModel
         switch (result.Status)
         {
             case OfficialAssociationStatus.Associated:
-                if (item.Game == _selectedGame)
-                    GameRootDir = result.GameDirectory!;
+                if (item.Game == _selectedGame) ApplyGlobalGame(item.Game);
                 OfficialLauncherStatus = LanguageService.Format("Settings.OfficialLinked", item.Title, item.Directory);
                 WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(item.Game, item.Server, result.GameDirectory!));
                 break;

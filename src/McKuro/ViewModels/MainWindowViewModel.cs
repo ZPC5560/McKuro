@@ -111,7 +111,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     public ObservableCollection<NavigationItem> NavigationItems { get; }
-    private readonly int _redeemCodesIndex;
+    private readonly (NavigationItem Item, int Index)[] _wavesOnlyPages;
 
     /// <summary>设置页实例(自更新状态与命令供主窗口更新弹窗绑定;子 VM 全部启动即建,天然单例)。</summary>
     public SettingsViewModel SettingsPage => _settings;
@@ -200,6 +200,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public void SwitchGlobalGame(KuroGame game)
         => SwitchGlobalGameCore(game, allowDuringOperation: false);
+
+    internal void OpenGameLauncher(KuroGame game)
+    {
+        if (!IsGameEnabled(game)) return;
+        SwitchGlobalGame(game);
+        if (_launcher.SelectedGlobalGame == game && CurrentPage != _launcher)
+            NavigateToKey(NavigationKeys.Launcher);
+    }
 
     private void SwitchGlobalGameCore(KuroGame game, bool allowDuringOperation)
     {
@@ -315,15 +323,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             }
         }
 
-        var redeem = _navByKey[NavigationKeys.RedeemCodes];
-        if (punish)
+        foreach (var (item, index) in _wavesOnlyPages)
         {
-            if (SelectedNavigationItem == redeem) NavigateTo(_navByKey[NavigationKeys.Home]);
-            NavigationItems.Remove(redeem);
-        }
-        else if (!NavigationItems.Contains(redeem))
-        {
-            NavigationItems.Insert(_redeemCodesIndex, redeem);
+            if (punish)
+            {
+                if (SelectedNavigationItem == item) NavigateTo(_navByKey[NavigationKeys.Home]);
+                NavigationItems.Remove(item);
+            }
+            else if (!NavigationItems.Contains(item))
+                NavigationItems.Insert(index, item);
         }
     }
 
@@ -439,9 +447,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
     }
 
-    public MainWindowViewModel(IMessenger messenger)
+    public MainWindowViewModel(IMessenger messenger, KuroGame? startupGame = null)
     {
         _messenger = messenger;
+        if (startupGame is { } game && IsGameEnabled(game))
+        {
+            AppServices.Settings.Current.SelectedGame = (int)game;
+            AppServices.Settings.Save();
+        }
+        else startupGame = null;
 
         // 启动即用磁盘缓存头像占位。主页把头像落盘到 icon_cache/avatar,键 = <b>游戏角色 UID</b>
         // (头像属于角色:一个库街区账号可有多个角色,按账号缓存会在切角色时串头像 —— 见 HomeViewModel.ResolveAvatarAsync)。
@@ -503,10 +517,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ];
 
         _navByKey = NavigationItems.ToDictionary(n => n.Key, StringComparer.Ordinal);
-        _redeemCodesIndex = NavigationItems.IndexOf(_navByKey[NavigationKeys.RedeemCodes]);
+        _wavesOnlyPages = NavigationItems.Select((item, index) => (item, index))
+            .Where(page => page.item.Key is NavigationKeys.Gacha or NavigationKeys.RedeemCodes).ToArray();
 
         // 初始页按设置选择:Home(主页,默认)/ Launcher(鸣潮启动页)
-        var startKey = string.Equals(AppServices.Settings.Current.StartupPage, "Launcher", StringComparison.OrdinalIgnoreCase)
+        var startKey = startupGame is not null || string.Equals(AppServices.Settings.Current.StartupPage, "Launcher", StringComparison.OrdinalIgnoreCase)
             ? NavigationKeys.Launcher
             : NavigationKeys.Home;
         _selectedNavigationItem = _navByKey.GetValueOrDefault(startKey) ?? NavigationItems[0];
@@ -657,7 +672,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public void NavigateTo(NavigationItem item)
     {
-        if (item.Key == NavigationKeys.RedeemCodes && IsPunishGameSelected)
+        if (!NavigationItems.Contains(item))
         {
             if (SelectedNavigationItem != item) return;
             item = _navByKey[NavigationKeys.Home];

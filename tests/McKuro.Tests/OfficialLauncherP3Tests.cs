@@ -140,24 +140,29 @@ public sealed class OfficialLauncherP3Tests : IDisposable
             return root;
         }
 
-        Assert.Null(await service.FindWavesInstallationAsync());
+        Assert.Null(await service.FindInstallationAsync(KuroGame.Waves));
         var waves = CreateWaves("Wuthering Waves Game");
         settings.Current.ServerType = GameServerType.Bilibili;
-        Assert.Null(await service.FindWavesInstallationAsync());
+        Assert.Null(await service.FindInstallationAsync(KuroGame.Waves));
         settings.Current.ServerType = GameServerType.Unknown;
-        var game = Assert.IsType<OfficialInstalledGame>(await service.FindWavesInstallationAsync());
+        var game = Assert.IsType<OfficialInstalledGame>(await service.FindInstallationAsync(KuroGame.Waves));
         Assert.Equal(waves, game.GameDirectory);
         Assert.Equal(GameServerType.Official, game.Server);
         Assert.Equal("4.0.0", game.InstalledVersion);
         Assert.Equal(0, settings.SaveCount);
+        settings.Current.ServerType = GameServerType.Bilibili;
+        var linked = service.AssociateDirectory(KuroGame.Waves, game.Server, waves);
+        Assert.Equal(OfficialAssociationStatus.Associated, linked.Status);
+        Assert.Equal(GameServerType.Official, settings.Current.ServerType);
+        Assert.Equal(waves, settings.Current.GameRootDir);
         settings.Current.GameRootDir = Path.Combine(container, "My installation target");
-        Assert.Null(await service.FindWavesInstallationAsync());
+        Assert.Null(await service.FindInstallationAsync(KuroGame.Waves));
         settings.Current.GameRootDir = "";
         settings.Current.WavesGameEnabled = false;
-        Assert.Null(await service.FindWavesInstallationAsync());
+        Assert.Null(await service.FindInstallationAsync(KuroGame.Waves));
         settings.Current.WavesGameEnabled = true;
         CreateWaves("Second copy");
-        Assert.Null(await service.FindWavesInstallationAsync());
+        Assert.Null(await service.FindInstallationAsync(KuroGame.Waves));
         Assert.Empty(settings.Current.GameRootDir);
     }
 

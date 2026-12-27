@@ -508,6 +508,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         RefreshState();
         if (_isPageActive && changed)
         {
+            _ = LocateHomeGameAsync();
             _needsReload = false;
             _ = RefreshDailyTrackedAsync();
         }
@@ -544,6 +545,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     {
         ApplyGlobalGame(AppServices.Settings.Current.SelectedGame);
         Wallpaper.RefreshEnabledGames();
+        _ = LocateHomeGameAsync();
         if (IsPunishHomeSelected && _lastCommander != CurrentCommander)
         {
             _autoShownRole = default;
@@ -567,6 +569,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             return;
         }
         _isPageActive = active;
+        if (!active) _locating?.Cancel();
         SyncCountdownTimer();
     }
 
@@ -617,6 +620,47 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private DateTime _lastDailyLoadedUtc = DateTime.MinValue;
 
+    private CancellationTokenSource? _locating;
+
+    private async Task LocateHomeGameAsync()
+    {
+        _locating?.Cancel();
+        var settings = AppServices.Settings.Current;
+        var game = IsPunishHomeSelected ? KuroGame.Punish : KuroGame.Waves;
+        var profile = settings.ForGame(game);
+        var server = profile.ServerType;
+        var launcherDir = settings.OfficialLauncherDir;
+        if (!AppServices.Capabilities.SupportsNativeGameManagement || !string.IsNullOrWhiteSpace(profile.GameRootDir)
+            || (App.HeadlessTestMode && string.IsNullOrWhiteSpace(launcherDir))) return;
+
+        using var request = new CancellationTokenSource();
+        _locating = request;
+        InstallStateText = LanguageService.Get("Settings.OfficialDetecting");
+        var service = AppServices.OfficialLauncher;
+        try
+        {
+            var found = await Task.Run(() => service.FindInstallationAsync(game, request.Token));
+            if (request.IsCancellationRequested || found is null || !_isPageActive || (int)game != HomeGameIndex
+                || settings.OfficialLauncherDir != launcherDir || profile.ServerType != server
+                || !string.IsNullOrWhiteSpace(profile.GameRootDir)) return;
+            var result = service.AssociateDirectory(game, found.Server, found.GameDirectory);
+            if (result.Status == OfficialAssociationStatus.Associated) Wallpaper.RefreshEnabledGames();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
+        finally
+        {
+            if (_locating == request)
+            {
+                _locating = null;
+                if (_isPageActive) RefreshState(loadLocalAccounts: false);
+            }
+        }
+    }
+
     private void RefreshState(bool loadLocalAccounts = true)
     {
         IsInstalled = AppServices.Paths.IsGameInstalled;
@@ -646,6 +690,8 @@ public sealed partial class HomeViewModel : ViewModelBase
                 _ => LanguageService.Format("Server.Auto"),
             };
         }
+        if (_locating is { IsCancellationRequested: false })
+            InstallStateText = LanguageService.Get("Settings.OfficialDetecting");
         RebuildHomeAccountOptions();
         if (loadLocalAccounts)
         {

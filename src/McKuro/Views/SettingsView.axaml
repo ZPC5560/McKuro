@@ -13,10 +13,8 @@
     <UserControl.Resources>
         <vm:Live2DFloatTextConverter x:Key="Live2DFloatText" />
         <DataTemplate x:Key="SettingsGamePicker" x:DataType="vm:SettingsViewModel">
-            <StackPanel Margin="4,4" Spacing="4">
-                <TextBlock Classes="sectionTitle" Text="{Binding SettingsGameName}" IsVisible="{Binding !BothGamesEnabled}" />
-                <Border Background="{DynamicResource McKuroSwitchChipFill}" CornerRadius="11" Padding="3"
-                        HorizontalAlignment="Left" IsVisible="{Binding BothGamesEnabled}">
+            <Border Background="{DynamicResource McKuroSwitchChipFill}" CornerRadius="11" Padding="3" Margin="4"
+                    HorizontalAlignment="Left" IsVisible="{Binding BothGamesEnabled}">
                     <StackPanel Orientation="Horizontal" Spacing="3">
                         <Button Classes="subTab gamePicker" Classes.selected="{Binding IsWavesSelected}" MinHeight="44"
                                 Content="{loc:Localize Key=Settings.GameAvailability.Waves}"
@@ -25,8 +23,7 @@
                                 Content="{loc:Localize Key=Settings.GameAvailability.Punish}"
                                 Command="{Binding SelectSettingsGameCommand}" CommandParameter="Punish" />
                     </StackPanel>
-                </Border>
-            </StackPanel>
+            </Border>
         </DataTemplate>
 <!-- ==================== 外观 · 界面与主题 ==================== -->
 <DataTemplate x:Key="IsAppearanceInterfaceActive" x:DataType="vm:SettingsViewModel">
@@ -754,10 +751,10 @@
                             <TextBox Grid.Column="1" Text="{Binding StartGameArguments, Mode=TwoWay}"
                                      PlaceholderText="{Binding ArgsPlaceholder}" />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding IsWavesSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.ExeName}" FontSize="13" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding StartGameExeName, Mode=TwoWay}"
-                                     PlaceholderText="{Binding ExePlaceholder}" />
+                                     PlaceholderText="{loc:Localize Key=Launch.ExeName.Placeholder}" />
                         </Grid>
 
                         <!-- 自定义启动程序(mod 加载器):任意路径的外部 exe + 自己的参数 -->

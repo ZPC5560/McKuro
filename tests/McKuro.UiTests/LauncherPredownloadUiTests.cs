@@ -504,6 +504,11 @@ public sealed class LauncherPredownloadUiTests
             Assert.Empty(LocateNotices(ui.View));
             Click(ui.Window, ui.View.FindControl<Button>("LauncherMenuButton")!);
             Assert.False(record.IsEffectivelyVisible);
+            Assert.False(ui.View.FindControl<Button>("PunishLaunchButton")!.IsEffectivelyVisible);
+            Assert.False(ui.View.FindControl<Button>("PunishPrepareButton")!.IsEffectivelyVisible);
+            Assert.DoesNotContain(ui.View.GetVisualDescendants().OfType<Button>(),
+                b => b.IsEffectivelyVisible && (b.Command == ui.Launcher.CreateDesktopShortcutCommand
+                    || b.Command == ui.Launcher.ForceExitGameCommand));
             Click(ui.Window, ui.View.FindControl<Button>("PunishVersionButton")!);
             Assert.True(record.IsEffectivelyVisible);
             Assert.Equal(LanguageService.Get("Launcher.Punish.ReceiptSource"), record.Text);
@@ -1019,13 +1024,14 @@ public sealed class LauncherPredownloadUiTests
         AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         LanguageService.Load("zh-Hans");
         var settings = new SettingsService(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
+        settings.Current.ForGame(KuroGame.Punish).GameRootDir = parent.FullName;
         var handler = new FullInstallHandler();
         using var http = new HttpClient(handler);
         var probe = new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http));
         var installer = new PunishFullInstaller(probe, new DownloadEngine(http), new UpdateInstaller(), settings);
         var page = new PunishLauncherViewModel(settings, probe, installer)
         {
-            PickInstallFolder = () => Task.FromResult<string?>(parent.FullName),
+            PickInstallFolder = () => throw new InvalidOperationException("应使用设置页选定的空目录"),
         };
         var updater = new FakeUpdater();
         using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
@@ -1041,6 +1047,8 @@ public sealed class LauncherPredownloadUiTests
             var stop = view.FindControl<Button>("PunishStopButton")!;
             game.SelectedIndex = 1;
             await WaitUntilAsync(() => page.CanCheck);
+            Assert.True(page.ShowInstall);
+            Assert.False(page.CanLaunchPunish);
             Assert.Equal(0, handler.ManifestCount);
             Assert.False(confirm.IsEffectivelyVisible);
             Click(window, prepare);
@@ -1072,7 +1080,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal(0, page.ChannelIndex);
             Click(window, stop);
             await WaitUntilAsync(() => !page.IsInstalling);
-            Assert.Empty(page.GameRootDir);
+            Assert.Equal(parent.FullName, page.GameRootDir);
             Assert.False(Directory.Exists(target));
             Assert.Equal(LanguageService.Get("Launcher.Punish.Stopped"), page.InstallSummary);
             handler.AllowDownload.SetResult();
@@ -1110,8 +1118,10 @@ public sealed class LauncherPredownloadUiTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task WavesLauncher_LocatesOfficialInstallationAndRefreshesSettings()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WavesLauncher_LocatesOfficialInstallationAndRefreshesSettings(bool openHomeFirst)
     {
         var temp = Directory.CreateTempSubdirectory("McKuro-waves-auto-");
         AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
@@ -1140,6 +1150,16 @@ public sealed class LauncherPredownloadUiTests
             var page = new SettingsViewModel();
             var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true);
             Assert.False(vm.ShowLaunchButton);
+            if (openHomeFirst && OperatingSystem.IsWindows())
+            {
+                var home = new HomeViewModel();
+                home.SetPageActive(true);
+                home.OnNavigatedTo();
+                await WaitUntilAsync(() => home.IsInstalled);
+                Assert.Equal(root, settings.GameRootDir);
+                Assert.Equal(0, updater.CheckCalls);
+                home.SetPageActive(false);
+            }
             vm.OnNavigatedTo();
             await WaitUntilAsync(() => vm.ShowLaunchButton);
             Assert.Equal(root, settings.GameRootDir);
@@ -1147,6 +1167,7 @@ public sealed class LauncherPredownloadUiTests
             vm.SetPageActive(false);
             page.OnNavigatedTo();
             Assert.Equal(root, page.GameRootDir);
+            Assert.Equal(1, page.SelectedServerIndex);
             await WaitUntilAsync(() => !page.IsOfficialLauncherBusy);
             Assert.Contains(page.VisibleOfficialGames, item => item.Directory == root);
             Assert.Equal(0, updater.InstallCalls);
@@ -1175,8 +1196,12 @@ public sealed class LauncherPredownloadUiTests
         var updater = new FakeUpdater();
         using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
         var infoRequests = new List<KuroGame>();
-        Task<LauncherInfo?> LoadInfo(KuroGame game, GameServerType _, CancellationToken __)
+        CancellationToken wavesMedia = default;
+        CancellationToken punishMedia = default;
+        Task<LauncherInfo?> LoadInfo(KuroGame game, GameServerType _, CancellationToken token)
         {
+            if (game == KuroGame.Waves) wavesMedia = token;
+            else punishMedia = token;
             infoRequests.Add(game);
             return Task.FromResult<LauncherInfo?>(new LauncherInfo
             {
@@ -1186,6 +1211,11 @@ public sealed class LauncherPredownloadUiTests
         AppServices.Settings.Current.SelectedGame = 0;
         AppServices.Settings.Save();
         var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true, page,
+            launcherBackgroundLoader: async (_, _, token) =>
+            {
+                await Task.Delay(Timeout.Infinite, token);
+                return null;
+            },
             launcherInfoLoader: LoadInfo);
         var view = new LauncherView { DataContext = vm };
         var window = new Window { Width = 788, Height = 520, Content = view };
@@ -1250,10 +1280,14 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal("Punish", Assert.Single(vm.PunishSlideshows).CarouselNotes);
             Assert.Equal("Waves", Assert.Single(vm.Slideshows).CarouselNotes);
             Assert.Equal(new[] { KuroGame.Waves, KuroGame.Punish }, infoRequests);
+            Assert.True(wavesMedia.IsCancellationRequested);
+            Assert.False(punishMedia.IsCancellationRequested);
+            var oldChannelMedia = punishMedia;
             Assert.EndsWith("/G148/official/index.json", Assert.Single(handler.Requests), StringComparison.Ordinal);
             page.ChannelIndex = 3;
             await WaitUntilAsync(() => !page.IsChecking);
             Assert.True(handler.FirstToken.IsCancellationRequested);
+            Assert.True(oldChannelMedia.IsCancellationRequested);
             Assert.Equal("台服", page.ChannelNames[page.ChannelIndex]);
             Assert.True(check.IsEffectivelyEnabled);
             handler.DelayedResponse.SetResult();

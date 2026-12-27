@@ -39,7 +39,6 @@
   "Account.InvalidResponse": "响应无效",
   "Account.Shared": "鸣潮与战双正在使用同一库街区账号",
   "Account.UseOther": "使用{0}的库街区账号 · UID {1}",
-  "Launch.PunishExe": "留空使用战双默认启动程序",
   "Notif.PunishLoginTitle": "战双库街区登录已失效",
   "Notif.PunishLoginDesc": "战双绑定的库街区账号登录失效时提醒",
   "Notif.SerumToggle": "血清已满提醒",

@@ -28,7 +28,7 @@
         </Style>
         <Style Selector="Button.launcherPlay">
             <Setter Property="Background" Value="#52C41A" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="#11212D" />
             <Setter Property="BorderThickness" Value="0" />
         </Style>
         <Style Selector="Button.launcherPlay:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -235,6 +235,12 @@
                          否则只是把"碰导航栏"换成"碰操作栏"。
                          无更新时标题卡整体隐藏,本按钮会顶到最上面 —— 所以偏移量按**最坏情况**(卡片隐藏)标定。 -->
                     <Grid Margin="44,58,0,0">
+                        <Grid.IsVisible>
+                            <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
+                                <Binding Path="NativeGameManagementSupported" />
+                                <Binding Path="IsPunishSelected" />
+                            </MultiBinding>
+                        </Grid.IsVisible>
                         <!-- 游戏功能菜单按键:与资源分级、账号切换同一套(mcChrome 透明底 + 半透明图标)。
                              它同样<b>直接压在视频上、没有自己的面板底</b>,所以前景用不随主题翻转的
                              McKuroTextOnVideo + 反向投影阴影,否则亮色主题下暗场景里会看不见。 -->
@@ -305,10 +311,12 @@
                                 <Button Classes="menuItem" Command="{Binding OpenGameResourceCommand}">
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.Resource}" FontSize="12" />
                                 </Button>
-                                <Button Classes="menuItem" Command="{Binding CreateDesktopShortcutCommand}">
+                                <Button Classes="menuItem" Command="{Binding CreateDesktopShortcutCommand}"
+                                        IsVisible="{Binding NativeGameManagementSupported}">
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.CreateShortcut}" FontSize="12" />
                                 </Button>
                                 <Button Classes="menuItem" Command="{Binding ForceExitGameCommand}"
+                                        IsVisible="{Binding NativeGameManagementSupported}"
                                         IsEnabled="{Binding CanForceExitGame}">
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.ForceExit}" FontSize="12" />
                                 </Button>
@@ -799,7 +807,7 @@
                             Padding="0"
                             FontSize="15"
                             Background="#E89B2D"
-                            Foreground="White"
+                            Foreground="#11212D"
                             BorderThickness="0"
                             CornerRadius="18"
                             Command="{Binding InstallCommand}"
@@ -896,8 +904,14 @@
                         <Button x:Name="PunishStopButton" Content="{loc:Localize Key=Launcher.Punish.Stop}" Classes="launcherInstall"
                                 IsVisible="{Binding Punish.ShowStop}" Command="{Binding Punish.StopInstallCommand}" />
                     </StackPanel>
-                    <Button x:Name="PunishLaunchButton" Classes="launcherPlay" IsVisible="{Binding !Punish.ShowInstall}"
+                    <Button x:Name="PunishLaunchButton" Classes="launcherPlay"
                             IsEnabled="{Binding Punish.CanLaunchPunish}" Command="{Binding Punish.LaunchPunishCommand}">
+                        <Button.IsVisible>
+                            <MultiBinding Converter="{x:Static conv:BoolConverters.And}">
+                                <Binding Path="NativeGameManagementSupported" />
+                                <Binding Path="!Punish.ShowInstall" />
+                            </MultiBinding>
+                        </Button.IsVisible>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
                             <TextBlock Text="{loc:Localize Key=Launcher.Launch}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
                             <TextBlock Text="{Binding Punish.LocalVersion}" FontSize="11" VerticalAlignment="Center" Margin="0,2,0,0" />

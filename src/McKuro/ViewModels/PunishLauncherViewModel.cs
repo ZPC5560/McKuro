@@ -103,13 +103,15 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [ObservableProperty] private bool _isChecking;
 
     public bool HasDirectory => !string.IsNullOrWhiteSpace(GameRootDir);
-    public bool CanLaunchPunish => !IsInstalling && !IsChecking && !IsPunishLaunching && ChannelIndex >= 0 && HasDirectory;
+    private bool HasExecutable => HasDirectory && File.Exists(Path.Combine(GameRootDir, _probe.Profile.ExeName));
+    public bool CanLaunchPunish => _installer is not null && !IsInstalling && !IsChecking && !IsPunishLaunching
+        && ChannelIndex >= 0 && HasExecutable;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish))] private bool _isPunishLaunching;
 
     [RelayCommand]
     private void LaunchPunish()
     {
-        if (IsInstalling || IsPunishLaunching) return;
+        if (_installer is null || IsInstalling || IsChecking || IsPunishLaunching) return;
         var root = GameRootDir;
         var exe = string.IsNullOrWhiteSpace(root) ? null : Path.Combine(root, "PGR.exe");
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
@@ -125,11 +127,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 WorkingDirectory = root!,
                 UseShellExecute = true,
             };
-            // 仅当自定义 exe 名指向 PGR.exe 自身时才允许附加启动参数，避免把参数传给错误的程序。
-            var customExe = Profile.StartGameExeName?.Trim();
             var args = Profile.StartGameArguments?.Trim();
-            if (!string.IsNullOrEmpty(args)
-                && (string.IsNullOrWhiteSpace(customExe) || string.Equals(customExe, "PGR.exe", StringComparison.OrdinalIgnoreCase)))
+            if (!string.IsNullOrEmpty(args))
                 psi.Arguments = args;
             _launchedGame = System.Diagnostics.Process.Start(psi);
             if (_launchedGame is null)
@@ -284,6 +283,9 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             return;
         }
         using var request = new CancellationTokenSource();
+        _pending = request;
+        IsChecking = true;
+        Status = LanguageService.Get("Launcher.Checking");
         // 未手动关联目录时，按官方启动器唯一已核实安装记录自动关联一次（只写有完整官方记录的目录）。
         if (string.IsNullOrWhiteSpace(GameRootDir) && AutoLocateEnabled)
         {
@@ -291,8 +293,11 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             var generationAtStart = _selectionGeneration;
             try
             {
-                var auto = await _probe.AutoLocateAsync(autoServer, McKuro.Services.AppServices.Settings.Current.GameRootDir, McKuro.Services.AppServices.Settings.Current.OfficialLauncherDir, request.Token);
+                var launcherDir = _settings.Current.OfficialLauncherDir;
+                var waves = _settings.Current.GameRootDir;
+                var auto = await Task.Run(() => _probe.AutoLocateAsync(autoServer, waves, launcherDir, request.Token), request.Token);
                 if (!request.IsCancellationRequested && generationAtStart == _selectionGeneration
+                    && autoServer == Profile.ServerType && launcherDir == _settings.Current.OfficialLauncherDir
                     && string.IsNullOrWhiteSpace(GameRootDir) && auto is not null
                     && OfficialLauncherLocator.IsMatchingGameDirectory(auto.GameDirectory, _probe.Profile, _probe.Profile.FindChannel(autoServer)!))
                 {
@@ -307,9 +312,6 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         if (request.IsCancellationRequested) return;
         var server = Profile.ServerType;
         var root = GameRootDir;
-        _pending = request;
-        IsChecking = true;
-        Status = LanguageService.Get("Launcher.Checking");
         try
         {
             var result = await _probe.CheckAsync(server, root, request.Token);
@@ -320,6 +322,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             Status = result.Status switch
             {
                 PunishVersionStatus.NoDirectory => LanguageService.Get("Launcher.Punish.NoDirectory"),
+                PunishVersionStatus.NotInstalled when ShowInstall => LanguageService.Get("Launcher.InstallHint"),
                 PunishVersionStatus.NotInstalled => LanguageService.Format("Launcher.DirInvalid", _probe.Profile.ExeName),
                 PunishVersionStatus.Unknown => LanguageService.Get("Launcher.Punish.Unknown"),
                 PunishVersionStatus.MissingPackRecord => LanguageService.Get("Launcher.Punish.MissingPackRecord"),
@@ -348,7 +351,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             {
                 _pending = null;
                 IsChecking = false;
-                OnPropertyChanged(nameof(CanLaunchPunish));
+                NotifyDirectoryChanged();
             }
         }
     }

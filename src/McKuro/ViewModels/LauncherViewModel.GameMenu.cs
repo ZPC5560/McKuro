@@ -121,7 +121,7 @@ public sealed partial class LauncherViewModel
 
     /// <summary>创建桌面快捷方式(指向启动器自身)。</summary>
     [RelayCommand]
-    private void CreateDesktopShortcut()
+    private async Task CreateDesktopShortcutAsync()
     {
         CloseGameMenu();
         if (!DesktopShortcutService.IsSupported)
@@ -146,12 +146,14 @@ public sealed partial class LauncherViewModel
 
         var name = LanguageService.Format(IsPunishSelected ? "Launcher.Punish.ShortcutName" : "Launcher.ShortcutName");
         var path = Path.Combine(desktop, name + ".lnk");
-        var created = DesktopShortcutService.CreateShortcut(
+        var game = _selectedGame;
+        var created = await Task.Run(() => DesktopShortcutService.CreateShortcut(
             path,
             exe,
             workingDir: Path.GetDirectoryName(exe),
-            arguments: IsPunishSelected ? "--game=punish" : "--game=waves",
-            description: name);
+            arguments: game == KuroGame.Punish ? "--game=punish" : "--game=waves",
+            description: name));
+        if (game != _selectedGame) return;
 
         // 成功 = 一次性结论(用户已经拿到快捷方式,不需要再做什么)→ 自动消失;
         // 失败要常驻,让用户看见"为什么没建成"。

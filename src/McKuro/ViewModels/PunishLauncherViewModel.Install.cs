@@ -19,7 +19,7 @@ public sealed partial class PunishLauncherViewModel
     [ObservableProperty] private bool _canConfirm;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowLocateNotice))] private string _installSummary = "";
     [ObservableProperty] private double _installPercent;
-    public bool ShowInstall => _installer is not null && ChannelIndex >= 0 && string.IsNullOrWhiteSpace(GameRootDir);
+    public bool ShowInstall => _installer is not null && ChannelIndex >= 0 && !HasExecutable;
     public bool ShowStop => IsPreparing || IsInstalling;
     public bool CanCheck => !ShowStop && !IsChecking;
 
@@ -88,10 +88,11 @@ public sealed partial class PunishLauncherViewModel
         _operation = request;
         IsPreparing = true;
         var server = Profile.ServerType;
-        bool Current() => _active && _operation == request && server == Profile.ServerType && ShowInstall;
+        var configured = GameRootDir;
+        bool Current() => _active && _operation == request && server == Profile.ServerType && configured == GameRootDir && ShowInstall;
         try
         {
-            var parent = await PickInstallFolder();
+            var parent = Directory.Exists(configured) ? configured : await PickInstallFolder();
             if (parent is null || !Current() || request.IsCancellationRequested) return;
             InstallSummary = LanguageService.Get("Launcher.Punish.Preparing");
             var plan = await _installer.PrepareAsync(server, parent, request.Token, ProgressFor(request));

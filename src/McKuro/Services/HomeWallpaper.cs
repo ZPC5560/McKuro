@@ -26,6 +26,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private KuroGame _game;
     private readonly Dictionary<KuroGame, (Bitmap? Image, Color? Accent, bool Custom)> _wallpapers = [];
     private readonly Dictionary<KuroGame, (GameServerType Server, DateTime Next, Task Request)> _requests = [];
+    private readonly Dictionary<KuroGame, Func<Task>> _reload = [];
     private bool _disposed;
     public Bitmap? WavesImage => _wallpapers.GetValueOrDefault(KuroGame.Waves).Image;
     public Bitmap? PunishImage => _wallpapers.GetValueOrDefault(KuroGame.Punish).Image;
@@ -72,7 +73,9 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>> getBackground,
         IconDiskCacheService cache)
     {
-        if (_disposed || _wallpapers.GetValueOrDefault(game).Custom) return Task.CompletedTask;
+        if (_disposed) return Task.CompletedTask;
+        _reload[game] = () => RefreshOfficialAsync(game, server, getBackground, cache);
+        if (_wallpapers.GetValueOrDefault(game).Custom) return Task.CompletedTask;
         if (_requests.TryGetValue(game, out var old))
         {
             if (old.Server == server && DateTime.UtcNow < old.Next) return old.Request;
@@ -100,18 +103,35 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
                     else custom.Dispose();
                     return;
                 }
+                // 只记录已成功解码的缓存键，图片仍由共用磁盘缓存管理。
+                var lastPath = Path.Combine(dataDir, $"home-{game}-{server}.key");
+                string? restored = null;
+                if (_wallpapers.GetValueOrDefault(game).Image is null && File.Exists(lastPath))
+                {
+                    try
+                    {
+                        var last = await File.ReadAllTextAsync(lastPath, timeout.Token);
+                        if (StillCurrent() && await ApplyCachedAsync(last)) restored = last;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        System.Diagnostics.Debug.WriteLine(ex.Message);
+                    }
+                }
+                if (!StillCurrent()) return;
                 var data = await getBackground(game, server, timeout.Token);
                 if (data is null || !StillCurrent()) return;
                 var url = data.BackgroundFileType == 1 ? data.BackgroundFile : data.FirstFrameImage;
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
 
                 var key = $"{game}-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)))}";
-                await cache.CacheUrlAsync("home", key, url, timeout.Token);
-                if (!StillCurrent() || cache.GetCachedIconPath("home", key) is not { } path) return;
-                await using var stream = File.OpenRead(path);
-                var (image, accent) = await DecodeAsync(stream, null);
-                if (!StillCurrent()) { image.Dispose(); return; }
-                SetImage(game, image, accent, custom: false);
+                if (key != restored)
+                {
+                    await cache.CacheUrlAsync("home", key, url, timeout.Token);
+                    if (!StillCurrent() || !await ApplyCachedAsync(key) || !StillCurrent()) return;
+                    await AtomicFile.WriteAllTextAsync(lastPath, key, timeout.Token);
+                }
+                if (!StillCurrent()) return;
                 _requests[game] = (server, DateTime.UtcNow.AddHours(1), Task.CompletedTask);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
@@ -119,6 +139,17 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
             {
                 System.Diagnostics.Debug.WriteLine(ex.Message);
             }
+        }
+
+        async Task<bool> ApplyCachedAsync(string key)
+        {
+            if (!key.StartsWith($"{game}-", StringComparison.Ordinal)
+                || cache.GetCachedIconPath("home", key) is not { } path) return false;
+            await using var stream = File.OpenRead(path);
+            var (image, accent) = await DecodeAsync(stream, null);
+            if (!StillCurrent()) { image.Dispose(); return false; }
+            SetImage(game, image, accent, custom: false);
+            return true;
         }
 
         bool IsCurrentRequest() => !_disposed && _requests.TryGetValue(game, out var current) && current.Request == task;
@@ -158,7 +189,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         File.Delete(_path);
         _requests.Remove(_game);
         SetImage(_game, null, null, custom: false);
-        return Task.CompletedTask;
+        return _reload.TryGetValue(_game, out var refresh) ? refresh() : Task.CompletedTask;
     });
 
     private async Task UpdateAsync(Func<Task> update)
@@ -264,6 +295,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     public void Dispose()
     {
         _disposed = true;
+        _reload.Clear();
         _selection++;
         foreach (var entry in _wallpapers.Values) entry.Image?.Dispose();
         _wallpapers.Clear();

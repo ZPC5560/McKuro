@@ -87,14 +87,26 @@ public sealed class HeadlessAppSmokeTests
         await using var local = Avalonia.Platform.AssetLoader.Open(new Uri("avares://McKuro/Assets/waves_game_icon.png"));
         await wallpaper.LoadAsync(local, save: true);
         var custom = wallpaper.Image;
-        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Bilibili, Fetch, cache);
+        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Official, Fetch, cache);
         Assert.True(wallpaper.HasCustomImage);
         Assert.Same(custom, wallpaper.Image);
         Assert.NotSame(active, custom);
         await wallpaper.ResetCommand.ExecuteAsync(null);
-        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Official, Fetch, cache);
         Assert.NotNull(wallpaper.Image);
         Assert.False(wallpaper.HasCustomImage);
+
+        using (var offline = new HomeWallpaper(dir.FullName))
+        {
+            await offline.SelectGameAsync(KuroGame.Punish);
+            var disk = new IconDiskCacheService(Path.Combine(dir.FullName, "cache"));
+            await offline.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Official,
+                (_, _, _) => throw new HttpRequestException("offline"), disk);
+            Assert.NotNull(offline.Image);
+            Assert.False(offline.HasCustomImage);
+            await offline.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Bilibili,
+                (_, _, _) => Task.FromResult<LauncherBackgroundData?>(null), disk);
+            Assert.Null(offline.Image);
+        }
 
         var stale = new TaskCompletionSource<LauncherBackgroundData?>();
         var previous = wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Bilibili, (_, _, _) => stale.Task, cache);

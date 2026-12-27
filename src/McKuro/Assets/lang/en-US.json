@@ -39,7 +39,6 @@
   "Account.InvalidResponse": "invalid response",
   "Account.Shared": "Using the same KuroBBS UID for both games",
   "Account.UseOther": "Use the {0} KuroBBS account · UID {1}",
-  "Launch.PunishExe": "Leave blank to use the default PGR executable",
   "Notif.PunishLoginTitle": "PGR KuroBBS session expired",
   "Notif.PunishLoginDesc": "Notify when the KuroBBS session for PGR expires",
   "Notif.SerumToggle": "Full serum",

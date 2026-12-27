@@ -829,6 +829,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             if (args.PropertyName == nameof(Punish.IsPunishLaunching)) OnPropertyChanged(nameof(CanForceExitGame));
             if (args.PropertyName == nameof(Punish.ChannelIndex) && IsPunishSelected)
             {
+                CancelLauncherMedia();
                 _ = LoadPunishBackgroundAsync(force: true);
                 _ = LoadPunishLauncherInfoAsync(force: true);
             }
@@ -923,6 +924,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             return;
         }
         var s = AppServices.Settings.Current;
+        if (_lastGameRoot != s.GameRootDir) RefreshState();
         var isFirstLoad = !_hasLoadedOnce;
         _hasLoadedOnce = true;
         var needInfoReload = isFirstLoad || _needsReload;
@@ -1014,7 +1016,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         var service = AppServices.OfficialLauncher;
         try
         {
-            var game = await Task.Run(() => service.FindWavesInstallationAsync());
+            var game = await Task.Run(() => service.FindInstallationAsync(KuroGame.Waves));
             if (game is null || generation != _selectionGeneration || !_pageVisible || IsOperationRunning
                 || !settings.WavesGameEnabled || settings.ServerType != server || settings.OfficialLauncherDir != launcherDir
                 || !string.IsNullOrWhiteSpace(settings.GameRootDir)) return;
@@ -1142,22 +1144,22 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </summary>
     private GameServerType ServerType => GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths);
 
-    /// <summary>官方内容加载请求序号:只有最新一次加载能落地结果(L25)。</summary>
-    private int _launcherInfoRequestId;
+    private CancellationTokenSource? _wavesMediaRequest;
 
     /// <summary>拉取官方封面轮播图、公告与背景封面(失败静默,不影响其余功能)。</summary>
     private async Task LoadLauncherInfoAsync()
     {
         // 切换区服/开关视频会连续触发加载:旧区服的请求可能最后才回来,把新区服的轮播/背景覆盖掉。
-        // 每次 await 之后比对序号,过期就直接丢弃。
-        var requestId = ++_launcherInfoRequestId;
+        _wavesMediaRequest?.Cancel();
+        using var request = new CancellationTokenSource();
+        _wavesMediaRequest = request;
         try
         {
             var server = ServerType;
             var info = _launcherInfoLoader is null
-                ? await AppServices.LauncherInfo.GetLauncherInfoAsync(server)
-                : await _launcherInfoLoader(KuroGame.Waves, server, CancellationToken.None);
-            if (requestId != _launcherInfoRequestId)
+                ? await AppServices.LauncherInfo.GetLauncherInfoAsync(server, request.Token)
+                : await _launcherInfoLoader(KuroGame.Waves, server, request.Token);
+            if (request.IsCancellationRequested)
             {
                 return;
             }
@@ -1215,8 +1217,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
                                && File.Exists(sNow.CustomBackgroundVideoPath);
 
             // 背景封面(首帧图 + 视频 URL + 版本 Logo)
-            var background = await AppServices.LauncherInfo.GetLauncherBackgroundAsync(server);
-            if (requestId != _launcherInfoRequestId)
+            var background = _launcherBackgroundLoader is null
+                ? await AppServices.LauncherInfo.GetLauncherBackgroundAsync(server, request.Token)
+                : await _launcherBackgroundLoader(KuroGame.Waves, server, request.Token);
+            if (request.IsCancellationRequested)
             {
                 return;
             }
@@ -1281,13 +1285,19 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         finally
         {
-            // 记录本次加载使用的背景视频开关,供下次导航判断是否需要重新加载背景
-            _lastLoadedVideoSetting = AppServices.Settings.Current.BackgroundVideoEnabled;
+            if (_wavesMediaRequest == request)
+            {
+                _wavesMediaRequest = null;
+                _lastLoadedVideoSetting = AppServices.Settings.Current.BackgroundVideoEnabled;
+            }
         }
     }
 
+    private string? _lastGameRoot;
+
     private void RefreshState()
     {
+        _lastGameRoot = AppServices.Settings.Current.GameRootDir;
         if (!NativeGameManagementSupported)
         {
             IsInstalled = false;

@@ -29,7 +29,7 @@ class Program
             || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("McKuro_GEETEST_SMOKE"));
         if (!smokeMode && !SingleInstanceGuard.TryAcquire())
         {
-            SingleInstanceGuard.SignalExistingInstance();
+            SingleInstanceGuard.SignalExistingInstance(SingleInstanceGuard.ParseGame(args));
             return 0;
         }
         // 主实例:注册当前安装目录,供 Inno 安装器自动定位既有安装(见 InstallLocationRegistry)

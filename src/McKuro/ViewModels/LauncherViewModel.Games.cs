@@ -15,6 +15,21 @@ public sealed partial class LauncherViewModel
     private bool _wavesNavigationDeferred;
     private KuroGame _selectedGame;
     private bool _pageVisible;
+    private CancellationTokenSource? _punishMedia;
+
+    private void CancelLauncherMedia()
+    {
+        if (_wavesMediaRequest is not null)
+        {
+            _needsReload = true;
+            _wavesMediaRequest.Cancel();
+        }
+        _punishMedia?.Cancel();
+        _punishMedia?.Dispose();
+        _punishMedia = null;
+        PunishBackgroundLoad = Task.CompletedTask;
+        PunishLauncherInfoLoad = Task.CompletedTask;
+    }
 
     public PunishLauncherViewModel Punish { get; }
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
@@ -55,6 +70,7 @@ public sealed partial class LauncherViewModel
     {
         if (_selectedGame == game) return;
         var wasPunish = IsPunishSelected;
+        CancelLauncherMedia();
         ++_selectionGeneration;
         _selectedGame = game;
         CloseGameMenu();
@@ -91,7 +107,11 @@ public sealed partial class LauncherViewModel
 
     public override void SetPageActive(bool active)
     {
-        if (!active) CloseGameMenu();
+        if (!active)
+        {
+            CloseGameMenu();
+            CancelLauncherMedia();
+        }
         _pageVisible = active;
         Punish.SetPageActive(active && IsPunishSelected);
     }
@@ -119,7 +139,7 @@ public sealed partial class LauncherViewModel
         if ((!_officialPunishBackgroundKnown || _loadedPunishBackgroundServer != server)
             && PunishBackgroundLoad.IsCompleted)
             _ = LoadPunishBackgroundAsync(force: true);
-        _ = LoadPunishLauncherInfoAsync();
+        if (PunishLauncherInfoLoad.IsCompleted) _ = LoadPunishLauncherInfoAsync();
     }
 
     private Task LoadPunishLauncherInfoAsync(bool force = false)
@@ -144,8 +164,9 @@ public sealed partial class LauncherViewModel
     {
         try
         {
-            var info = await _launcherInfoLoader!(KuroGame.Punish, server, CancellationToken.None);
-            if (requestId != _punishInfoRequestId || !IsPunishSelected || server != Punish.CurrentServerType)
+            var token = (_punishMedia ??= new CancellationTokenSource()).Token;
+            var info = await _launcherInfoLoader!(KuroGame.Punish, server, token);
+            if (token.IsCancellationRequested || requestId != _punishInfoRequestId || !IsPunishSelected || server != Punish.CurrentServerType)
                 return;
             PunishSlideshows.Clear();
             foreach (var slide in info?.Slideshow ?? [])
@@ -187,8 +208,9 @@ public sealed partial class LauncherViewModel
     {
         try
         {
-            var background = await _launcherBackgroundLoader!(KuroGame.Punish, server, CancellationToken.None);
-            if (requestId != _punishBackgroundRequestId || server != Punish.CurrentServerType || background is null)
+            var token = (_punishMedia ??= new CancellationTokenSource()).Token;
+            var background = await _launcherBackgroundLoader!(KuroGame.Punish, server, token);
+            if (token.IsCancellationRequested || requestId != _punishBackgroundRequestId || server != Punish.CurrentServerType || background is null)
                 return;
 
             _officialPunishBackgroundVideoUrl = background.BackgroundFileType == 2

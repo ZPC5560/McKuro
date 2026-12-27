@@ -116,17 +116,20 @@ public sealed class OfficialLauncherService
         return results;
     }
 
-    public async Task<OfficialInstalledGame?> FindWavesInstallationAsync(CancellationToken ct = default)
+    public async Task<OfficialInstalledGame?> FindInstallationAsync(KuroGame game, CancellationToken ct = default)
     {
         var settings = _settings.Current;
-        if (!settings.WavesGameEnabled || !string.IsNullOrWhiteSpace(settings.GameRootDir)) return null;
-        var server = settings.ServerType;
+        var profile = settings.ForGame(game);
+        var waves = game == KuroGame.Waves;
+        if (!(waves ? settings.WavesGameEnabled : settings.PunishGameEnabled)
+            || !string.IsNullOrWhiteSpace(profile.GameRootDir)) return null;
+        var server = profile.ServerType;
         var bootstrap = await _locator.LocateAsync(settings.OfficialLauncherDir,
-            [settings.ForGame(KuroGame.Punish).GameRootDir], ct).ConfigureAwait(false);
+            [settings.ForGame(waves ? KuroGame.Punish : KuroGame.Waves).GameRootDir], ct).ConfigureAwait(false);
         if (bootstrap is null) return null;
 
-        var matches = FindInstalledGames(bootstrap, KuroGame.Waves)
-            .Where(game => server == GameServerType.Unknown || game.Server == server).ToArray();
+        var matches = FindInstalledGames(bootstrap, game)
+            .Where(item => (waves && server == GameServerType.Unknown) || item.Server == server).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
 
@@ -154,10 +157,7 @@ public sealed class OfficialLauncherService
         }
 
         var target = _settings.Current.ForGame(game);
-        if (game == KuroGame.Punish)
-        {
-            target.ServerType = server;
-        }
+        target.ServerType = channel.ServerType;
         target.GameRootDir = canonical;
         _settings.Save();
         return new OfficialAssociationResult(OfficialAssociationStatus.Associated, canonical);

@@ -59,12 +59,17 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
     private int _installing;
     internal Func<string, long> AvailableSpace { get; init; } = InstallSpace.Available;
 
-    private void CheckLocation(string parent, string? source = null)
+    private void CheckLocation(string parent, string? source = null, GameServerType? installServer = null)
     {
         if (!Path.IsPathFullyQualified(parent)) throw new InvalidDataException("必须选择绝对路径");
         var current = settings.Current;
         var target = ArchivePathGuard.PrefixOf(parent);
-        foreach (var root in current.Punish.ChannelDirectories.Values.Append(current.GameRootDir).Append(source))
+        // 全新安装允许复用当前渠道预选的父目录。空目录/私有断点仍由 PunishInstallTarget 逐次核验。
+        var linked = current.Punish.ChannelDirectories
+            .Where(pair => pair.Key != installServer || string.IsNullOrWhiteSpace(pair.Value)
+                || !target.Equals(ArchivePathGuard.PrefixOf(pair.Value), ArchivePathGuard.PathComparison))
+            .Select(pair => pair.Value);
+        foreach (var root in linked.Append(current.GameRootDir).Append(source))
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
             var game = ArchivePathGuard.PrefixOf(root);
@@ -77,7 +82,7 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
         GameServerType server, string parent, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        CheckLocation(parent);
+        CheckLocation(parent, installServer: server);
         var resumeLoose = await Task.Run(() => PunishInstallTarget.IsLooseResume(parent), ct).ConfigureAwait(false);
         var release = await probe.LoadFullReleaseAsync(server, ct, includeZip: !resumeLoose).ConfigureAwait(false);
         var target = PunishInstallTarget.Inspect(parent, release, ct);
@@ -112,7 +117,7 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
             await Task.Run(async () =>
             {
                 if (target.FinalRoot != plan.FinalRoot) throw new InvalidDataException("目标目录已变更");
-                CheckLocation(plan.Parent);
+                CheckLocation(plan.Parent, installServer: plan.Server);
                 if (InstallSpace.Describe(plan.RequiredBytes, AvailableSpace(plan.Parent)) is { } error) throw new IOException(error);
                 ct.ThrowIfCancellationRequested();
                 using var lease = target.Begin(ct);
@@ -137,7 +142,7 @@ public sealed partial class PunishFullInstaller(PunishVersionProbe probe, Downlo
                         throw new InvalidDataException("全量复检未通过");
                 }
                 // 到此才发布目录。提交开始后即使同时收到取消，也以实际落位结果为准。
-                CheckLocation(plan.Parent);
+                CheckLocation(plan.Parent, installServer: plan.Server);
                 ct.ThrowIfCancellationRequested();
                 target.Commit(ct);
             }, ct).ConfigureAwait(false);

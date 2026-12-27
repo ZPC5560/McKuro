@@ -321,7 +321,7 @@ public sealed class UnifiedGameSwitcherTests
     }
 
     [AvaloniaFact]
-    public void RedeemCodes_OnlyAvailableForWaves_RestoresTheOriginalNavigationItem()
+    public void WavesOnlyPages_HideAndRestoreInOrder_AndRejectStaleNavigation()
     {
         EnsureInit();
         var settings = AppServices.Settings.Current;
@@ -334,30 +334,75 @@ public sealed class UnifiedGameSwitcherTests
         try
         {
             window.Show();
-            var codes = shell.NavigationItems.Single(n => n.Key == NavigationKeys.RedeemCodes);
-            var index = shell.NavigationItems.IndexOf(codes);
-            shell.NavigateTo(codes);
+            var original = shell.NavigationItems.ToArray();
+            var codes = original.Single(n => n.Key == NavigationKeys.RedeemCodes);
+            var gacha = original.Single(n => n.Key == NavigationKeys.Gacha);
+            shell.NavigateTo(gacha);
             shell.SwitchGlobalGame(KuroGame.Punish);
             Dispatcher.UIThread.RunJobs();
             Assert.DoesNotContain(codes, shell.NavigationItems);
+            Assert.DoesNotContain(gacha, shell.NavigationItems);
             Assert.IsType<HomeViewModel>(shell.CurrentPage);
             Assert.Equal(NavigationKeys.Home, shell.SelectedNavigationItem!.Key);
             shell.NavigateToKey(NavigationKeys.Settings);
             shell.NavigateToKey(NavigationKeys.RedeemCodes);
             messenger.Send(new NavigationRequestedMessage(NavigationKeys.RedeemCodes));
+            shell.NavigateTo(gacha);
+            messenger.Send(new NavigationRequestedMessage(NavigationKeys.Gacha));
             Assert.IsType<SettingsViewModel>(shell.CurrentPage);
             var startup = new MainWindowViewModel(new WeakReferenceMessenger());
             Assert.DoesNotContain(startup.NavigationItems, n => n.Key == NavigationKeys.RedeemCodes);
+            Assert.DoesNotContain(startup.NavigationItems, n => n.Key == NavigationKeys.Gacha);
             shell.SwitchGlobalGame(KuroGame.Waves);
-            Assert.Same(codes, shell.NavigationItems[index]);
+            Assert.Equal(original, shell.NavigationItems.ToArray());
             Assert.IsType<SettingsViewModel>(shell.CurrentPage);
             shell.NavigateToKey(NavigationKeys.RedeemCodes);
             Assert.IsType<RedemptionCodeViewModel>(shell.CurrentPage);
+            shell.SwitchGlobalGame(KuroGame.Punish);
+            Assert.IsType<HomeViewModel>(shell.CurrentPage);
         }
         finally
         {
             window.Close();
             (settings.SelectedGame, settings.WavesGameEnabled, settings.PunishGameEnabled) = previous;
+            AppServices.Settings.Save();
+        }
+    }
+
+    [AvaloniaFact]
+    public void GameShortcut_OpensRequestedLauncher_WithoutBypassingBusyOrDisabledGames()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var original = (settings.SelectedGame, settings.WavesGameEnabled, settings.PunishGameEnabled);
+        try
+        {
+            settings.SelectedGame = 0;
+            settings.WavesGameEnabled = settings.PunishGameEnabled = true;
+            Assert.Null(SingleInstanceGuard.ParseGame(["--game=unknown"]));
+            Assert.Null(SingleInstanceGuard.ParseGame(["--game=waves", "--game=punish"]));
+            var shell = new MainWindowViewModel(new WeakReferenceMessenger(),
+                SingleInstanceGuard.ParseGame(["--game=punish"]));
+            var launcher = Assert.IsType<LauncherViewModel>(shell.CurrentPage);
+            Assert.True(launcher.IsPunishSelected);
+            shell.NavigateToKey(NavigationKeys.Settings);
+            settings.WavesGameEnabled = false;
+            shell.OpenGameLauncher(KuroGame.Waves);
+            Assert.IsType<SettingsViewModel>(shell.CurrentPage);
+            settings.WavesGameEnabled = true;
+            launcher.IsDownloading = true;
+            shell.OpenGameLauncher(KuroGame.Waves);
+            Assert.IsType<SettingsViewModel>(shell.CurrentPage);
+            Assert.True(shell.IsPunishGameSelected);
+            launcher.IsDownloading = false;
+            shell.OpenGameLauncher(SingleInstanceGuard.ParseGame(["--game=waves"])!.Value);
+            Assert.Same(launcher, shell.CurrentPage);
+            Assert.False(launcher.IsPunishSelected);
+            launcher.SetPageActive(false);
+        }
+        finally
+        {
+            (settings.SelectedGame, settings.WavesGameEnabled, settings.PunishGameEnabled) = original;
             AppServices.Settings.Save();
         }
     }
