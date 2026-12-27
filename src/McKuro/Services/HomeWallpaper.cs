@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Infrastructure;
+using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Game;
 using McKuro.ViewModels;
 using SkiaSharp;
@@ -23,7 +24,9 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
 
     // 卷动换景时两张图同时可见。每个游戏只保留当前一张，切回时无需再次解码。
     private KuroGame _game;
-    private readonly Dictionary<KuroGame, (Bitmap? Image, Color? Accent)> _wallpapers = [];
+    private readonly Dictionary<KuroGame, (Bitmap? Image, Color? Accent, bool Custom)> _wallpapers = [];
+    private readonly Dictionary<KuroGame, (GameServerType Server, DateTime Next, Task Request)> _requests = [];
+    private bool _disposed;
     public Bitmap? WavesImage => _wallpapers.GetValueOrDefault(KuroGame.Waves).Image;
     public Bitmap? PunishImage => _wallpapers.GetValueOrDefault(KuroGame.Punish).Image;
     public Bitmap? Image => _wallpapers.GetValueOrDefault(_game).Image;
@@ -32,15 +35,11 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private bool _busy;
 
     public bool HasImage => Image is not null;
+    public bool HasCustomImage => _wallpapers.GetValueOrDefault(_game).Custom;
 
     internal Task SelectGameAsync(KuroGame game)
     {
-        var path = Path.Combine(dataDir, game switch
-        {
-            KuroGame.Waves => "home-wallpaper.img",
-            KuroGame.Punish => "home-wallpaper-punish.img",
-            _ => throw new ArgumentOutOfRangeException(nameof(game)),
-        });
+        var path = WallpaperPath(game);
         if (_selection > 0 && _path == path) return Task.CompletedTask;
         _selection++;
         _game = game;
@@ -49,6 +48,81 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         var cached = _wallpapers.TryGetValue(game, out var entry);
         ApplySelection(entry.Accent);
         return cached ? Task.CompletedTask : RestoreAsync();
+    }
+
+    private string WallpaperPath(KuroGame game) => Path.Combine(dataDir, game switch
+        {
+            KuroGame.Waves => "home-wallpaper.img",
+            KuroGame.Punish => "home-wallpaper-punish.img",
+            _ => throw new ArgumentOutOfRangeException(nameof(game)),
+        });
+
+    internal void RefreshEnabledGames()
+    {
+        var settings = AppServices.Settings.Current;
+        if (settings.WavesGameEnabled)
+            _ = RefreshOfficialAsync(KuroGame.Waves, GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths),
+                AppServices.LauncherInfo.GetLauncherBackgroundAsync, AppServices.IconCache);
+        if (settings.PunishGameEnabled)
+            _ = RefreshOfficialAsync(KuroGame.Punish, settings.ForGame(KuroGame.Punish).ServerType,
+                AppServices.LauncherInfo.GetLauncherBackgroundAsync, AppServices.IconCache);
+    }
+
+    internal Task RefreshOfficialAsync(KuroGame game, GameServerType server,
+        Func<KuroGame, GameServerType, CancellationToken, Task<LauncherBackgroundData?>> getBackground,
+        IconDiskCacheService cache)
+    {
+        if (_disposed || _wallpapers.GetValueOrDefault(game).Custom) return Task.CompletedTask;
+        if (_requests.TryGetValue(game, out var old))
+        {
+            if (old.Server == server && DateTime.UtcNow < old.Next) return old.Request;
+            if (old.Server != server && _wallpapers.ContainsKey(game)) SetImage(game, null, null, custom: false);
+        }
+        Task? task = null;
+        task = LoadOfficialAsync();
+        _requests[game] = (server, DateTime.UtcNow.AddMinutes(1), task);
+        return task;
+
+        async Task LoadOfficialAsync()
+        {
+            await Task.Yield();
+            if (!IsCurrentRequest()) return;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            try
+            {
+                var customPath = WallpaperPath(game);
+                if (File.Exists(customPath))
+                {
+                    if (game == _game) return; // 当前游戏由 RestoreAsync 恢复。
+                    await using var file = File.OpenRead(customPath);
+                    var (custom, color) = await DecodeAsync(file, null);
+                    if (IsCurrentRequest() && _game != game && File.Exists(customPath)) SetImage(game, custom, color, custom: true);
+                    else custom.Dispose();
+                    return;
+                }
+                var data = await getBackground(game, server, timeout.Token);
+                if (data is null || !StillCurrent()) return;
+                var url = data.BackgroundFileType == 1 ? data.BackgroundFile : data.FirstFrameImage;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
+
+                var key = $"{game}-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)))}";
+                await cache.CacheUrlAsync("home", key, url, timeout.Token);
+                if (!StillCurrent() || cache.GetCachedIconPath("home", key) is not { } path) return;
+                await using var stream = File.OpenRead(path);
+                var (image, accent) = await DecodeAsync(stream, null);
+                if (!StillCurrent()) { image.Dispose(); return; }
+                SetImage(game, image, accent, custom: false);
+                _requests[game] = (server, DateTime.UtcNow.AddHours(1), Task.CompletedTask);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                or OperationCanceledException or HttpRequestException)
+            {
+                System.Diagnostics.Debug.WriteLine(ex.Message);
+            }
+        }
+
+        bool IsCurrentRequest() => !_disposed && _requests.TryGetValue(game, out var current) && current.Request == task;
+        bool StillCurrent() => IsCurrentRequest() && !_wallpapers.GetValueOrDefault(game).Custom && !File.Exists(WallpaperPath(game));
     }
 
     public Task RestoreAsync() => File.Exists(_path)
@@ -82,7 +156,8 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private Task ResetAsync() => UpdateAsync(() =>
     {
         File.Delete(_path);
-        SetImage(null, null);
+        _requests.Remove(_game);
+        SetImage(_game, null, null, custom: false);
         return Task.CompletedTask;
     });
 
@@ -103,8 +178,14 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     internal async Task LoadAsync(Stream stream, bool save)
     {
         var selection = _selection;
-        var path = _path;
-        var (bitmap, accent) = await Task.Run(() =>
+        var game = _game;
+        var (bitmap, accent) = await DecodeAsync(stream, save ? _path : null);
+        if (!_disposed && (save || _selection == selection)) SetImage(game, bitmap, accent, custom: true);
+        else bitmap.Dispose();
+    }
+
+    private static Task<(Bitmap, Color?)> DecodeAsync(Stream stream, string? path) =>
+        Task.Run(() =>
         {
             var invalid = LanguageService.Get("Settings.Wallpaper.Invalid");
             if (stream.Length is <= 0 or > 32 * 1024 * 1024) throw new InvalidDataException(invalid);
@@ -123,7 +204,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
             try
             {
                 var color = ColorThiefHelper.GetVividDominantColor(image);
-                if (save) AtomicFile.WriteAllBytes(path, bytes, privateMode: true);
+                if (path is not null) AtomicFile.WriteAllBytes(path, bytes, privateMode: true);
                 return (image, color);
             }
             catch
@@ -132,16 +213,13 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
                 throw;
             }
         });
-        if (_selection == selection) SetImage(bitmap, accent);
-        else bitmap.Dispose();
-    }
 
-    private void SetImage(Bitmap? bitmap, Color? accent)
+    private void SetImage(KuroGame game, Bitmap? bitmap, Color? accent, bool custom)
     {
-        var previous = Image;
-        _wallpapers[_game] = (bitmap, accent);
-        OnPropertyChanged(_game == KuroGame.Punish ? nameof(PunishImage) : nameof(WavesImage));
-        ApplySelection(accent);
+        var previous = _wallpapers.GetValueOrDefault(game).Image;
+        _wallpapers[game] = (bitmap, accent, custom);
+        OnPropertyChanged(game == KuroGame.Punish ? nameof(PunishImage) : nameof(WavesImage));
+        if (_game == game) ApplySelection(accent);
         previous?.Dispose();
     }
 
@@ -156,6 +234,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         }
         OnPropertyChanged(nameof(Image));
         OnPropertyChanged(nameof(HasImage));
+        OnPropertyChanged(nameof(HasCustomImage));
     }
 
     private void ApplyPalette(ThemeVariant theme, Color seed)
@@ -184,6 +263,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
 
     public void Dispose()
     {
+        _disposed = true;
         _selection++;
         foreach (var entry in _wallpapers.Values) entry.Image?.Dispose();
         _wallpapers.Clear();

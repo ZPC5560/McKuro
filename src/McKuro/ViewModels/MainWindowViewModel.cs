@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -109,7 +110,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    public List<NavigationItem> NavigationItems { get; }
+    public ObservableCollection<NavigationItem> NavigationItems { get; }
+    private readonly int _redeemCodesIndex;
 
     /// <summary>设置页实例(自更新状态与命令供主窗口更新弹窗绑定;子 VM 全部启动即建,天然单例)。</summary>
     public SettingsViewModel SettingsPage => _settings;
@@ -280,6 +282,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void ApplyGameToAllPages(KuroGame game, bool initialActiveOnly)
     {
         _ = AppServices.Wallpaper.SelectGameAsync(game);
+        AppServices.Wallpaper.RefreshEnabledGames();
         // 启动首次初始化：_launcher.InitializeGlobalGame 已静默同步标志，各页仅更新显示状态，
         // 后续 NavigateTo → OnNavigatedTo 再触发当前页加载；运行期切换则走 ApplyGlobalGame。
         if (initialActiveOnly) { ApplyGameToPagesOnly(game); return; }
@@ -310,6 +313,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 case WikiViewModel wiki: wiki.ApplyGlobalGame(game); break;
                 case TowerViewModel tower: tower.ApplyGlobalGame(punish); break;
             }
+        }
+
+        var redeem = _navByKey[NavigationKeys.RedeemCodes];
+        if (punish)
+        {
+            if (SelectedNavigationItem == redeem) NavigateTo(_navByKey[NavigationKeys.Home]);
+            NavigationItems.Remove(redeem);
+        }
+        else if (!NavigationItems.Contains(redeem))
+        {
+            NavigationItems.Insert(_redeemCodesIndex, redeem);
         }
     }
 
@@ -489,6 +503,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ];
 
         _navByKey = NavigationItems.ToDictionary(n => n.Key, StringComparer.Ordinal);
+        _redeemCodesIndex = NavigationItems.IndexOf(_navByKey[NavigationKeys.RedeemCodes]);
 
         // 初始页按设置选择:Home(主页,默认)/ Launcher(鸣潮启动页)
         var startKey = string.Equals(AppServices.Settings.Current.StartupPage, "Launcher", StringComparison.OrdinalIgnoreCase)
@@ -642,6 +657,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public void NavigateTo(NavigationItem item)
     {
+        if (item.Key == NavigationKeys.RedeemCodes && IsPunishGameSelected)
+        {
+            if (SelectedNavigationItem != item) return;
+            item = _navByKey[NavigationKeys.Home];
+        }
         // 先同步各页当前全局游戏（不触发网络请求，页面随后 OnNavigatedTo 再按新游戏加载）。
         SyncPageGamesBeforeNavigation(item);
         CurrentPage?.SetPageActive(false);

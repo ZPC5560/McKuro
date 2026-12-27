@@ -45,10 +45,28 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         });
     }
 
+    private System.Diagnostics.Process? _launchedGame;
+
+    internal void ForceExit()
+    {
+        if (_launchedGame is null) return;
+        try
+        {
+            _launchedGame.Kill(entireProcessTree: true);
+            Status = LanguageService.Get("Launcher.GameForceExited");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            Status = LanguageService.Get("Launcher.GameForceExitFailed");
+        }
+    }
+
     private void OnPunishMonitorSessionEnded(GameSessionEndReason reason)
     {
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
+            _launchedGame?.Dispose();
+            _launchedGame = null;
             IsPunishLaunching = false;
             if (Status == LanguageService.Get("Launcher.Punish.Launching")) _ = CheckAsync();
         });
@@ -84,13 +102,14 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     public bool ShowStatusBar => Status.Length > 0 && Status != LanguageService.Get("Launcher.Punish.NoDirectory");
     [ObservableProperty] private bool _isChecking;
 
-    public bool CanLaunchPunish => !IsInstalling && !IsChecking && ChannelIndex >= 0 && !string.IsNullOrWhiteSpace(GameRootDir);
-    [ObservableProperty] private bool _isPunishLaunching;
+    public bool HasDirectory => !string.IsNullOrWhiteSpace(GameRootDir);
+    public bool CanLaunchPunish => !IsInstalling && !IsChecking && !IsPunishLaunching && ChannelIndex >= 0 && HasDirectory;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish))] private bool _isPunishLaunching;
 
     [RelayCommand]
     private void LaunchPunish()
     {
-        if (IsInstalling) return;
+        if (IsInstalling || IsPunishLaunching) return;
         var root = GameRootDir;
         var exe = string.IsNullOrWhiteSpace(root) ? null : Path.Combine(root, "PGR.exe");
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
@@ -112,7 +131,12 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             if (!string.IsNullOrEmpty(args)
                 && (string.IsNullOrWhiteSpace(customExe) || string.Equals(customExe, "PGR.exe", StringComparison.OrdinalIgnoreCase)))
                 psi.Arguments = args;
-            System.Diagnostics.Process.Start(psi);
+            _launchedGame = System.Diagnostics.Process.Start(psi);
+            if (_launchedGame is null)
+            {
+                Status = LanguageService.Get("Launcher.Punish.LaunchMissing");
+                return;
+            }
             Status = LanguageService.Get("Launcher.Punish.Launching");
             AppServices.PunishMonitor.BeginLaunch(["PGR"]);
             IsPunishLaunching = true;
@@ -127,11 +151,12 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     private PunishRecordSource _recordSource;
     // 另存完成后关联的仍是原目录，提示要保留到本次副本结果被清除。
-    public bool ShowLocateNotice => (ShowInstall && InstallSummary.Length > 0) || _copyState != CopyState.None || _recordSource == PunishRecordSource.McKuroReceipt;
+    public bool ShowLocateNotice => (ShowInstall && InstallSummary.Length > 0) || _copyState != CopyState.None;
 
     private void NotifyDirectoryChanged()
     {
         OnPropertyChanged(nameof(GameRootDir));
+        OnPropertyChanged(nameof(HasDirectory));
         OnPropertyChanged(nameof(CanLaunchPunish));
         OnPropertyChanged(nameof(ShowInstall));
         OnPropertyChanged(nameof(ShowLocateNotice));
@@ -150,7 +175,6 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         LocalVersion = version ?? "—";
         _recordSource = source;
         OnPropertyChanged(nameof(RecordSourceText));
-        OnPropertyChanged(nameof(ShowLocateNotice));
     }
 
     public override void SetPageActive(bool active)
@@ -221,6 +245,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         get
         {
             if (_probe.AutoLocateOverride is not null) return true;
+            if (App.HeadlessTestMode) return false;
             try { return ReferenceEquals(_settings, McKuro.Services.AppServices.Settings); } catch { return false; }
         }
     }

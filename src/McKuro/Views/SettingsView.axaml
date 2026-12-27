@@ -15,14 +15,17 @@
         <DataTemplate x:Key="SettingsGamePicker" x:DataType="vm:SettingsViewModel">
             <StackPanel Margin="4,4" Spacing="4">
                 <TextBlock Classes="sectionTitle" Text="{Binding SettingsGameName}" IsVisible="{Binding !BothGamesEnabled}" />
-                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding BothGamesEnabled}">
-                    <Button Classes="categoryTab" Classes.selected="{Binding IsWavesSelected}" MinHeight="44"
-                            Content="{loc:Localize Key=Settings.GameAvailability.Waves}"
-                            Command="{Binding SelectSettingsGameCommand}" CommandParameter="Waves" />
-                    <Button Classes="categoryTab" Classes.selected="{Binding IsPunishSelected}" MinHeight="44"
-                            Content="{loc:Localize Key=Settings.GameAvailability.Punish}"
-                            Command="{Binding SelectSettingsGameCommand}" CommandParameter="Punish" />
-                </StackPanel>
+                <Border Background="{DynamicResource McKuroSwitchChipFill}" CornerRadius="11" Padding="3"
+                        HorizontalAlignment="Left" IsVisible="{Binding BothGamesEnabled}">
+                    <StackPanel Orientation="Horizontal" Spacing="3">
+                        <Button Classes="subTab gamePicker" Classes.selected="{Binding IsWavesSelected}" MinHeight="44"
+                                Content="{loc:Localize Key=Settings.GameAvailability.Waves}"
+                                Command="{Binding SelectSettingsGameCommand}" CommandParameter="Waves" />
+                        <Button Classes="subTab gamePicker" Classes.selected="{Binding IsPunishSelected}" MinHeight="44"
+                                Content="{loc:Localize Key=Settings.GameAvailability.Punish}"
+                                Command="{Binding SelectSettingsGameCommand}" CommandParameter="Punish" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </DataTemplate>
 <!-- ==================== 外观 · 界面与主题 ==================== -->
@@ -39,7 +42,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.Theme}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.Theme.Desc}" />
                     </StackPanel>
                     <ComboBox Grid.Column="2" Width="200" VerticalAlignment="Center"
                               ItemsSource="{Binding Themes}"
@@ -60,7 +62,7 @@
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.Wallpaper.Desc}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
-                        <Button Content="{loc:Localize Key=Settings.Wallpaper.Reset}" IsVisible="{Binding Wallpaper.HasImage}"
+                        <Button Content="{loc:Localize Key=Settings.Wallpaper.Reset}" IsVisible="{Binding Wallpaper.HasCustomImage}"
                                 Command="{Binding Wallpaper.ResetCommand}" />
                         <Button Content="{loc:Localize Key=Settings.Wallpaper.Choose}" Command="{Binding Wallpaper.ChooseCommand}" />
                     </StackPanel>
@@ -91,7 +93,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.StartupPage}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.StartupPage.Desc}" />
                     </StackPanel>
                     <ComboBox Grid.Column="2" Width="200" VerticalAlignment="Center"
                               ItemsSource="{Binding StartupPages}"
@@ -154,7 +155,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.BackgroundVideo}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.BackgroundVideo.Desc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   IsChecked="{Binding BackgroundVideoEnabled, Mode=TwoWay}" />
@@ -170,7 +170,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.VideoQuality}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.VideoQuality.Desc}" />
                     </StackPanel>
                     <ComboBox Grid.Column="2" Width="280" VerticalAlignment="Center"
                               ItemsSource="{Binding VideoQualities}"
@@ -186,7 +185,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.VideoSource}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.VideoSource.Desc}" />
                     </StackPanel>
                     <ComboBox Grid.Column="2" Width="280" VerticalAlignment="Center"
                               ItemsSource="{Binding VideoSources}"
@@ -263,7 +261,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.RoleSkillDemo}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.RoleSkillDemo.Desc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   IsChecked="{Binding RoleSkillDemoEnabled, Mode=TwoWay}" />
@@ -278,7 +275,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.WikiBannerVideo}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.WikiBannerVideo.Desc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   IsChecked="{Binding WikiBannerVideoEnabled, Mode=TwoWay}" />
@@ -342,7 +338,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Live2D.Enable}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Live2D.EnableDesc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   IsChecked="{Binding Live2DEnabled, Mode=TwoWay}" />
@@ -358,7 +353,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Live2D.FollowMouse}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Live2D.FollowMouseDesc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   IsChecked="{Binding Live2DPointerFollow, Mode=TwoWay}" />
@@ -428,7 +422,6 @@
                             <StackPanel Margin="16,14" Spacing="12">
                                 <StackPanel Spacing="2">
                                     <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Live2D.DisplayRowTitle}" />
-                                    <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Live2D.DisplayDesc}" />
                                 </StackPanel>
 
                                 <StackPanel Spacing="14">
@@ -493,7 +486,6 @@
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                             <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Live2D.DisplayRowTitle}" />
-                            <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Live2D.DisplayDesc}" />
                         </StackPanel>
                     </Grid>
                     <StackPanel Margin="54,0,0,0" Spacing="10">
@@ -573,7 +565,7 @@
         <StackPanel>
             <!-- 游戏安装目录 -->
             <Border Classes="row">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="10">
                     <Border Classes="tile">
                         <ic:FluentIcon Icon="Folder" IconVariant="Regular" IconSize="Size20"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -582,14 +574,14 @@
                         <TextBlock Classes="rowTitle" Text="{Binding GameContextTitle}" />
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameDir.Desc}" />
                     </StackPanel>
-                    <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" MinWidth="320"
+                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
                           VerticalAlignment="Center">
-                        <TextBox Grid.Column="0" Text="{Binding GameRootDir}"
+                        <TextBox Grid.Column="0" Text="{Binding GameRootDir}" ToolTip.Tip="{Binding GameRootDir}"
                                  PlaceholderText="{loc:Localize Key=Settings.GameDir.Placeholder}"
                                  VerticalAlignment="Center" />
                         <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}" Command="{Binding BrowseGameDirCommand}" />
                         <Button Grid.Column="2" Content="{loc:Localize Key=Common.Clear}"
-                                Command="{Binding ClearGameDirCommand}" IsVisible="{Binding IsPunishSelected}" />
+                                Command="{Binding ClearGameDirCommand}" />
                     </Grid>
                 </Grid>
             </Border>
@@ -601,10 +593,8 @@
                         <ic:FluentIcon Icon="Server" IconVariant="Regular" IconSize="Size20"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.Server}" />
-                        <TextBlock Classes="rowDesc" Text="{Binding ServerDescription}" />
-                    </StackPanel>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Classes="rowTitle"
+                               Text="{loc:Localize Key=Settings.Server}" />
                     <ComboBox Grid.Column="2" Width="200" VerticalAlignment="Center"
                               ItemsSource="{Binding ServerTypes}"
                               SelectedIndex="{Binding SelectedServerIndex, Mode=TwoWay}" />
@@ -618,11 +608,8 @@
                         <ic:FluentIcon Icon="Cube" IconVariant="Regular" IconSize="Size20"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=P5.UseManagedDiff}" TextWrapping="Wrap" />
-                        <TextBlock Classes="rowDesc" TextWrapping="Wrap"
-                                   Text="默认使用官方 hpatchz。开启后分组差分优先使用内置托管引擎，不支持或失败会自动回退。" />
-                    </StackPanel>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Classes="rowTitle"
+                               Text="{loc:Localize Key=P5.UseManagedDiff}" TextWrapping="Wrap" />
                     <ToggleSwitch Grid.Column="2" OnContent="" OffContent=""
                                   IsChecked="{Binding UseManagedDiff, Mode=TwoWay}" />
                 </Grid>
@@ -729,7 +716,7 @@
                     <StackPanel Grid.Column="1" Spacing="8">
                         <StackPanel Spacing="2">
                             <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.LaunchArgs}" />
-                            <TextBlock Classes="rowDesc" Text="{Binding LaunchDescription}" />
+                            <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.LaunchArgs.Desc}" IsVisible="{Binding IsWavesSelected}" />
                         </StackPanel>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.Dx11}" FontSize="13" VerticalAlignment="Center" />
@@ -813,7 +800,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.MinimizeOnLaunch}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.MinimizeOnLaunch.Desc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   IsChecked="{Binding MinimizeOnLaunch, Mode=TwoWay}" />
@@ -828,7 +814,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.MinimizeLocation}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.MinimizeLocation.Desc}" />
                     </StackPanel>
                     <ComboBox Grid.Column="2" Width="200" VerticalAlignment="Center"
                               ItemsSource="{Binding MinimizeLocations}"
@@ -844,7 +829,6 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.AfterExit}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.AfterExit.Desc}" />
                     </StackPanel>
                     <ComboBox Grid.Column="2" Width="200" VerticalAlignment="Center"
                               ItemsSource="{Binding AfterGameExitActions}"
@@ -938,7 +922,6 @@
     <StackPanel Spacing="10" IsVisible="{Binding NotifEnabled}">
         <StackPanel Spacing="2" Margin="4,6,0,0">
             <TextBlock Classes="sectionTitle" Text="{loc:Localize Key=Notif.Categories}" />
-            <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.CategoriesDesc}" />
         </StackPanel>
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SettingsGamePicker}" />
         <Border Classes="section">
@@ -1036,7 +1019,6 @@
         <!-- 提醒行为:启动时重置当天台账(防"没看清就不再提醒") -->
         <StackPanel Spacing="2" Margin="4,6,0,0">
             <TextBlock Classes="sectionTitle" Text="{loc:Localize Key=Notif.Behavior}" />
-            <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.BehaviorDesc}" />
         </StackPanel>
         <Border Classes="section">
             <StackPanel>
@@ -1239,7 +1221,6 @@
                     <StackPanel Grid.Column="1" Spacing="10">
                         <StackPanel Spacing="2">
                             <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.SelfUpdate}" />
-                            <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.SelfUpdate.Desc}" />
                         </StackPanel>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Settings.AutoCheckUpdate}" FontSize="13" VerticalAlignment="Center" />
@@ -1444,6 +1425,9 @@
             <Setter Property="Foreground" Value="White" />
         </Style>
         <!-- 左侧二级子标签 -->
+        <Style Selector="Button.gamePicker">
+            <Setter Property="MinWidth" Value="84" />
+        </Style>
         <Style Selector="Button.subTab">
             <Setter Property="Padding" Value="9.5,6.5" />
             <Setter Property="CornerRadius" Value="8" />
@@ -1456,6 +1440,9 @@
         </Style>
         <Style Selector="Button.subTab:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
+        </Style>
+        <Style Selector="Button.gamePicker.selected">
+            <Setter Property="BorderBrush" Value="{DynamicResource McKuroGlassStroke}" />
         </Style>
         <Style Selector="Button.subTab:focus-visible">
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroAccent}" />

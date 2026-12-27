@@ -543,6 +543,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     public override void OnNavigatedTo()
     {
         ApplyGlobalGame(AppServices.Settings.Current.SelectedGame);
+        Wallpaper.RefreshEnabledGames();
         if (IsPunishHomeSelected && _lastCommander != CurrentCommander)
         {
             _autoShownRole = default;

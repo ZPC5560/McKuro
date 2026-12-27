@@ -81,7 +81,7 @@ public sealed class OfficialLauncherSettingsViewTests
         }
     }
 
-    private static string BuildConf()
+    internal static string BuildConf()
     {
         var json = $$"""
             {"appId":"10003","appKey":"{{Key}}","launcherIdentity":"Platform","defaultActiveGameId":"G152",

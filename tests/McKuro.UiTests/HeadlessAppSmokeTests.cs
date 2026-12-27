@@ -4,6 +4,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
+using McKuro.Core.Models.Game;
+using McKuro.Core.Services.Game;
 using McKuro.Services;
 using McKuro.ViewModels;
 using McKuro.Views;
@@ -40,6 +42,73 @@ public sealed class HeadlessAppSmokeTests
             McKuro.Core.Services.CoreStrings.CurrentLanguage = LanguageService.Current;
             _servicesInitialized = true;
         }
+    }
+
+    [AvaloniaFact]
+    public async Task HomeWallpaper_LoadsOfficialStillsPerGame_WithoutOverwritingCustomOrDownloadingVideo()
+    {
+        EnsureServicesInitialized();
+        var dir = Directory.CreateTempSubdirectory("mckuro-static-art-");
+        using var wallpaper = new HomeWallpaper(dir.FullName);
+        var downloads = new List<string>();
+        var cache = new IconDiskCacheService(Path.Combine(dir.FullName, "cache"), async (url, ct) =>
+        {
+            downloads.Add(url);
+            await using var asset = Avalonia.Platform.AssetLoader.Open(new Uri("avares://McKuro/Assets/pgr_icon.png"));
+            using var copy = new MemoryStream();
+            await asset.CopyToAsync(copy, ct);
+            return copy.ToArray();
+        });
+        var delayed = new TaskCompletionSource<LauncherBackgroundData?>();
+        Task<LauncherBackgroundData?> Fetch(KuroGame game, GameServerType server, CancellationToken ct)
+            => game == KuroGame.Waves ? delayed.Task : Task.FromResult<LauncherBackgroundData?>(new()
+            {
+                BackgroundFileType = 1, BackgroundFile = "https://cdn.test/pgr.png",
+            });
+
+        await wallpaper.SelectGameAsync(KuroGame.Waves);
+        await wallpaper.RefreshOfficialAsync(KuroGame.Waves, GameServerType.Global,
+            (_, _, _) => Task.FromResult<LauncherBackgroundData?>(null), cache);
+        Assert.Null(wallpaper.Image);
+        var pending = wallpaper.RefreshOfficialAsync(KuroGame.Waves, GameServerType.Official, Fetch, cache);
+        await wallpaper.SelectGameAsync(KuroGame.Punish);
+        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Official, Fetch, cache);
+        var active = wallpaper.Image;
+        Assert.NotNull(active);
+        Assert.False(wallpaper.HasCustomImage);
+        delayed.SetResult(new LauncherBackgroundData
+        {
+            BackgroundFileType = 2, BackgroundFile = "https://cdn.test/waves.mp4", FirstFrameImage = "https://cdn.test/waves.png",
+        });
+        await pending;
+        Assert.NotNull(wallpaper.WavesImage);
+        Assert.Same(active, wallpaper.Image);
+        Assert.Equal(new[] { "https://cdn.test/pgr.png", "https://cdn.test/waves.png" }, downloads);
+        await using var local = Avalonia.Platform.AssetLoader.Open(new Uri("avares://McKuro/Assets/waves_game_icon.png"));
+        await wallpaper.LoadAsync(local, save: true);
+        var custom = wallpaper.Image;
+        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Bilibili, Fetch, cache);
+        Assert.True(wallpaper.HasCustomImage);
+        Assert.Same(custom, wallpaper.Image);
+        Assert.NotSame(active, custom);
+        await wallpaper.ResetCommand.ExecuteAsync(null);
+        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Official, Fetch, cache);
+        Assert.NotNull(wallpaper.Image);
+        Assert.False(wallpaper.HasCustomImage);
+
+        var stale = new TaskCompletionSource<LauncherBackgroundData?>();
+        var previous = wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Bilibili, (_, _, _) => stale.Task, cache);
+        await Task.Yield();
+        Assert.Null(wallpaper.Image);
+        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Official, Fetch, cache);
+        await wallpaper.RefreshOfficialAsync(KuroGame.Punish, GameServerType.Bilibili, Fetch, cache);
+        var latest = wallpaper.Image;
+        Assert.NotNull(latest);
+        stale.SetResult(new LauncherBackgroundData { BackgroundFileType = 1, BackgroundFile = "https://cdn.test/stale.png" });
+        await previous;
+        Assert.Same(latest, wallpaper.Image);
+        Assert.Equal(2, downloads.Count);
+        dir.Delete(recursive: true);
     }
 
     [AvaloniaFact]

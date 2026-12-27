@@ -492,14 +492,23 @@ public sealed class LauncherPredownloadUiTests
             .Where(s => s.Contains("可能要求修复", StringComparison.Ordinal) || s.Contains("may ask you to repair", StringComparison.Ordinal));
 
     [AvaloniaFact]
-    public async Task PunishReceipt_LocateNoticeFollowsRecordSourceWithoutInstaller()
+    public async Task PunishReceipt_OnlyShowsSourceInsideVersionDetails()
     {
         var language = LanguageService.Current;
         try
         {
             await using var ui = new CopyUi(withInstaller: false, receipt: true, language: "en-US");
             await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
-            Assert.Contains("Kuro launcher", Assert.Single(LocateNotices(ui.View)), StringComparison.Ordinal);
+            var record = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
+            Assert.False(record.IsEffectivelyVisible);
+            Assert.Empty(LocateNotices(ui.View));
+            Click(ui.Window, ui.View.FindControl<Button>("LauncherMenuButton")!);
+            Assert.False(record.IsEffectivelyVisible);
+            Click(ui.Window, ui.View.FindControl<Button>("PunishVersionButton")!);
+            Assert.True(record.IsEffectivelyVisible);
+            Assert.Equal(LanguageService.Get("Launcher.Punish.ReceiptSource"), record.Text);
+            Click(ui.Window, ui.View.FindControl<Button>("PunishVersionBack")!);
+            Assert.False(record.IsEffectivelyVisible);
             Assert.Equal("4.9.0", ui.Page.LocalVersion);
             AddOfficialRecords(ui.Root, "4.9.0");
             await ui.Page.CheckCommand.ExecuteAsync(null);
@@ -518,9 +527,9 @@ public sealed class LauncherPredownloadUiTests
         await using var ui = new CopyUi(receipt: true);
         await ui.PreviewAsync();
         var source = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
-        Assert.True(source.IsEffectivelyVisible);
+        Assert.False(source.IsEffectivelyVisible);
         Assert.Equal("来源：McKuro 安装回执", source.Text);
-        Assert.Single(LocateNotices(ui.View)); // 回执与另存两个原因只提示一次。
+        Assert.Single(LocateNotices(ui.View)); // 另存期间保留定位提示。
         AddOfficialRecords(ui.Root, "4.9.0");
         await ui.PrepareAsync();
         Assert.False(ui.Page.ShowUpdatePreview || ui.Page.CanConfirmCopy || ui.Confirm.IsEffectivelyVisible);
@@ -533,7 +542,8 @@ public sealed class LauncherPredownloadUiTests
         await ui.Page.CheckCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("来源：库洛安装记录与分包记录", source.Text);
-        Assert.True(source.IsEffectivelyVisible && ui.Page.ShowUpdatePreview);
+        Assert.False(source.IsEffectivelyVisible);
+        Assert.True(ui.Page.ShowUpdatePreview);
         Assert.Empty(LocateNotices(ui.View));
         Assert.False(ui.Page.CanConfirmCopy);
         File.WriteAllText(Path.Combine(ui.Root, "launcherDownloadConfig/default.json"), """{"packName":"default","version":"4.8.0"}""");
@@ -1083,7 +1093,8 @@ public sealed class LauncherPredownloadUiTests
             await page.CheckCommand.ExecuteAsync(null);
             Assert.Equal("7.0.0", page.LocalVersion);
             Assert.Equal("来源：McKuro 安装回执", record.Text);
-            Assert.Single(LocateNotices(view));
+            Assert.Empty(LocateNotices(view));
+            Assert.False(record.IsEffectivelyVisible);
             page.ChannelIndex = 1;
             Assert.Empty(page.GameRootDir);
             Assert.False(record.IsEffectivelyVisible);
@@ -1095,6 +1106,56 @@ public sealed class LauncherPredownloadUiTests
             if (page.ConfirmInstallCommand.ExecutionTask is { } task) await task;
             vm.SetPageActive(false);
             window.Close();
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task WavesLauncher_LocatesOfficialInstallationAndRefreshesSettings()
+    {
+        var temp = Directory.CreateTempSubdirectory("McKuro-waves-auto-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        var settings = AppServices.Settings.Current;
+        var original = (settings.OfficialLauncherDir, settings.GameRootDir, settings.ServerType, settings.SelectedGame, settings.WavesGameEnabled);
+        using var http = new HttpClient(new Handler());
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var updater = new FakeUpdater();
+        try
+        {
+            var container = temp.CreateSubdirectory("launcher");
+            var version = container.CreateSubdirectory("3.2.0.2");
+            File.WriteAllText(Path.Combine(container.FullName, "launcher.exe"), "fixture");
+            File.WriteAllText(Path.Combine(version.FullName, "launcher_main.exe"), "fixture");
+            File.WriteAllText(Path.Combine(version.CreateSubdirectory("Assets").FullName, "KRApp.conf"),
+                OfficialLauncherSettingsViewTests.BuildConf());
+            var root = container.CreateSubdirectory("Wuthering Waves Game").FullName;
+            File.WriteAllText(Path.Combine(root, GamePathResolver.ExeRootName), "fixture");
+            File.WriteAllText(Path.Combine(root, "launcherDownloadConfig.json"),
+                """{"appId":"10003","state":"","bundles":{"HD":{"version":"4.0.0","state":""}}}""");
+            settings.OfficialLauncherDir = container.FullName;
+            settings.ServerType = GameServerType.Unknown;
+            settings.GameRootDir = "";
+            settings.WavesGameEnabled = true;
+            settings.SelectedGame = 0;
+            var page = new SettingsViewModel();
+            var vm = new LauncherViewModel(updater, new DownloadEngine(http), monitor, true);
+            Assert.False(vm.ShowLaunchButton);
+            vm.OnNavigatedTo();
+            await WaitUntilAsync(() => vm.ShowLaunchButton);
+            Assert.Equal(root, settings.GameRootDir);
+            Assert.Equal(1, updater.CheckCalls);
+            vm.SetPageActive(false);
+            page.OnNavigatedTo();
+            Assert.Equal(root, page.GameRootDir);
+            await WaitUntilAsync(() => !page.IsOfficialLauncherBusy);
+            Assert.Contains(page.VisibleOfficialGames, item => item.Directory == root);
+            Assert.Equal(0, updater.InstallCalls);
+            Assert.Equal(0, updater.LaunchCalls);
+        }
+        finally
+        {
+            (settings.OfficialLauncherDir, settings.GameRootDir, settings.ServerType, settings.SelectedGame, settings.WavesGameEnabled) = original;
+            AppServices.Settings.Save();
             temp.Delete(recursive: true);
         }
     }
@@ -1169,6 +1230,13 @@ public sealed class LauncherPredownloadUiTests
             Click(window, menuButton);
             window.UpdateLayout();
             Assert.True(check.IsEffectivelyVisible && check.Bounds.Width > 0);
+            var actions = view.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.Classes.Contains("menuItem") && b.IsEffectivelyVisible).ToList();
+            Assert.Equal(7, actions.Count);
+            Assert.Contains(actions, b => b.Command == vm.OpenGameResourceCommand);
+            Assert.Contains(actions, b => b.Command == vm.CreateDesktopShortcutCommand);
+            Assert.Contains(actions, b => b.Command == vm.ForceExitGameCommand && !b.IsEffectivelyEnabled);
+            Assert.DoesNotContain(actions, b => b.Command == vm.RepairGameFromMenuCommand);
             Assert.False(view.FindControl<Button>("LaunchGameButton")!.IsEffectivelyVisible);
             Assert.Null(view.FindControl<ComboBox>("PunishChannelPicker"));
             Assert.Equal(4, page.ChannelNames.Count);
@@ -1217,6 +1285,7 @@ public sealed class LauncherPredownloadUiTests
             if (!vm.IsGameMenuOpen) Click(window, menuButton);
             Assert.True(check.IsEffectivelyVisible && check.IsEffectivelyEnabled);
             Click(window, check);
+            Assert.False(vm.IsGameMenuOpen);
             await WaitUntilAsync(() => !page.IsChecking);
             Assert.Equal(6, handler.Requests.Count);
             Assert.EndsWith("/G279/tw/index.json", handler.Requests[^1], StringComparison.Ordinal);

@@ -98,14 +98,15 @@ public sealed partial class SettingsViewModel
             var bootstrap = await OfficialService.RefreshAsync(cts.Token);
             if (cts.IsCancellationRequested) return;
             OfficialInstalledGames.Clear();
-            OfficialLauncherSourceText = LanguageService.Format("Settings.OfficialSource", bootstrap?.SourceDirectory ?? "");
             if (bootstrap is null)
             {
+                OfficialLauncherSourceText = "";
                 OfficialLauncherStatus = LanguageService.Get("Settings.OfficialNotFound");
                 HasOfficialGames = false;
                 return;
             }
 
+            OfficialLauncherSourceText = LanguageService.Format("Settings.OfficialSource", bootstrap.SourceDirectory);
             var found = OfficialService.FindInstalledGames(bootstrap, KuroGame.Waves)
                 .Concat(OfficialService.FindInstalledGames(bootstrap, KuroGame.Punish))
                 .OrderBy(g => g.Game).ThenBy(g => g.Server);
@@ -168,6 +169,8 @@ public sealed partial class SettingsViewModel
         switch (result.Status)
         {
             case OfficialAssociationStatus.Associated:
+                if (item.Game == _selectedGame)
+                    GameRootDir = result.GameDirectory!;
                 OfficialLauncherStatus = LanguageService.Format("Settings.OfficialLinked", item.Title, item.Directory);
                 WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(item.Game, item.Server, result.GameDirectory!));
                 break;

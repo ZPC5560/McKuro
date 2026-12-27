@@ -119,6 +119,48 @@ public sealed class OfficialLauncherP3Tests : IDisposable
         await Task.CompletedTask;
     }
 
+    [Fact]
+    public async Task WavesDiscovery_RespectsSelectedChannelExistingPathsAndAmbiguousInstalls()
+    {
+        var version = CreateOfficialLayout();
+        File.Move(Path.Combine(version, "launcher.exe"), Path.Combine(version, "launcher_main.exe"));
+        var container = Path.GetDirectoryName(version)!;
+        var reader = new OfficialLauncherConfigReader();
+        var locator = new OfficialLauncherLocator(reader, new FakeRegistry(), new FakeProcesses());
+        var settings = new MemorySettings();
+        settings.Current.OfficialLauncherDir = container;
+        var service = new OfficialLauncherService(locator, reader, new OfficialLauncherGameCatalog(GameCatalog.Default), settings);
+
+        string CreateWaves(string name)
+        {
+            var root = Directory.CreateDirectory(Path.Combine(container, name)).FullName;
+            File.WriteAllText(Path.Combine(root, "Wuthering Waves.exe"), "MZ");
+            File.WriteAllText(Path.Combine(root, "launcherDownloadConfig.json"),
+                """{"appId":"10003","state":"","bundles":{"HD":{"version":"4.0.0","state":""}}}""");
+            return root;
+        }
+
+        Assert.Null(await service.FindWavesInstallationAsync());
+        var waves = CreateWaves("Wuthering Waves Game");
+        settings.Current.ServerType = GameServerType.Bilibili;
+        Assert.Null(await service.FindWavesInstallationAsync());
+        settings.Current.ServerType = GameServerType.Unknown;
+        var game = Assert.IsType<OfficialInstalledGame>(await service.FindWavesInstallationAsync());
+        Assert.Equal(waves, game.GameDirectory);
+        Assert.Equal(GameServerType.Official, game.Server);
+        Assert.Equal("4.0.0", game.InstalledVersion);
+        Assert.Equal(0, settings.SaveCount);
+        settings.Current.GameRootDir = Path.Combine(container, "My installation target");
+        Assert.Null(await service.FindWavesInstallationAsync());
+        settings.Current.GameRootDir = "";
+        settings.Current.WavesGameEnabled = false;
+        Assert.Null(await service.FindWavesInstallationAsync());
+        settings.Current.WavesGameEnabled = true;
+        CreateWaves("Second copy");
+        Assert.Null(await service.FindWavesInstallationAsync());
+        Assert.Empty(settings.Current.GameRootDir);
+    }
+
     private string CreateOfficialLayout()
     {
         var versionDir = Path.Combine(_root, "OfficialContainer", "3.2.0.2");

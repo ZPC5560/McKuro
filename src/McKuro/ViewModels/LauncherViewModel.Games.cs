@@ -58,6 +58,7 @@ public sealed partial class LauncherViewModel
         ++_selectionGeneration;
         _selectedGame = game;
         CloseGameMenu();
+        OnPropertyChanged(nameof(CanForceExitGame));
         IsResourceLevelPickerOpen = false;
         IsPackManagerOpen = false;
         OnPropertyChanged();
@@ -90,6 +91,7 @@ public sealed partial class LauncherViewModel
 
     public override void SetPageActive(bool active)
     {
+        if (!active) CloseGameMenu();
         _pageVisible = active;
         Punish.SetPageActive(active && IsPunishSelected);
     }

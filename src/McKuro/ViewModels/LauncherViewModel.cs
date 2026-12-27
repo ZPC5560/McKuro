@@ -826,6 +826,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         Punish.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(Punish.IsInstalling)) NotifyOperationStateChanged();
+            if (args.PropertyName == nameof(Punish.IsPunishLaunching)) OnPropertyChanged(nameof(CanForceExitGame));
             if (args.PropertyName == nameof(Punish.ChannelIndex) && IsPunishSelected)
             {
                 _ = LoadPunishBackgroundAsync(force: true);
@@ -985,6 +986,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 可能让预下载按钮在下载途中重新出现(M36)。
         // 三条异步分支只共用本次导航的数据。每次返回启动页都创建新作用域。
         var refresh = new LauncherRefresh(resolved);
+        if (NativeGameManagementSupported && !IsOperationRunning && string.IsNullOrWhiteSpace(s.GameRootDir))
+        {
+            _ = LocateWavesInstallationAsync();
+        }
         if (IsInstalled && !IsOperationRunning)
         {
             _ = CheckUpdateSilentlyAsync(refresh);
@@ -996,6 +1001,31 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 「补全资源」入口:若当前是精简安装(可选分组缺失),进页就把入口点亮。
         // 与检查更新并行发起,不阻塞进页。
         _ = RefreshTopUpStateCoreAsync(refresh);
+    }
+
+    private async Task LocateWavesInstallationAsync()
+    {
+        var settings = AppServices.Settings.Current;
+        var launcherDir = settings.OfficialLauncherDir;
+        // 无头测试只能关联用例显式提供的安装目录，避免更新器接触本机游戏。
+        if (App.HeadlessTestMode && string.IsNullOrWhiteSpace(launcherDir)) return;
+        var server = settings.ServerType;
+        var generation = _selectionGeneration;
+        var service = AppServices.OfficialLauncher;
+        try
+        {
+            var game = await Task.Run(() => service.FindWavesInstallationAsync());
+            if (game is null || generation != _selectionGeneration || !_pageVisible || IsOperationRunning
+                || !settings.WavesGameEnabled || settings.ServerType != server || settings.OfficialLauncherDir != launcherDir
+                || !string.IsNullOrWhiteSpace(settings.GameRootDir)) return;
+            var result = service.AssociateDirectory(KuroGame.Waves, game.Server, game.GameDirectory);
+            if (result.Status == OfficialAssociationStatus.Associated)
+                OnGameDirectoryChanged(game.GameDirectory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
     }
 
     /// <summary>
@@ -2257,23 +2287,23 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private void OpenGameFolder()
     {
-        if (IsPunishSelected) return;
-        if (!NativeGameManagementSupported)
+        CloseGameMenu();
+        if (!IsPunishSelected && !NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
             return;
         }
-        var root = AppServices.Paths.GameRootDir;
+        var root = IsPunishSelected ? Punish.GameRootDir : AppServices.Paths.GameRootDir;
         if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
         {
             if (!AppServices.OpenInFileManager(root))
             {
-                StatusText = LanguageService.Format("Launcher.OpenDirFailed");
+                SetMenuStatus(LanguageService.Format("Launcher.OpenDirFailed"));
             }
         }
         else
         {
-            StatusText = LanguageService.Format("Launcher.NoGameDir");
+            SetMenuStatus(LanguageService.Format("Launcher.NoGameDir"));
         }
     }
 

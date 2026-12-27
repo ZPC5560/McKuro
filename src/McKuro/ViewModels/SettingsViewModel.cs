@@ -80,9 +80,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public bool BothGamesEnabled => WavesGameEnabled && PunishGameEnabled;
     public string SettingsGameName => LanguageService.Get(IsPunishSelected ? "Settings.GameAvailability.Punish" : "Settings.GameAvailability.Waves");
-    public string ServerDescription => LanguageService.Get(IsPunishSelected ? "Settings.PunishServerDesc" : "Settings.Server.Desc");
     public string ArgsPlaceholder => LanguageService.Get(IsPunishSelected ? "Launch.PunishArgs" : "Launch.CustomArgs.Placeholder");
-    public string LaunchDescription => LanguageService.Get(IsPunishSelected ? "Settings.PunishLaunchDesc" : "Settings.LaunchArgs.Desc");
     public string ExePlaceholder => LanguageService.Get(IsPunishSelected ? "Launch.PunishExe" : "Launch.ExeName.Placeholder");
     public string LoginDescription => LanguageService.Get(IsPunishSelected ? "Notif.PunishLoginDesc" : "Notif.LoginToggleDesc");
     public IEnumerable<OfficialGameCardViewModel> VisibleOfficialGames => OfficialInstalledGames.Where(item => item.Game == _selectedGame);
@@ -171,9 +169,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowPackageTypeOptions));
         OnPropertyChanged(nameof(GameContextTitle));
         OnPropertyChanged(nameof(SettingsGameName));
-        OnPropertyChanged(nameof(ServerDescription));
         OnPropertyChanged(nameof(ArgsPlaceholder));
-        OnPropertyChanged(nameof(LaunchDescription));
         OnPropertyChanged(nameof(ExePlaceholder));
         OnPropertyChanged(nameof(LoginDescription));
         OnPropertyChanged(nameof(VisibleOfficialGames));
@@ -198,6 +194,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         if (_syncingGameSettings) return;
         var profile = AppServices.Settings.Current.ForGame(_selectedGame);
+        if (profile.GameRootDir == value) return;
         profile.GameRootDir = value;
         AppServices.Settings.Save();
     }
@@ -340,6 +337,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// </summary>
     public override void OnNavigatedTo()
     {
+        GameRootDir = AppServices.Settings.Current.ForGame(_selectedGame).GameRootDir;
         RefreshOfficialLauncherOnEntry();
         // 更新包占用按需重算:目录内容只在下载/安装/清理时变化,进页刷新一次即可,
         // 不必常驻轮询(单次枚举最多几百个文件 + 几次 syscall)。
@@ -1869,6 +1867,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var profile = AppServices.Settings.Current.ForGame(KuroGame.Punish);
             WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(
                 KuroGame.Punish, profile.ServerType, ""));
+        }
+        else
+        {
+            WeakReferenceMessenger.Default.Send(new GameDirectoryChangedMessage(GameRootDir));
         }
     }
 

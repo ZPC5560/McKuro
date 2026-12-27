@@ -28,6 +28,7 @@
                             Padding="2" Background="{DynamicResource McKuroGlassFillStrong}">
                         <Border CornerRadius="10" ClipToBounds="True" Background="{TemplateBinding Background}">
                             <Panel>
+                                <Image Source="{TemplateBinding Tag}" Stretch="UniformToFill" />
                                 <Border>
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0%,25%" EndPoint="0%,100%">
@@ -118,11 +119,11 @@
                         <Grid x:Name="HomeGameCards" ColumnDefinitions="*,*" Margin="0,0,-10,30"
                               IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AreBothGamesEnabled}">
                             <Button x:Name="GameSwitchWavesButton" Classes="gameCard" Classes.active="{Binding !IsPunishHomeSelected}"
-                                    Background="{StaticResource WavesArt}" Content="{loc:Localize Key=Launcher.Punish.WavesLabel}"
+                                    Background="{StaticResource WavesArt}" Tag="{Binding Wallpaper.WavesImage}" Content="{loc:Localize Key=Launcher.Punish.WavesLabel}"
                                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SwitchGameCommand}" CommandParameter="Waves"
                                     AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToWaves}" />
                             <Button x:Name="GameSwitchPunishButton" Grid.Column="1" Classes="gameCard" Classes.active="{Binding IsPunishHomeSelected}"
-                                    Background="{StaticResource PunishArt}" Content="{loc:Localize Key=Launcher.Punish.Name}"
+                                    Background="{StaticResource PunishArt}" Tag="{Binding Wallpaper.PunishImage}" Content="{loc:Localize Key=Launcher.Punish.Name}"
                                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SwitchGameCommand}" CommandParameter="Punish"
                                     AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}" />
                             <Border x:Name="SelectionFrame" Margin="0,0,10,0" CornerRadius="14" BorderThickness="2"

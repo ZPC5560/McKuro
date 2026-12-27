@@ -321,6 +321,48 @@ public sealed class UnifiedGameSwitcherTests
     }
 
     [AvaloniaFact]
+    public void RedeemCodes_OnlyAvailableForWaves_RestoresTheOriginalNavigationItem()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var previous = (settings.SelectedGame, settings.WavesGameEnabled, settings.PunishGameEnabled);
+        settings.SelectedGame = 0;
+        settings.WavesGameEnabled = settings.PunishGameEnabled = true;
+        var messenger = new WeakReferenceMessenger();
+        var shell = new MainWindowViewModel(messenger);
+        var window = new MainWindow { DataContext = shell, Width = 900, Height = 640 };
+        try
+        {
+            window.Show();
+            var codes = shell.NavigationItems.Single(n => n.Key == NavigationKeys.RedeemCodes);
+            var index = shell.NavigationItems.IndexOf(codes);
+            shell.NavigateTo(codes);
+            shell.SwitchGlobalGame(KuroGame.Punish);
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(codes, shell.NavigationItems);
+            Assert.IsType<HomeViewModel>(shell.CurrentPage);
+            Assert.Equal(NavigationKeys.Home, shell.SelectedNavigationItem!.Key);
+            shell.NavigateToKey(NavigationKeys.Settings);
+            shell.NavigateToKey(NavigationKeys.RedeemCodes);
+            messenger.Send(new NavigationRequestedMessage(NavigationKeys.RedeemCodes));
+            Assert.IsType<SettingsViewModel>(shell.CurrentPage);
+            var startup = new MainWindowViewModel(new WeakReferenceMessenger());
+            Assert.DoesNotContain(startup.NavigationItems, n => n.Key == NavigationKeys.RedeemCodes);
+            shell.SwitchGlobalGame(KuroGame.Waves);
+            Assert.Same(codes, shell.NavigationItems[index]);
+            Assert.IsType<SettingsViewModel>(shell.CurrentPage);
+            shell.NavigateToKey(NavigationKeys.RedeemCodes);
+            Assert.IsType<RedemptionCodeViewModel>(shell.CurrentPage);
+        }
+        finally
+        {
+            window.Close();
+            (settings.SelectedGame, settings.WavesGameEnabled, settings.PunishGameEnabled) = previous;
+            AppServices.Settings.Save();
+        }
+    }
+
+    [AvaloniaFact]
     public void AccountSwitch_ClearsSmsAndShowsOnlyTheSelectedGamesLogins()
     {
         EnsureInit();

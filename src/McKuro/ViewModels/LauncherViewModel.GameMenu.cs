@@ -16,6 +16,42 @@ public sealed partial class LauncherViewModel
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     private bool _isGameMenuOpen;
 
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    private bool _isPunishVersionOpen;
+
+    partial void OnIsGameMenuOpenChanged(bool value)
+    {
+        if (!value) IsPunishVersionOpen = false;
+    }
+
+    [RelayCommand]
+    private void TogglePunishVersion()
+    {
+        if (IsGameMenuOpen && IsPunishSelected) IsPunishVersionOpen = !IsPunishVersionOpen;
+    }
+
+    [RelayCommand]
+    private async Task CheckPunishFromMenuAsync()
+    {
+        if (!IsPunishSelected || !Punish.CanCheck) return;
+        CloseGameMenu();
+        await Punish.CheckCommand.ExecuteAsync(null);
+    }
+
+    [RelayCommand]
+    private async Task BrowsePunishFromMenuAsync()
+    {
+        if (!IsPunishSelected || !Punish.CanCheck) return;
+        CloseGameMenu();
+        await Punish.BrowseCommand.ExecuteAsync(null);
+    }
+
+    private void SetMenuStatus(string text)
+    {
+        if (IsPunishSelected) Punish.Status = text;
+        else StatusText = text;
+    }
+
     /// <summary>切换左侧功能菜单。</summary>
     [RelayCommand]
     private void ToggleGameMenu() => IsGameMenuOpen = !IsGameMenuOpen;
@@ -71,9 +107,8 @@ public sealed partial class LauncherViewModel
     [RelayCommand]
     private async Task OpenGameResourceAsync()
     {
-        if (IsPunishSelected) return;
         CloseGameMenu();
-        if (!NativeGameManagementSupported)
+        if (!IsPunishSelected && !NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
             return;
@@ -81,64 +116,70 @@ public sealed partial class LauncherViewModel
 
         var owner = (Avalonia.Application.Current?.ApplicationLifetime
             as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        await McKuro.Views.GameResourceWindow.ShowAsync(owner, AppServices.Paths.GameRootDir);
+        await McKuro.Views.GameResourceWindow.ShowAsync(owner, IsPunishSelected ? Punish.GameRootDir : AppServices.Paths.GameRootDir);
     }
 
     /// <summary>创建桌面快捷方式(指向启动器自身)。</summary>
     [RelayCommand]
     private void CreateDesktopShortcut()
     {
-        if (IsPunishSelected) return;
         CloseGameMenu();
         if (!DesktopShortcutService.IsSupported)
         {
-            StatusText = LanguageService.Format("Launcher.ShortcutUnsupported");
+            SetMenuStatus(LanguageService.Format("Launcher.ShortcutUnsupported"));
             return;
         }
 
         var exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
         {
-            StatusText = LanguageService.Format("Launcher.ShortcutFailed");
+            SetMenuStatus(LanguageService.Format("Launcher.ShortcutFailed"));
             return;
         }
 
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (string.IsNullOrEmpty(desktop))
         {
-            StatusText = LanguageService.Format("Launcher.ShortcutFailed");
+            SetMenuStatus(LanguageService.Format("Launcher.ShortcutFailed"));
             return;
         }
 
-        var name = LanguageService.Format("Launcher.ShortcutName");
+        var name = LanguageService.Format(IsPunishSelected ? "Launcher.Punish.ShortcutName" : "Launcher.ShortcutName");
         var path = Path.Combine(desktop, name + ".lnk");
         var created = DesktopShortcutService.CreateShortcut(
             path,
             exe,
             workingDir: Path.GetDirectoryName(exe),
+            arguments: IsPunishSelected ? "--game=punish" : "--game=waves",
             description: name);
 
         // 成功 = 一次性结论(用户已经拿到快捷方式,不需要再做什么)→ 自动消失;
         // 失败要常驻,让用户看见"为什么没建成"。
         if (created is not null)
         {
-            SetTransientStatus(LanguageService.Format("Launcher.ShortcutCreated"));
+            var message = LanguageService.Get("Launcher.ShortcutCreated");
+            if (IsPunishSelected) Punish.Status = message;
+            else SetTransientStatus(message);
         }
         else
         {
-            StatusText = LanguageService.Format("Launcher.ShortcutFailed");
+            SetMenuStatus(LanguageService.Format("Launcher.ShortcutFailed"));
         }
     }
 
     /// <summary>游戏是否正在运行(决定「强制退出游戏」是否可用)。</summary>
-    public bool CanForceExitGame => GameMonitor.State != GameSessionState.Idle;
+    public bool CanForceExitGame => IsPunishSelected ? Punish.IsPunishLaunching : GameMonitor.State != GameSessionState.Idle;
 
     /// <summary>强制退出游戏(结束游戏进程)。</summary>
     [RelayCommand]
     private void ForceExitGame()
     {
-        if (IsPunishSelected) return;
         CloseGameMenu();
+        if (IsPunishSelected)
+        {
+            Punish.ForceExit();
+            return;
+        }
         if (!CanForceExitGame)
         {
             StatusText = LanguageService.Format("Launcher.NoGameRunning");

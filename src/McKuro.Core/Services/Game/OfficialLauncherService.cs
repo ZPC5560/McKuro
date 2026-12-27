@@ -116,6 +116,20 @@ public sealed class OfficialLauncherService
         return results;
     }
 
+    public async Task<OfficialInstalledGame?> FindWavesInstallationAsync(CancellationToken ct = default)
+    {
+        var settings = _settings.Current;
+        if (!settings.WavesGameEnabled || !string.IsNullOrWhiteSpace(settings.GameRootDir)) return null;
+        var server = settings.ServerType;
+        var bootstrap = await _locator.LocateAsync(settings.OfficialLauncherDir,
+            [settings.ForGame(KuroGame.Punish).GameRootDir], ct).ConfigureAwait(false);
+        if (bootstrap is null) return null;
+
+        var matches = FindInstalledGames(bootstrap, KuroGame.Waves)
+            .Where(game => server == GameServerType.Unknown || game.Server == server).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
     /// <summary>
     /// 把已从官方启动器核实出的游戏目录关联到 McKuro 对应游戏与渠道设置。
     /// 关联前再次现场核验：目录内主程序 + launcherDownloadConfig.json 的 appId 匹配该渠道 resId 且无瞬态状态。

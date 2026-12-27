@@ -36,12 +36,22 @@ public sealed class WindowsOfficialLauncherRegistrySource : IOfficialLauncherReg
         try
         {
             using var baseKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\kurogame\KRLauncher", false);
-            if (baseKey is null) return result;
-            foreach (var name in baseKey.GetSubKeyNames())
+            foreach (var name in baseKey?.GetSubKeyNames() ?? [])
             {
-                using var sub = baseKey.OpenSubKey(name, false);
+                using var sub = baseKey!.OpenSubKey(name, false);
                 if (sub?.GetValue("SingleLauncherInstallPath") is string path && path.Length is > 2 and < 512
                     && Path.IsPathFullyQualified(path)) result.Add(path);
+            }
+
+            // 统一启动器可能只登记在系统卸载项，InstallLocation 为空，DisplayIcon 指向 launcher.exe。
+            const string uninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\KRInstall KuroGames Launcher";
+            foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry32, Microsoft.Win32.RegistryView.Registry64 })
+            {
+                using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, view);
+                using var entry = machine.OpenSubKey(uninstallKey);
+                if (entry?.GetValue("DisplayIcon") is string icon && Path.IsPathFullyQualified(icon)
+                    && string.Equals(Path.GetFileName(icon), "launcher.exe", StringComparison.OrdinalIgnoreCase)
+                    && Path.GetDirectoryName(icon) is { } directory) result.Add(directory);
             }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
@@ -312,7 +322,8 @@ public sealed class OfficialLauncherLocator(
     private static bool TryGetParentContainer(string sourceDir, out string container)
     {
         container = "";
-        if (!File.Exists(Path.Combine(sourceDir, "launcher.exe"))) return false;
+        if (!File.Exists(Path.Combine(sourceDir, "launcher.exe"))
+            && !File.Exists(Path.Combine(sourceDir, "launcher_main.exe"))) return false;
         var parent = Directory.GetParent(sourceDir);
         if (parent is null || IsReparse(parent.FullName)) return false;
         if (File.Exists(Path.Combine(parent.FullName, "launcher.exe")))

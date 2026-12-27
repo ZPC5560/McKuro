@@ -258,26 +258,46 @@
                                 HorizontalAlignment="Left" VerticalAlignment="Top"
                                 IsVisible="{Binding IsGameMenuOpen}">
                             <Panel>
-                            <StackPanel Spacing="2" Margin="6" IsVisible="{Binding !IsPunishSelected}">
-                                <!-- 长操作(下载/修复/画质切换/检查中)进行时禁用:与 VM 的统一操作门同一判据 -->
-                                <Button Classes="menuItem" Command="{Binding CheckGameUpdateCommand}"
-                                        IsEnabled="{Binding CanStartOperation}">
-                                    <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckUpdate}" FontSize="12" />
-                                </Button>
-                                <!-- 外部渠道(官方启动器)更新后版本记录滞后:手动指定本地实际版本 -->
-                                <Button Classes="menuItem" Command="{Binding SelectVersionCommand}"
-                                        IsEnabled="{Binding CanStartInstalledOperation}">
-                                    <TextBlock Text="{loc:Localize Key=Launcher.Menu.SelectVersion}" FontSize="12" />
-                                </Button>
-                                <Button Classes="menuItem" Command="{Binding RepairGameFromMenuCommand}"
-                                        IsEnabled="{Binding CanStartInstalledOperation}">
-                                    <TextBlock Text="{loc:Localize Key=Launcher.Menu.Repair}" FontSize="12" />
-                                </Button>
-                                <!-- 手动体积自检:每次断连/修复都会留下备份与半成品,给用户一个随时可用的入口 -->
-                                <Button Classes="menuItem" Command="{Binding CheckResidueFromMenuCommand}"
-                                        IsEnabled="{Binding CanStartInstalledOperation}">
-                                    <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckResidue}" FontSize="12" />
-                                </Button>
+                            <StackPanel Spacing="2" Margin="6" IsVisible="{Binding !IsPunishVersionOpen}">
+                                <StackPanel Spacing="2" IsVisible="{Binding !IsPunishSelected}">
+                                    <!-- 长操作(下载/修复/画质切换/检查中)进行时禁用:与 VM 的统一操作门同一判据 -->
+                                    <Button Classes="menuItem" Command="{Binding CheckGameUpdateCommand}"
+                                            IsEnabled="{Binding CanStartOperation}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckUpdate}" FontSize="12" />
+                                    </Button>
+                                    <!-- 外部渠道(官方启动器)更新后版本记录滞后:手动指定本地实际版本 -->
+                                    <Button Classes="menuItem" Command="{Binding SelectVersionCommand}"
+                                            IsEnabled="{Binding CanStartInstalledOperation}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.SelectVersion}" FontSize="12" />
+                                    </Button>
+                                    <Button Classes="menuItem" Command="{Binding RepairGameFromMenuCommand}"
+                                            IsEnabled="{Binding CanStartInstalledOperation}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.Repair}" FontSize="12" />
+                                    </Button>
+                                    <!-- 手动体积自检:每次断连/修复都会留下备份与半成品,给用户一个随时可用的入口 -->
+                                    <Button Classes="menuItem" Command="{Binding CheckResidueFromMenuCommand}"
+                                            IsEnabled="{Binding CanStartInstalledOperation}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckResidue}" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Spacing="2" IsVisible="{Binding IsPunishSelected}">
+                                    <Button x:Name="PunishCheckButton" Classes="menuItem" Command="{Binding CheckPunishFromMenuCommand}"
+                                            IsEnabled="{Binding Punish.CanCheck}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckUpdate}" FontSize="12" />
+                                    </Button>
+                                    <Button x:Name="PunishVersionButton" Classes="menuItem" Command="{Binding TogglePunishVersionCommand}">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="{loc:Localize Key=Launcher.Menu.VersionInfo}" FontSize="12" />
+                                            <ic:FluentIcon Grid.Column="1" Icon="ChevronRight" IconSize="Size12" Margin="8,0,0,0" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Classes="menuItem" Command="{Binding BrowsePunishFromMenuCommand}" IsEnabled="{Binding Punish.CanCheck}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.Locate}" FontSize="12" />
+                                    </Button>
+                                    <Button Classes="menuItem" Command="{Binding OpenGameFolderCommand}" IsEnabled="{Binding Punish.HasDirectory}">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Resource.OpenFolder}" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
                                 <!-- 游戏资源:分类体积(同心圆)+ 设备信息。
                                      与上面的"检查重复文件"是一对——那个负责清理,这个负责看清"到底占在哪"。
                                      不绑 CanStartInstalledOperation:没装游戏时也要能点开,
@@ -293,14 +313,25 @@
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.ForceExit}" FontSize="12" />
                                 </Button>
                             </StackPanel>
-                            <StackPanel Spacing="6" Margin="10" IsVisible="{Binding IsPunishSelected}">
-                                <TextBlock Text="{Binding Punish.SelectedChannelName}" FontSize="13" FontWeight="SemiBold" />
-                                <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" Foreground="{DynamicResource SemiColorText2}" FontSize="11" />
-                                <TextBlock Text="{Binding Punish.LocalVersion}" FontSize="14" FontWeight="SemiBold" />
-                                <TextBlock Text="{loc:Localize Key=Launcher.ServerVersion}" Foreground="{DynamicResource SemiColorText2}" FontSize="11" />
-                                <TextBlock x:Name="PunishServerVersion" Text="{Binding Punish.ServerVersion}" FontSize="14" FontWeight="SemiBold" />
-                                <Button x:Name="PunishCheckButton" Classes="menuItem" Content="{loc:Localize Key=Common.CheckUpdate}"
-                                        IsEnabled="{Binding Punish.CanCheck}" Command="{Binding Punish.CheckCommand}" />
+                            <StackPanel Spacing="6" Margin="6" MaxWidth="210" IsVisible="{Binding IsPunishVersionOpen}">
+                                <Button x:Name="PunishVersionBack" Classes="menuItem" Command="{Binding TogglePunishVersionCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <ic:FluentIcon Icon="ChevronLeft" IconSize="Size12" VerticalAlignment="Center" />
+                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.VersionInfo}" FontSize="12" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel Spacing="8" Margin="12,0,12,10">
+                                    <TextBlock Text="{Binding Punish.SelectedChannelName}" FontSize="12" />
+                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                                        <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" FontSize="12" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Punish.LocalVersion}" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBlock Grid.Row="1" Text="{loc:Localize Key=Launcher.ServerVersion}" FontSize="12" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="PunishServerVersion" Grid.Row="1" Grid.Column="1" Text="{Binding Punish.ServerVersion}" FontSize="12" FontWeight="SemiBold" />
+                                    </Grid>
+                                    <TextBlock x:Name="PunishRecordSource" Text="{Binding Punish.RecordSourceText}" FontSize="12"
+                                               IsVisible="{Binding Punish.RecordSourceText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                               Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
+                                </StackPanel>
                             </StackPanel>
                             </Panel>
                         </Border>
@@ -800,9 +831,6 @@
                               Margin="0,0,0,8" MaxHeight="310" MaxWidth="430" IsVisible="{Binding IsPunishSelected}"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="8">
-                        <TextBlock x:Name="PunishRecordSource" Text="{Binding Punish.RecordSourceText}"
-                                   IsVisible="{Binding Punish.RecordSourceText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                   Foreground="{DynamicResource McKuroTextOnVideo}" controls:VideoTextChrome.Shadow="True" FontSize="12" />
                         <Border Classes="mcPanel" Padding="14" IsVisible="{Binding Punish.ShowUpdatePreview}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"
                                   RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
