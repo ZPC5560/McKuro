@@ -125,29 +125,29 @@ public sealed partial class LauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowStatusBar));
     }
 
-    [ObservableProperty]
-    private string _gameVersionText = LanguageService.Format("Launcher.NotDetected");
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
+    private string? _wavesInstalledVersion;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
     private string _serverVersionText = "-";
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
     private string _installStateText = LanguageService.Format("Launcher.NotInstalledShort");
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
     private string _predownloadStateText = "";
 
     [ObservableProperty]
     private bool _isInstalled;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
     private bool _hasUpdate;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
     private bool _hasPredownload;
 
     /// <summary>预下载已完成:以独立的只读图标代替下载按钮,等待官方开放更新。</summary>
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(VersionCard))]
     private bool _predownloadCompleted;
 
     [ObservableProperty]
@@ -459,6 +459,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     /// <summary>最近一次检查更新拿到的分级预载信息(供预下载弹窗使用);无预载时为 null。</summary>
     private PredownloadInfo? _predownloadInfo;
+    private string? _predownloadVersion;
 
     /// <summary>
     /// 用户最近一次选择的预下载规格(默认全量,与官方"未获测试资格默认全量"一致)。
@@ -825,6 +826,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             NativeGameManagementSupported ? AppServices.PunishInstaller : null);
         Punish.PropertyChanged += (_, args) =>
         {
+            if (args.PropertyName == nameof(Punish.VersionCard) && IsPunishSelected) OnPropertyChanged(nameof(VersionCard));
             if (args.PropertyName == nameof(Punish.IsInstalling)) NotifyOperationStateChanged();
             if (args.PropertyName == nameof(Punish.IsPunishLaunching)) OnPropertyChanged(nameof(CanForceExitGame));
             if (args.PropertyName == nameof(Punish.ChannelIndex) && IsPunishSelected)
@@ -1306,7 +1308,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             PredownloadCompleted = false;
             ServerVersionText = "-";
             PredownloadStateText = "";
-            GameVersionText = LanguageService.Format("Launcher.PlatformUnsupported");
+            WavesInstalledVersion = null;
             InstallStateText = PlatformGameNotice;
             // 作废仍在后台跑的组件探测,免得它回来后把文案写回去
             _graphicsRequestId++;
@@ -1321,7 +1323,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 判为未安装后,按钮回到「下载安装」,InstallAsync 会复用已下文件继续(下载器按 .part 续传)。
         var installIncomplete = _gameUpdater.HasIncompleteInstall();
         IsInstalled = paths.IsGameInstalled && !installIncomplete;
-        GameVersionText = IsInstalled ? LanguageService.Format("Launcher.Installed") : LanguageService.Format("Launcher.NotInstalledShort");
+        WavesInstalledVersion = IsInstalled ? _gameUpdater.GetInstalledVersion() : null;
         // 三种状态的文案:已装 / 上次没装完(说明会续传,避免用户以为要从头下几十 GB) / 从未安装
         InstallStateText = IsInstalled
             ? LanguageService.Format("Launcher.GameReady")
@@ -1452,6 +1454,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             {
                 // 检查失败:清除旧的有更新横幅,避免残留误导
                 HasUpdate = false;
+                HasPredownload = false;
                 if (interactive)
                 {
                     StatusText = result.Message ?? LanguageService.Format("Launcher.CheckFailed");
@@ -1461,13 +1464,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
             ServerVersionText = result.ServerVersion ?? "-";
             // 本地版本(对齐 Haiyu 的 DisplayVersion)
-            GameVersionText = result.InstalledVersion is { Length: > 0 }
-                ? $"v{result.InstalledVersion}"
-                : (result.NotInstalled ? LanguageService.Format("Launcher.NotInstalledShort") : LanguageService.Format("Launcher.Installed"));
+            WavesInstalledVersion = result.InstalledVersion;
             HasUpdate = result.HasUpdate;
             // 官方缓存和本次下载共用完成图标,不复用可启动下载的按钮。
             PredownloadInstalledBytes = result.PredownloadInfo?.InstalledSize.For(result.CompletedSpec);
             PredownloadCompleted = result.PredownloadCompleted;
+            _predownloadVersion = result.PredownloadVersion;
             HasPredownload = result.HasPredownload;
             PredownloadStateText = result.PredownloadSyncError ?? (result.PredownloadCompleted
                 ? LanguageService.Format("Launcher.PredownloadDoneHint")
@@ -2071,7 +2073,6 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // 预选"当前本地记录"。_lastCheck 可能为 null(首次检查还没跑完/上次检查失败),
             // 这时直接问 Core 要权威的 InstalledVersion,而不是放任下拉落到列表第一项
             // (= 服务端最新版):用户随手点「选定版本」就会把磁盘上根本没有的版本写成已装版本。
-            // 注意不能从 GameVersionText 反推 —— 未装/未知时那里放的是本地化文案(如「已安装」),不是版本号。
             var selection = _selectionGeneration;
             var installed = _lastCheck?.InstalledVersion
                 ?? (await _gameUpdater.CheckUpdateAsync(ServerType)).InstalledVersion;
@@ -2094,7 +2095,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 StatusText = LanguageService.Format("Launcher.VersionSetInvalid");
                 return;
             }
-            GameVersionText = $"v{version}";
+            WavesInstalledVersion = version;
             if (verify)
             {
                 await RepairGameAsync();

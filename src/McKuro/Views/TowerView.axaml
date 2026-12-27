@@ -205,6 +205,8 @@
                     <TextBlock Text="{Binding PageTitle}" FontSize="24" FontWeight="Bold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding PunishChallengeStatus}" FontSize="12" IsVisible="{Binding IsPunishSelected}"
+                               Foreground="{DynamicResource SemiColorText2}" />
                     <TextBlock Text="{Binding StatusText}" FontSize="12" IsVisible="{Binding !IsPunishSelected}"
                                Foreground="{DynamicResource SemiColorText2}" />
                 </StackPanel>
@@ -213,6 +215,8 @@
                 <!-- 「更新于 HH:mm:ss」:分数没变时也能确认页面确实在刷新。
                      页面自身会进页刷新 / 可见时每 20 秒拉一次 refreshData 再取数 / 切回窗口刷新,
                      不提供手动刷新按钮(刷新是自动的,用户不需要按)。 -->
+                <Button Content="{loc:Localize Key=Common.Refresh}" Command="{Binding RefreshRecordCommand}"
+                        IsVisible="{Binding HasRecordRole}" MinHeight="36" />
                 <TextBlock Text="{Binding LastRefreshText}" FontSize="12" IsVisible="{Binding !IsPunishSelected}"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource SemiColorText3}" />
@@ -1250,49 +1254,44 @@
         </TabControl>
 
         <!-- 战双本期战绩 -->
-        <ScrollViewer Grid.Row="1" IsVisible="{Binding IsPunishSelected}" Margin="8" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="12">
-            <StackPanel Spacing="4">
-                <TextBlock Text="{Binding PunishChallengeStatus}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding PunishExploreStatus}" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SemiColorText2}" />
-            </StackPanel>
-                <Border Background="{DynamicResource McKuroGlassFillStrong}" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="18,14" IsVisible="{Binding HasRecordRole}"
-                        BorderThickness="1" BorderBrush="{DynamicResource McKuroGlassStroke}">
-                    <StackPanel Spacing="12">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="{loc:Localize Key=Punish.RecordTitle}" FontWeight="SemiBold"
-                                       FontSize="17" VerticalAlignment="Center" />
-                            <Button Grid.Column="1" Content="{loc:Localize Key=Common.Refresh}" MinHeight="44"
-                                    Command="{Binding RefreshRecordCommand}" />
-                        </Grid>
-                        <TabControl SelectedIndex="{Binding RecordTab, Mode=TwoWay}" Padding="0" Background="Transparent">
-                            <TabItem Header="{loc:Localize Key=Punish.BossSingle}" />
-                            <TabItem Header="{loc:Localize Key=Punish.Arena}" />
-                            <TabItem Header="{loc:Localize Key=Punish.Transfinite}" />
-                            <TabItem Header="{loc:Localize Key=Punish.Stronghold}" />
-                        </TabControl>
-                        <TextBlock Text="{Binding RecordStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}"
-                                   IsVisible="{Binding RecordStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <ItemsControl ItemsSource="{Binding RecordRows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:PunishInfoRow">
-                                    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource McKuroGlassStroke}" Padding="0,10">
-                                        <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="10">
-                                            <controls:AsyncImage ImageUrl="{Binding ImageUrl}" Width="36" Height="36" DecodeWidth="80"
-                                                                 IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="2" Text="{Binding Value}" VerticalAlignment="Center" FontWeight="SemiBold"
-                                                       TextWrapping="Wrap" TextAlignment="Right" />
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-          </StackPanel>
-        </ScrollViewer>
+        <Grid Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding IsPunishSelected}">
+            <TabControl x:Name="PunishRecordTabs" SelectedIndex="{Binding RecordTab, Mode=TwoWay}"
+                        Padding="0" Background="Transparent" FontSize="13">
+                <TabItem Header="{loc:Localize Key=Punish.BossSingle}" />
+                <TabItem Header="{loc:Localize Key=Punish.Arena}" />
+                <TabItem Header="{loc:Localize Key=Punish.Transfinite}" />
+                <TabItem Header="{loc:Localize Key=Punish.Stronghold}" />
+            </TabControl>
+            <ScrollViewer Grid.Row="1" Margin="8" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="12">
+                    <Border Background="{DynamicResource McKuroGlassFillStrong}" CornerRadius="{StaticResource McKuroCornerRadius}"
+                            Padding="18,14" IsVisible="{Binding HasRecordRole}" BorderThickness="1" BorderBrush="{DynamicResource McKuroGlassStroke}">
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="{loc:Localize Key=Punish.RecordTitle}" FontWeight="SemiBold" FontSize="17" />
+                            <TextBlock Text="{Binding RecordStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}"
+                                       IsVisible="{Binding RecordStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            <ItemsControl ItemsSource="{Binding RecordRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PunishInfoRow">
+                                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource McKuroGlassStroke}" Padding="0,10">
+                                            <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="10">
+                                                <controls:AsyncImage ImageUrl="{Binding ImageUrl}" Width="36" Height="36" DecodeWidth="80"
+                                                                     IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Value}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                           TextWrapping="Wrap" TextAlignment="Right" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="{Binding PunishExploreStatus}" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource SemiColorText2}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
 
         <!-- 空/未登录状态 -->
         <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"

@@ -141,6 +141,7 @@ public sealed class LauncherPredownloadUiTests
              "deleteFiles":[],"zipInfos":[{"dest":"0.krzip","entries":[{{Exe}}]}]}
             """;
         internal bool UseArchive { get; set; }
+        internal string Predownload { get; set; } = "null";
         private string Patch => UseArchive ? ArchivePatch : GroupPatch;
 
         internal int IndexCount;
@@ -170,6 +171,7 @@ public sealed class LauncherPredownloadUiTests
                 return Ok($$$"""
                     {"cdnList":[{"url":"https://zspms-alicdn-gamestarter.kurogame.com/","P":1}],
                      "config":{"keyFileCheckList":["PGR.exe"]},"bundles":{"default":{"resourcePacks":["default"]}},
+                     "predownload":{{{Predownload}}},
                      "resourcePacks":{"default":{"version":"7.0.0","size":{{{ExtraSize + 3}}},"unCompressSize":{{{ExtraSize + 3}}},
                        "indexFile":"{{{Prefix}}}indexFile.json","indexFileMd5":"{{{Hash(Full)}}}",
                        "baseUrl":"launcher/game/G148/10003/7.0.0/b/zip/","patchType":"patch",
@@ -492,28 +494,25 @@ public sealed class LauncherPredownloadUiTests
             .Where(s => s.Contains("可能要求修复", StringComparison.Ordinal) || s.Contains("may ask you to repair", StringComparison.Ordinal));
 
     [AvaloniaFact]
-    public async Task PunishReceipt_OnlyShowsSourceInsideVersionDetails()
+    public async Task PunishReceipt_ShowsUpdateCardWithoutVersionMenu()
     {
         var language = LanguageService.Current;
         try
         {
             await using var ui = new CopyUi(withInstaller: false, receipt: true, language: "en-US");
             await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
-            var record = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
-            Assert.False(record.IsEffectivelyVisible);
+            Assert.Null(ui.View.FindControl<TextBlock>("PunishRecordSource"));
+            Assert.True(ui.View.FindControl<Border>("LauncherVersionCard")!.IsEffectivelyVisible);
+            Assert.Equal("7.0.0", ui.Launcher.VersionCard!.Target);
             Assert.Empty(LocateNotices(ui.View));
             Click(ui.Window, ui.View.FindControl<Button>("LauncherMenuButton")!);
-            Assert.False(record.IsEffectivelyVisible);
+            Assert.Null(ui.View.FindControl<Button>("PunishVersionButton"));
             Assert.False(ui.View.FindControl<Button>("PunishLaunchButton")!.IsEffectivelyVisible);
             Assert.False(ui.View.FindControl<Button>("PunishPrepareButton")!.IsEffectivelyVisible);
             Assert.DoesNotContain(ui.View.GetVisualDescendants().OfType<Button>(),
                 b => b.IsEffectivelyVisible && (b.Command == ui.Launcher.CreateDesktopShortcutCommand
                     || b.Command == ui.Launcher.ForceExitGameCommand));
-            Click(ui.Window, ui.View.FindControl<Button>("PunishVersionButton")!);
-            Assert.True(record.IsEffectivelyVisible);
-            Assert.Equal(LanguageService.Get("Launcher.Punish.ReceiptSource"), record.Text);
-            Click(ui.Window, ui.View.FindControl<Button>("PunishVersionBack")!);
-            Assert.False(record.IsEffectivelyVisible);
+            Click(ui.Window, ui.View.FindControl<Button>("LauncherMenuButton")!);
             Assert.Equal("4.9.0", ui.Page.LocalVersion);
             AddOfficialRecords(ui.Root, "4.9.0");
             await ui.Page.CheckCommand.ExecuteAsync(null);
@@ -531,31 +530,59 @@ public sealed class LauncherPredownloadUiTests
     {
         await using var ui = new CopyUi(receipt: true);
         await ui.PreviewAsync();
-        var source = ui.View.FindControl<TextBlock>("PunishRecordSource")!;
-        Assert.False(source.IsEffectivelyVisible);
-        Assert.Equal("来源：McKuro 安装回执", source.Text);
+        Assert.NotNull(ui.Launcher.VersionCard);
         Assert.Single(LocateNotices(ui.View)); // 另存期间保留定位提示。
         AddOfficialRecords(ui.Root, "4.9.0");
         await ui.PrepareAsync();
         Assert.False(ui.Page.ShowUpdatePreview || ui.Page.CanConfirmCopy || ui.Confirm.IsEffectivelyVisible);
-        Assert.False(source.IsEffectivelyVisible);
+        Assert.Null(ui.Launcher.VersionCard);
         Assert.Equal("—", ui.Page.LocalVersion);
+        Assert.Null(ui.Page.InstalledVersion);
         Assert.Equal(LanguageService.Get("Launcher.Punish.PreviewChanged"), ui.Page.Status);
         Assert.Empty(ui.Parent.EnumerateFileSystemInfos());
         Assert.Equal(0, ui.Handler.AssetCount);
 
         await ui.Page.CheckCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("来源：库洛安装记录与分包记录", source.Text);
-        Assert.False(source.IsEffectivelyVisible);
+        Assert.NotNull(ui.Launcher.VersionCard);
         Assert.True(ui.Page.ShowUpdatePreview);
         Assert.Empty(LocateNotices(ui.View));
         Assert.False(ui.Page.CanConfirmCopy);
         File.WriteAllText(Path.Combine(ui.Root, "launcherDownloadConfig/default.json"), """{"packName":"default","version":"4.8.0"}""");
         await ui.Page.CheckCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
-        Assert.False(source.IsEffectivelyVisible || ui.Page.ShowUpdatePreview);
+        Assert.Null(ui.Launcher.VersionCard);
+        Assert.False(ui.Page.ShowUpdatePreview);
         Assert.Equal(LanguageService.Get("Launcher.Punish.Unknown"), ui.Page.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task Punish_AutoCheckIsSilentAndOnlyNewerPreloadShowsVersion()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
+        AddOfficialRecords(ui.Root, "7.0.0");
+        ui.Page.OnNavigatedTo();
+        await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.LocalVersion == "7.0.0");
+        var card = ui.View.FindControl<Border>("LauncherVersionCard")!;
+        Assert.False(card.IsEffectivelyVisible);
+        Assert.False(ui.Page.ShowStatusBar);
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Assert.Equal(LanguageService.Get("Launcher.Latest"), ui.Page.Status);
+        ui.Handler.Predownload = """{"resourcePacks":{"default":{"version":"7.1.0"}}}""";
+        ui.Page.OnNavigatedTo();
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        Assert.True(card.IsEffectivelyVisible);
+        Assert.Equal("7.1.0", ui.Launcher.VersionCard!.Target);
+        Assert.Equal("7.0.0", ui.Page.ServerVersion);
+        Assert.False(ui.Page.ShowStatusBar);
+        ui.Window.UpdateLayout();
+        var launch = ui.View.FindControl<Button>("PunishLaunchButton")!;
+        Assert.Equal(new CornerRadius(26), launch.CornerRadius);
+        Assert.Contains(launch.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "v7.0.0");
+        ui.Handler.Predownload = """{"resourcePacks":{"default":{"version":"6.0.0"}}}""";
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        Assert.False(card.IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
@@ -984,7 +1011,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal("abc", File.ReadAllText(Path.Combine(target, "PGR.exe")));
             Assert.Equal("xyz", File.ReadAllText(Path.Combine(target, "data.bin")));
             Assert.Equal("hello", File.ReadAllText(Path.Combine(target, "extra.bin")));
-            Assert.Equal("来源：McKuro 安装回执", view.FindControl<TextBlock>("PunishRecordSource")!.Text);
+            Assert.Null(page.VersionCard);
             Assert.False(prepare.IsEffectivelyVisible || confirm.IsEffectivelyVisible);
         }
         finally
@@ -1106,8 +1133,7 @@ public sealed class LauncherPredownloadUiTests
             await WaitUntilAsync(() => !page.IsInstalling);
             Assert.Equal(target, page.GameRootDir);
             Assert.Equal("abc", File.ReadAllText(Path.Combine(target, "PGR.exe")));
-            var record = view.FindControl<TextBlock>("PunishRecordSource")!;
-            Assert.Equal("来源：McKuro 安装回执", record.Text);
+            Assert.Null(page.VersionCard);
             Assert.False(prepare.IsEffectivelyVisible);
             Assert.True(game.IsEffectivelyEnabled);
             settings.Reload();
@@ -1116,12 +1142,11 @@ public sealed class LauncherPredownloadUiTests
             Assert.Equal(0, updater.InstallCalls);
             await page.CheckCommand.ExecuteAsync(null);
             Assert.Equal("7.0.0", page.LocalVersion);
-            Assert.Equal("来源：McKuro 安装回执", record.Text);
             Assert.Empty(LocateNotices(view));
-            Assert.False(record.IsEffectivelyVisible);
+            Assert.Null(page.VersionCard);
             page.ChannelIndex = 1;
             Assert.Empty(page.GameRootDir);
-            Assert.False(record.IsEffectivelyVisible);
+            Assert.Null(page.VersionCard);
             Assert.True(prepare.IsEffectivelyVisible);
         }
         finally
@@ -1278,7 +1303,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(check.IsEffectivelyVisible && check.Bounds.Width > 0);
             var actions = view.GetVisualDescendants().OfType<Button>()
                 .Where(b => b.Classes.Contains("menuItem") && b.IsEffectivelyVisible).ToList();
-            Assert.Equal(7, actions.Count);
+            Assert.Equal(6, actions.Count);
             Assert.Contains(actions, b => b.Command == vm.OpenGameResourceCommand);
             Assert.Contains(actions, b => b.Command == vm.CreateDesktopShortcutCommand);
             Assert.Contains(actions, b => b.Command == vm.ForceExitGameCommand && !b.IsEffectivelyEnabled);
@@ -1292,7 +1317,7 @@ public sealed class LauncherPredownloadUiTests
             window.UpdateLayout();
             Assert.Same(vm.PunishSlideshows, carousel.ItemsSource);
             Assert.Equal(340, banner.Bounds.Width);
-            Assert.Equal(new Size(220, 56), view.FindControl<Button>("PunishLaunchButton")!.Bounds.Size);
+            Assert.Equal(new Size(260, 52), view.FindControl<Button>("PunishLaunchButton")!.Bounds.Size);
             Assert.Equal("Punish", Assert.Single(vm.PunishSlideshows).CarouselNotes);
             Assert.Equal("Waves", Assert.Single(vm.Slideshows).CarouselNotes);
             Assert.Equal(new[] { KuroGame.Waves, KuroGame.Punish }, infoRequests);
@@ -1308,7 +1333,8 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(check.IsEffectivelyEnabled);
             handler.DelayedResponse.SetResult();
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("7.2.0", view.FindControl<TextBlock>("PunishServerVersion")!.Text);
+            Assert.Equal("7.2.0", page.ServerVersion);
+            Assert.Null(vm.VersionCard);
             Assert.Equal(LanguageService.Get("Launcher.Punish.NoDirectory"), page.Status);
 
             // 通过旧命令引用调用也不得启动、检查或写入鸣潮。
@@ -1437,6 +1463,10 @@ public sealed class LauncherPredownloadUiTests
             await Task.Delay(120);
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+            Assert.Equal(new Size(260, 52), launch.Bounds.Size);
+            Assert.Equal(new CornerRadius(26), launch.CornerRadius);
+            Assert.Contains(launch.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "v3.8.0");
+            Assert.Equal("3.8.0", vm.VersionCard!.Target);
             Assert.True(entry.IsEffectivelyVisible, "检查到预载后应显示单个预下载按键");
             Assert.False(completed.IsEffectivelyVisible);
             Assert.Equal(LanguageService.Get("Launcher.Predownload"), entry.Content);
@@ -1495,7 +1525,7 @@ public sealed class LauncherPredownloadUiTests
             Assert.False(card.IsEffectivelyVisible, "任务结束后完整进度卡应收起");
             Assert.False(entry.IsEffectivelyVisible);
             Assert.True(completed.IsEffectivelyVisible && completed.IsEnabled);
-            Assert.Equal(56, completed.Bounds.Width);
+            Assert.Equal(52, completed.Bounds.Width);
             Click(window, completed);
             var info = Assert.Single(window.OwnedWindows.OfType<PredownloadCompletedWindow>());
             Assert.Equal("预下载已完成", info.Title);

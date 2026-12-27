@@ -68,13 +68,62 @@ public sealed class UnifiedGameSwitcherTests
         Assert.All(requests.Forms.Skip(3), body => Assert.Contains("gameId=3", body));
     }
 
+    [AvaloniaFact]
+    public async Task Wiki_PunishUsesOfficialPinnedVideoOnlyWhenSlidesHaveNoVideo()
+    {
+        EnsureInit();
+        var profile = AppServices.Settings.Current.ForGame(KuroGame.Punish);
+        var original = profile.ServerType;
+        var requests = new NewsHandler
+        {
+            PinnedVideo = """{"code":0,"data":{"owner":{"mid":382651856},"bvid":"BV1wg1CzsEAV","title":"版本PV","pic":"http://i1.hdslb.com/bfs/archive/test.jpg"}}""",
+        };
+        using var http = new HttpClient(requests);
+        try
+        {
+            profile.ServerType = GameServerType.Official;
+            var info = new LauncherInfo { Slideshow = [new() { Url = "pgr.jpg", JumpUrl = "https://www.kurobbs.com/pns/post/123" }] };
+            var vm = new WikiViewModel(new WikiClient(http), (_, _) => Task.FromResult<LauncherInfo?>(info)) { BannerVideoEnabled = true };
+            vm.ApplyGlobalGame(KuroGame.Punish);
+            await vm.LoadCommand.ExecuteAsync(null);
+            Assert.True(vm.CurrentBannerIsBili);
+            Assert.Equal("BV1wg1CzsEAV", vm.CurrentBanner!.Bvid);
+            Assert.Equal("https://i1.hdslb.com/bfs/archive/test.jpg", vm.CurrentBanner.Url);
+            Assert.Equal("pgr.jpg", vm.Banners[1].Url);
+            vm.BannerVideoEnabled = false;
+            Assert.False(vm.CurrentBannerIsWebVideo);
+
+            vm.BannerVideoEnabled = true;
+            info.Slideshow = [new() { Url = "still.jpg" }, new() { Url = "video.mp4" }];
+            await vm.LoadCommand.ExecuteAsync(null);
+            Assert.True(vm.CurrentBannerIsDirectVideo);
+            Assert.Equal(1, requests.VideoCalls);
+
+            requests.PinnedVideo = requests.PinnedVideo.Replace("382651856", "123");
+            info.Slideshow = [new() { Url = "still.jpg" }];
+            await vm.LoadCommand.ExecuteAsync(null);
+            Assert.Equal("still.jpg", Assert.Single(vm.Banners).Url);
+            Assert.False(vm.CurrentBannerIsWebVideo);
+            Assert.Equal(2, requests.VideoCalls);
+        }
+        finally { profile.ServerType = original; }
+    }
+
     private sealed class NewsHandler : HttpMessageHandler
     {
+        public string PinnedVideo { get; set; } = """{"code":0,"data":null}""";
+        public int VideoCalls { get; private set; }
         public string? WikiType { get; private set; }
         public List<string> Forms { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri!.Host == "api.bilibili.com")
+            {
+                Assert.Equal("/x/space/top/arc?vmid=382651856", request.RequestUri.PathAndQuery);
+                VideoCalls++;
+                return new HttpResponseMessage { Content = new StringContent(PinnedVideo) };
+            }
             if (request.Headers.TryGetValues("wiki_type", out var values))
             {
                 WikiType = values.Single();

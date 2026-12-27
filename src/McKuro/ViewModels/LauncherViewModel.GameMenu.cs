@@ -16,20 +16,6 @@ public sealed partial class LauncherViewModel
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     private bool _isGameMenuOpen;
 
-    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
-    private bool _isPunishVersionOpen;
-
-    partial void OnIsGameMenuOpenChanged(bool value)
-    {
-        if (!value) IsPunishVersionOpen = false;
-    }
-
-    [RelayCommand]
-    private void TogglePunishVersion()
-    {
-        if (IsGameMenuOpen && IsPunishSelected) IsPunishVersionOpen = !IsPunishVersionOpen;
-    }
-
     [RelayCommand]
     private async Task CheckPunishFromMenuAsync()
     {

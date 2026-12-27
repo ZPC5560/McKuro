@@ -14,9 +14,9 @@
     <UserControl.Styles>
         <!-- (原「操作区胶囊按钮 opBtn」样式已删除:它唯一的用户——游戏功能菜单按键——
              已并入全站共享的 Button.mcChrome(定义在 App.axaml),留着就是死代码) -->
-        <!-- 横幅关闭按钮:常态弱深色底,悬停加深(修正悬停/常态观感颠倒) -->
         <Style Selector="Button.launcherInstall, Button.launcherPlay">
-            <Setter Property="Height" Value="56" />
+            <Setter Property="Height" Value="52" />
+            <Setter Property="CornerRadius" Value="26" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="FontSize" Value="15" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -26,21 +26,82 @@
             <Setter Property="Foreground" Value="#F2F6FF" />
         </Style>
         <Style Selector="Button.launcherPlay">
-            <Setter Property="Background" Value="#52C41A" />
-            <Setter Property="Foreground" Value="#11212D" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="#29241D" />
+            <Setter Property="BorderBrush" Value="#FFF4CA" />
+            <Setter Property="Background">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,65%">
+                    <GradientStop Color="#ECC881" Offset="0" />
+                    <GradientStop Color="#FFF1C8" Offset="0.47" />
+                    <GradientStop Color="#F3D48F" Offset="1" />
+                </LinearGradientBrush>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}" ClipToBounds="True">
+                        <Panel>
+                            <Border x:Name="Highlight" Background="White" Opacity="0" />
+                            <Viewbox Stretch="Fill" IsHitTestVisible="False">
+                                <Canvas Width="258" Height="50" IsVisible="{Binding !IsPunishSelected}">
+                                    <Path Stroke="#95733F" StrokeThickness="1"
+                                          Data="M15 8 Q19 5 26 5 H109 L114 7 H144 L149 5 H232 Q239 5 243 8
+                                                M15 42 Q19 45 26 45 H109 L114 43 H144 L149 45 H232 Q239 45 243 42
+                                                M14 25 H25 L28 22 L31 29 L34 15 L37 35 L40 21 L43 25 H58
+                                                M244 25 H233 L230 22 L227 29 L224 15 L221 35 L218 21 L215 25 H200" />
+                                    <Path Fill="#6E512C" Data="M124 5 L129 2 L134 5 L129 8 Z M124 45 L129 42 L134 45 L129 48 Z" />
+                                </Canvas>
+                            </Viewbox>
+                            <Viewbox Stretch="Fill" IsHitTestVisible="False">
+                                <Canvas Width="258" Height="50" IsVisible="{Binding IsPunishSelected}">
+                                    <Path Stroke="#9CA2AC" StrokeThickness="1"
+                                          Data="M5 27 L5 22 L12 11 L24 5 H62 L68 9 H99 M159 41 H190 L196 45 H234 L246 39 L253 28 V23" />
+                                    <Path Fill="#FF4554" Data="M15 33 H22 L31 44 H24 Z M27 33 H31 L40 44 H36 Z
+                                                              M243 17 H236 L227 6 H234 Z M231 17 H227 L218 6 H222 Z
+                                                              M43 20 L51 25 L43 30 Z M215 20 L207 25 L215 30 Z" />
+                                    <Path Fill="#D8DCE4" Data="M51 20 L59 25 L51 30 Z M207 20 L199 25 L207 30 Z" />
+                                </Canvas>
+                            </Viewbox>
+                            <Viewbox StretchDirection="DownOnly" Margin="62,7" HorizontalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <ic:FluentIcon Icon="Play" IconVariant="Filled" IconSize="Size16" VerticalAlignment="Center"
+                                                   Foreground="{TemplateBinding Foreground}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, x:DataType=Button}" FontSize="17" FontWeight="Bold" LineHeight="20"
+                                                   HorizontalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+                                        <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, x:DataType=Button, StringFormat='v{0}'}"
+                                                   IsVisible="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, x:DataType=Button, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                   HorizontalAlignment="Center" FontSize="11" LineHeight="13"
+                                                   Foreground="{TemplateBinding Foreground}" Opacity="0.85" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Viewbox>
+                        </Panel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
         </Style>
-        <Style Selector="Button.launcherPlay:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#66BB6A" />
-            <Setter Property="Opacity" Value="1" />
+        <Style Selector="Button.launcherPlay.punish">
+            <Setter Property="Background" Value="#191E27" />
+            <Setter Property="BorderBrush" Value="#FF5963" />
+            <Setter Property="Foreground" Value="#FAFCFF" />
         </Style>
-        <Style Selector="Button.launcherPlay:pointerover">
-            <Setter Property="Background" Value="#66BB6A" />
-            <Setter Property="Opacity" Value="1" />
+        <Style Selector="Window.motion Button.launcherPlay /template/ Border#Highlight">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="{StaticResource McKuroMotionHoverDuration}" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.launcherPlay:pointerover /template/ Border#Highlight, Button.launcherPlay:focus-visible /template/ Border#Highlight">
+            <Setter Property="Opacity" Value="0.16" />
+        </Style>
+        <Style Selector="Button.launcherPlay:disabled">
+            <Setter Property="Opacity" Value="0.62" />
         </Style>
         <Style Selector="Button.launcherInstall:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.launcherInstall:pointerover">
             <Setter Property="Opacity" Value="1" />
         </Style>
+        <!-- 横幅关闭按钮:常态弱深色底,悬停加深(修正悬停/常态观感颠倒) -->
         <Style Selector="Button.bannerClose">
             <Setter Property="Background" Value="#33000000" />
             <Setter Property="BorderThickness" Value="0" />
@@ -173,20 +234,14 @@
             <!-- 上半区:启动器主内容(标题/版本/操作) -->
             <Grid Grid.Row="0" ColumnDefinitions="*,3*" VerticalAlignment="Top" ZIndex="3">
                 <StackPanel Spacing="10">
-                    <!-- 启动器标题卡 毛玻璃:版本一致(无更新)时整体不显示,与版本信息一致 -->
-                    <Border Background="{DynamicResource McKuroGlassFill}"
+                    <Border x:Name="LauncherVersionCard" IsVisible="{Binding !!VersionCard}"
+                            Background="{DynamicResource McKuroGlassFill}"
                             BorderBrush="{DynamicResource McKuroGlassStroke}"
                             BorderThickness="1"
-                            CornerRadius="{StaticResource McKuroCornerRadius}"
+                            CornerRadius="12"
                             Padding="12"
                             ClipToBounds="True"
                             VerticalAlignment="Top">
-                        <Border.IsVisible>
-                            <MultiBinding Converter="{x:Static conv:BoolConverters.And}">
-                                <Binding Path="!IsPunishSelected" />
-                                <Binding Path="HasUpdate" />
-                            </MultiBinding>
-                        </Border.IsVisible>
                         <StackPanel Spacing="8">
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                                 <Border Width="40" Height="40" CornerRadius="{StaticResource McKuroCornerRadius}"
@@ -196,24 +251,24 @@
                                                    Foreground="{DynamicResource McKuroTextOnWallpaper}" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock Text="{loc:Localize Key=Launcher.Title}" FontSize="14" FontWeight="Bold"
+                                    <TextBlock Text="{Binding VersionCard.Title}" FontSize="14" FontWeight="Bold"
                                                Foreground="{DynamicResource McKuroTextOnWallpaper}" />
-                                    <TextBlock Text="{Binding InstallStateText}" FontSize="11"
+                                    <TextBlock Text="{Binding VersionCard.State}" FontSize="11"
                                                Foreground="{DynamicResource SemiColorText2}" />
                                 </StackPanel>
                             </Grid>
-                            <!-- 版本信息(本地/服务端):整卡由 HasUpdate 控制显隐 -->
+                            <!-- 当前游戏的更新或预载版本 -->
                             <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12">
                                 <StackPanel Spacing="1">
-                                    <TextBlock Text="{loc:Localize Key=Launcher.ServerVersion}" FontSize="9"
+                                    <TextBlock Text="{loc:Localize Key=Launcher.TargetVersion}" FontSize="9"
                                                Foreground="{DynamicResource SemiColorText2}" />
-                                    <TextBlock Text="{Binding ServerVersionText}" FontSize="12" FontWeight="Bold"
+                                    <TextBlock Text="{Binding VersionCard.Target}" FontSize="12" FontWeight="Bold"
                                                Foreground="{DynamicResource McKuroTextOnWallpaper}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Spacing="1">
+                                <StackPanel Grid.Column="1" Spacing="1" IsVisible="{Binding VersionCard.Local, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" FontSize="9"
                                                Foreground="{DynamicResource SemiColorText2}" />
-                                    <TextBlock Text="{Binding GameVersionText}" FontSize="12" FontWeight="Bold"
+                                    <TextBlock Text="{Binding VersionCard.Local}" FontSize="12" FontWeight="Bold"
                                                Foreground="{DynamicResource McKuroTextOnWallpaper}" />
                                 </StackPanel>
                             </Grid>
@@ -253,7 +308,7 @@
 
                         <!-- 功能菜单(点击左侧按钮展开;绝对覆盖在按钮下方,不参与按钮测量)。
                              材质用全站共享的 Border.mcPanel —— 与右下角资源等级展开面板、
-                             账号/版本弹窗同一份面色描边,不再各自重述背景导致观感不一致。 -->
+                             账号弹窗同一份面色描边,不再各自重述背景导致观感不一致。 -->
                         <Border ZIndex="20"
                                 Classes="mcPanel"
                                 Margin="0,52,0,0"
@@ -261,7 +316,7 @@
                                 HorizontalAlignment="Left" VerticalAlignment="Top"
                                 IsVisible="{Binding IsGameMenuOpen}">
                             <Panel>
-                            <StackPanel Spacing="2" Margin="6" IsVisible="{Binding !IsPunishVersionOpen}">
+                            <StackPanel Spacing="2" Margin="6">
                                 <StackPanel Spacing="2" IsVisible="{Binding !IsPunishSelected}">
                                     <!-- 长操作(下载/修复/画质切换/检查中)进行时禁用:与 VM 的统一操作门同一判据 -->
                                     <Button Classes="menuItem" Command="{Binding CheckGameUpdateCommand}"
@@ -288,12 +343,6 @@
                                             IsEnabled="{Binding Punish.CanCheck}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckUpdate}" FontSize="12" />
                                     </Button>
-                                    <Button x:Name="PunishVersionButton" Classes="menuItem" Command="{Binding TogglePunishVersionCommand}">
-                                        <Grid ColumnDefinitions="*,Auto">
-                                            <TextBlock Text="{loc:Localize Key=Launcher.Menu.VersionInfo}" FontSize="12" />
-                                            <ic:FluentIcon Grid.Column="1" Icon="ChevronRight" IconSize="Size12" Margin="8,0,0,0" />
-                                        </Grid>
-                                    </Button>
                                     <Button Classes="menuItem" Command="{Binding BrowsePunishFromMenuCommand}" IsEnabled="{Binding Punish.CanCheck}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.Locate}" FontSize="12" />
                                     </Button>
@@ -318,26 +367,6 @@
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.ForceExit}" FontSize="12" />
                                 </Button>
                             </StackPanel>
-                            <StackPanel Spacing="6" Margin="6" MaxWidth="210" IsVisible="{Binding IsPunishVersionOpen}">
-                                <Button x:Name="PunishVersionBack" Classes="menuItem" Command="{Binding TogglePunishVersionCommand}">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <ic:FluentIcon Icon="ChevronLeft" IconSize="Size12" VerticalAlignment="Center" />
-                                        <TextBlock Text="{loc:Localize Key=Launcher.Menu.VersionInfo}" FontSize="12" FontWeight="SemiBold" />
-                                    </StackPanel>
-                                </Button>
-                                <StackPanel Spacing="8" Margin="12,0,12,10">
-                                    <TextBlock Text="{Binding Punish.SelectedChannelName}" FontSize="12" />
-                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-                                        <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" FontSize="12" TextWrapping="Wrap" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Punish.LocalVersion}" FontSize="12" FontWeight="SemiBold" />
-                                        <TextBlock Grid.Row="1" Text="{loc:Localize Key=Launcher.ServerVersion}" FontSize="12" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="PunishServerVersion" Grid.Row="1" Grid.Column="1" Text="{Binding Punish.ServerVersion}" FontSize="12" FontWeight="SemiBold" />
-                                    </Grid>
-                                    <TextBlock x:Name="PunishRecordSource" Text="{Binding Punish.RecordSourceText}" FontSize="12"
-                                               IsVisible="{Binding Punish.RecordSourceText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                               Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </StackPanel>
                             </Panel>
                         </Border>
                     </Grid>
@@ -345,7 +374,7 @@
             </Grid>
 
             <!-- 中间列只按当前可见任务占位，空闲时把宽度留给轮播图。 -->
-            <Grid Grid.Row="1" ColumnDefinitions="*,Auto,220" ColumnSpacing="16" Margin="0,8,0,0">
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto,260" ColumnSpacing="16" Margin="0,8,0,0">
                 <!-- 轮播图(信息横幅)
                      对齐:必须 Left 而不是 Stretch —— 卡片 MaxWidth 340,而窗口 1180 时
                      本列能分到 ~470;Stretch 会在超宽列里把卡片**居中**,多出的 ~130 被左右均分,
@@ -356,7 +385,7 @@
                         Width="340" MaxWidth="{Binding #BannerSlot.Bounds.Width}" Height="190"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Bottom" Margin="0,0,0,8"
-                        CornerRadius="{StaticResource McKuroCornerRadius}"
+                        CornerRadius="{StaticResource McKuroNewsRadius}"
                         Background="{DynamicResource SemiColorBg2}"
                         ClipToBounds="True">
                     <Border.IsVisible>
@@ -417,7 +446,7 @@
                      不提前铺开整张进度卡。点按钮 -> 选全量/精简 -> 确认下载后才切换为下方完整控件
                      (ShowDownloadCard)。底边与进度卡/启动按钮对齐。 -->
                 <Button x:Name="PredownloadEntryButton"
-                        Width="220" Height="56"
+                        Width="260" Height="52" CornerRadius="26"
                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
                         Margin="0,0,0,8"
                         Padding="0" FontSize="15" FontWeight="Bold"
@@ -430,7 +459,7 @@
                 <!-- 完成态只展示说明,不绑定下载/暂停命令。与「启动游戏」底部对齐。 -->
                 <Button x:Name="PredownloadCompletedButton" Classes="preloadDone"
                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,8"
-                        Width="56" Height="56" CornerRadius="28" Padding="0" Cursor="Hand"
+                        Width="52" Height="52" CornerRadius="26" Padding="0" Cursor="Hand"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="#D51A1B23" BorderThickness="0"
                         AutomationProperties.Name="{loc:Localize Key=Launcher.PredownloadCompletedTitle}"
@@ -463,7 +492,7 @@
                         Background="{DynamicResource McKuroGlassFill}"
                         BorderBrush="{DynamicResource McKuroGlassStroke}"
                         BorderThickness="1"
-                        CornerRadius="{StaticResource McKuroCornerRadius}"
+                        CornerRadius="12"
                         Padding="14,11"
                         ClipToBounds="True"
                         IsVisible="{Binding ShowDownloadCard}"
@@ -695,7 +724,7 @@
                 </Border>
 
                 <!-- 启动/安装大按钮(从底部排列,底边与轮播图/进度卡对齐,无背景) -->
-                <StackPanel Width="220"
+                <StackPanel Width="260"
                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Spacing="10"
                             Margin="0,0,0,8">
                     <!-- 画质包管理入口:仅在存在可删除的包时显示,避免给一个点了没用的按钮 -->
@@ -759,7 +788,7 @@
                     <!-- 补全可选资源(仅精简安装时出现):启动按钮左侧的次级入口。
                          不放主按钮位 —— 它是一次性增强操作,不该和「启动游戏」抢视线。
                          精简版进游戏后客户端会按进度自动补,这个按钮只是让想一次备齐的人省事。 -->
-                    <Button Height="56"
+                    <Button Height="52" CornerRadius="26"
                             Padding="0"
                             FontSize="14"
                             Background="#2A2F3A"
@@ -789,16 +818,9 @@
                                        VerticalAlignment="Center" Margin="0,2,0,0" Opacity="0.8" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="LaunchGameButton" Classes="launcherPlay" Command="{Binding LaunchCommand}"
-                            IsEnabled="{Binding LaunchButtonEnabled}" IsVisible="{Binding ShowLaunchButton}">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding LaunchButtonText}" FontSize="15" FontWeight="Bold"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding ServerVersionText}" FontSize="11"
-                                       VerticalAlignment="Center" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Button>
-                    <Button Height="56"
+                    <Button x:Name="LaunchGameButton" Classes="launcherPlay" Tag="{Binding WavesInstalledVersion}" Command="{Binding LaunchCommand}"
+                            IsEnabled="{Binding LaunchButtonEnabled}" IsVisible="{Binding ShowLaunchButton}" Content="{Binding LaunchButtonText}" />
+                    <Button Height="52" CornerRadius="26"
                             Padding="0"
                             FontSize="15"
                             Background="#E89B2D"
@@ -879,7 +901,7 @@
                                    Foreground="{DynamicResource McKuroTextOnVideo}" controls:VideoTextChrome.Shadow="True" FontSize="12" />
                     </StackPanel>
                 </ScrollViewer>
-                <StackPanel Grid.Column="2" Width="220" Spacing="10" VerticalAlignment="Bottom" Margin="0,0,0,8"
+                <StackPanel Grid.Column="2" Width="260" Spacing="10" VerticalAlignment="Bottom" Margin="0,0,0,8"
                             IsVisible="{Binding IsPunishSelected}">
                     <StackPanel Spacing="10" IsVisible="{Binding Punish.ShowInstall}">
                         <Button x:Name="PunishPrepareButton" Classes="launcherInstall"
@@ -893,12 +915,12 @@
                             </StackPanel>
                         </Button>
                         <Button x:Name="PunishConfirmButton" Content="{loc:Localize Key=Launcher.Punish.Confirm}" Classes="primary"
-                                Height="56" HorizontalAlignment="Stretch"
+                                Height="52" CornerRadius="26" HorizontalAlignment="Stretch"
                                 IsVisible="{Binding Punish.CanConfirm}" Command="{Binding Punish.ConfirmInstallCommand}" />
                         <Button x:Name="PunishStopButton" Content="{loc:Localize Key=Launcher.Punish.Stop}" Classes="launcherInstall"
                                 IsVisible="{Binding Punish.ShowStop}" Command="{Binding Punish.StopInstallCommand}" />
                     </StackPanel>
-                    <Button x:Name="PunishLaunchButton" Classes="launcherPlay"
+                    <Button x:Name="PunishLaunchButton" Classes="launcherPlay punish" Tag="{Binding Punish.InstalledVersion}" Content="{loc:Localize Key=Launcher.Launch}"
                             IsEnabled="{Binding Punish.CanLaunchPunish}" Command="{Binding Punish.LaunchPunishCommand}">
                         <Button.IsVisible>
                             <MultiBinding Converter="{x:Static conv:BoolConverters.And}">
@@ -906,10 +928,6 @@
                                 <Binding Path="!Punish.ShowInstall" />
                             </MultiBinding>
                         </Button.IsVisible>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Localize Key=Launcher.Launch}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Punish.LocalVersion}" FontSize="11" VerticalAlignment="Center" Margin="0,2,0,0" />
-                        </StackPanel>
                     </Button>
                 </StackPanel>
             </Grid>

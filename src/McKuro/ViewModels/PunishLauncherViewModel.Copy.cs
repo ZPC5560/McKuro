@@ -114,7 +114,7 @@ public sealed partial class PunishLauncherViewModel
         {
             _operation = null;
             IsInstalling = false;
-            if (!MatchesUpdateTarget && _active) _ = CheckAsync();
+            if (!MatchesUpdateTarget && _active) _ = CheckVersionAsync(interactive: false);
         }
     }
 }

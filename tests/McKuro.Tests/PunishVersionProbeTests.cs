@@ -279,7 +279,11 @@ public sealed class PunishVersionProbeTests : IDisposable
 
         var result = await _probe.CheckAsync(server, _root);
 
-        Assert.Equal(new PunishVersionResult(status, "7.0.0", version) { RecordSource = PunishRecordSource.OfficialBundleAndPack }, result);
+        Assert.Equal(new PunishVersionResult(status, "7.0.0", version)
+        {
+            RecordSource = PunishRecordSource.OfficialBundleAndPack,
+            PredownloadVersion = status == PunishVersionStatus.Current ? "8.0.0" : null,
+        }, result);
         Assert.Equal(before, Snapshot());
         Assert.Single(_handler.Requests);
     }
@@ -324,7 +328,7 @@ public sealed class PunishVersionProbeTests : IDisposable
         var before = Snapshot();
         var result = await _probe.CheckAsync(GameServerType.Official, _root);
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
-            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, result);
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack, PredownloadVersion = "8.0.0" }, result);
         Assert.Equal(before, Snapshot());
     }
 
@@ -337,7 +341,7 @@ public sealed class PunishVersionProbeTests : IDisposable
         var tw = await _probe.CheckAsync(GameServerType.Tw, _root);
 
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
-            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, global);
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack, PredownloadVersion = "8.0.0" }, global);
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Unknown, "7.1.0"), tw);
         Assert.Collection(_handler.Requests,
             r => Assert.EndsWith("/G143/en/index.json", r.Url, StringComparison.Ordinal),
@@ -468,7 +472,7 @@ public sealed class PunishVersionProbeTests : IDisposable
         File.WriteAllText(state, $$"""{"appId":"{{id}}","version":"7.1.0","state":"","bundleStates":null,"packStates":null}""");
         var before = Snapshot();
         Assert.Equal(new PunishVersionResult(PunishVersionStatus.Current, "7.0.0", "7.0.0")
-            { RecordSource = PunishRecordSource.OfficialBundleAndPack }, await _probe.CheckAsync(server, _root));
+            { RecordSource = PunishRecordSource.OfficialBundleAndPack, PredownloadVersion = "8.0.0" }, await _probe.CheckAsync(server, _root));
         Assert.Equal(before, Snapshot());
         File.WriteAllText(state, $$"""{"appId":"{{id}}","version":"7.1.0","state":"moving"}""");
         before = Snapshot();

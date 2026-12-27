@@ -107,7 +107,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="NoticeColumn" Spacing="14">
                 <!-- 游戏公告(启动器同源:活动/公告/新闻 三页签,封面卡片):高度按内容自然展开,卡片完整显示 -->
-                <Border x:Name="NoticeHost" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
+                <Border x:Name="NoticeHost" CornerRadius="{StaticResource McKuroNewsRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18"
                         ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*">
                         <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*">
@@ -160,7 +160,7 @@
                 </Border>
 
                 <!-- 快捷入口按键(2x2,原视频左侧按键) -->
-                <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border CornerRadius="{StaticResource McKuroNewsRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <ItemsControl ItemsSource="{Binding WebLinks}" HorizontalAlignment="Stretch"
                                   VerticalAlignment="Stretch">
                         <ItemsControl.ItemsPanel>
@@ -198,7 +198,7 @@
                 <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="14"
                       Height="{Binding #NoticeColumn.Bounds.Height}">
                 <!-- 封面主图轮播(点击跳转):图片保持原样式;视频项(直接视频/B站视频)在原控件内自动播放 -->
-                <Border x:Name="BannerHost" Grid.Row="0" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Height="220">
+                <Border x:Name="BannerHost" Grid.Row="0" CornerRadius="{StaticResource McKuroNewsRadius}" ClipToBounds="True" Height="220">
                     <Panel>
                         <Carousel ItemsSource="{Binding Banners}" SelectedIndex="{Binding SelectedBannerIndex, Mode=TwoWay}">
                             <Carousel.ItemTemplate>
@@ -253,7 +253,7 @@
                 </Border>
 
                 <!-- 库街区官方资讯(资讯/公告/活动 三页签,内部滚动,填满视频以下区域) -->
-                <Border Grid.Row="1" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
+                <Border Grid.Row="1" CornerRadius="{StaticResource McKuroNewsRadius}" Background="{DynamicResource SemiColorBg2}" Padding="18">
                     <StackPanel Spacing="12">
                         <Grid ColumnDefinitions="Auto,Auto,*">
                             <ic:FluentIcon Grid.Column="0" Icon="News" IconVariant="Regular" IconSize="Size20" VerticalAlignment="Center" />

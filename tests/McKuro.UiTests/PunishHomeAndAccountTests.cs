@@ -102,7 +102,9 @@ public sealed class PunishHomeAndAccountTests
                 var cards = scroll.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("compactDaily")).ToArray();
                 Assert.Equal(5, cards.Length);
                 var radius = view.FindControl<Button>("SwitchAccountButton")!.CornerRadius;
-                Assert.Equal(radius, view.FindControl<Border>("SelectionFrame")!.CornerRadius);
+                var selection = view.FindControl<Border>("SelectionFrame")!.CornerRadius;
+                Assert.Equal(new Avalonia.CornerRadius(13), selection);
+                Assert.Equal(selection, view.FindControl<Button>("GameSwitchPunishButton")!.CornerRadius);
                 Assert.All(cards, card => Assert.Equal(radius, card.CornerRadius));
                 foreach (var card in cards)
                 {

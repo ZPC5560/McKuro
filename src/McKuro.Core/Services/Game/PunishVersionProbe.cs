@@ -31,6 +31,7 @@ public sealed record PunishVersionResult(
     PunishVersionStatus Status, string? ServerVersion = null, string? InstalledVersion = null)
 {
     public PunishRecordSource RecordSource { get; init; }
+    public string? PredownloadVersion { get; init; }
 }
 
 /// <summary>战双正式版索引。仅显式预检或安装才访问资源 CDN。</summary>
@@ -150,7 +151,7 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         return result;
     }
 
-    private static PunishVersionResult CompareInstalled(ReleaseIndex release, string? version, PunishRecordSource source)
+    private PunishVersionResult CompareInstalled(ReleaseIndex release, string? version, PunishRecordSource source)
     {
         if (ParseVersion(version) is not { } local) return new(PunishVersionStatus.Unknown, release.Version);
         var status = local.CompareTo(release.Remote) switch
@@ -159,7 +160,12 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
             > 0 => PunishVersionStatus.Newer,
             _ => PunishVersionStatus.Current,
         };
-        return new(status, release.Version, version) { RecordSource = source };
+        var next = release.Index.Predownload?.ResourcePacks?.GetValueOrDefault(Profile.DefaultBundleName)?.Version;
+        return new(status, release.Version, version)
+        {
+            RecordSource = source,
+            PredownloadVersion = status == PunishVersionStatus.Current && ParseVersion(next) > release.Remote ? next : null,
+        };
     }
 
     private async Task<KuroResourcePackIndex?> TryLoadIndexAsync(string url, CancellationToken ct, bool forInstall)
@@ -185,7 +191,7 @@ public sealed partial class PunishVersionProbe(IGameCatalog catalog, GameManifes
         }
     }
 
-    private static async Task<PunishVersionResult> ReadInstalledVersionAsync(
+    private async Task<PunishVersionResult> ReadInstalledVersionAsync(
         string root, ReleaseIndex release, string name, CancellationToken ct)
     {
         var path = Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName);

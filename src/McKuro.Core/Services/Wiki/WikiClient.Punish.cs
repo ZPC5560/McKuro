@@ -1,12 +1,50 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using McKuro.Core.Models.Game;
 using McKuro.Core.Models.Wiki;
 
 namespace McKuro.Core.Services.Wiki;
 
 public sealed partial class WikiClient
 {
+    // 国服战双轮播通常只给库街区帖子链接，取官方账号置顶视频的元数据，播放仍走 B 站内嵌播放器。
+    public async Task<SlideshowItem?> GetPunishPinnedVideoAsync(CancellationToken ct = default)
+    {
+        const string official = "382651856";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.bilibili.com/x/space/top/arc?vmid={official}");
+            request.Headers.Referrer = new Uri($"https://space.bilibili.com/{official}");
+            using var response = await _http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("code", out var code) || code.ToString() != "0"
+                || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("owner", out var owner) || owner.ValueKind != JsonValueKind.Object
+                || !owner.TryGetProperty("mid", out var mid) || mid.ToString() != official
+                || !data.TryGetProperty("bvid", out var id) || id.ToString() is not { Length: 12 } bv
+                || !bv.StartsWith("BV", StringComparison.Ordinal) || !bv.All(char.IsAsciiLetterOrDigit)
+                || !data.TryGetProperty("title", out var title) || title.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(title.GetString())
+                || !data.TryGetProperty("pic", out var pic) || !Uri.TryCreate(pic.ToString(), UriKind.Absolute, out var cover)
+                || cover.Scheme is not ("http" or "https") || !cover.Host.EndsWith(".hdslb.com", StringComparison.OrdinalIgnoreCase))
+                return null;
+            return new SlideshowItem
+            {
+                Url = new UriBuilder(cover) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri,
+                CarouselNotes = title.GetString()!,
+                JumpUrl = $"https://www.bilibili.com/video/{bv}/",
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     private const string CatalogueUrl = "https://api.kurobbs.com/wiki/core/catalogue/item/getPage";
     private const int PunishCharacterCatalogueId = 1030;
 

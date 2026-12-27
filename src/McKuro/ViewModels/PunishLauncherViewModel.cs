@@ -38,7 +38,6 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                     r.Profile.ServerType = m.Server;
                     r._settings.Save();
                     r.OnPropertyChanged(nameof(r.ChannelIndex));
-                    r.OnPropertyChanged(nameof(r.SelectedChannelName));
                 }
                 r.SetDirectory(m.Value);
             });
@@ -68,14 +67,11 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             _launchedGame?.Dispose();
             _launchedGame = null;
             IsPunishLaunching = false;
-            if (Status == LanguageService.Get("Launcher.Punish.Launching")) _ = CheckAsync();
+            if (Status == LanguageService.Get("Launcher.Punish.Launching")) _ = CheckVersionAsync(interactive: false);
         });
     }
 
     public IReadOnlyList<string> ChannelNames { get; }
-    public string SelectedChannelName => ChannelIndex >= 0 && ChannelIndex < ChannelNames.Count
-        ? ChannelNames[ChannelIndex]
-        : LanguageService.Get("Launcher.Punish.PickChannel");
     public string GameRootDir => Profile.GameRootDir;
     internal GameServerType CurrentServerType => Profile.ServerType;
 
@@ -90,14 +86,14 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             Profile.ServerType = _channels[value];
             _settings.Save();
             OnPropertyChanged();
-            OnPropertyChanged(nameof(SelectedChannelName));
             NotifyDirectoryChanged();
-            _ = CheckAsync();
+            _ = CheckVersionAsync(interactive: false);
         }
     }
 
     [ObservableProperty] private string _serverVersion = "—";
-    [ObservableProperty] private string _localVersion = "—";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(LocalVersion))] private string? _installedVersion;
+    public string LocalVersion => InstalledVersion ?? "—";
     private IDisposable? _statusTimer;
     private string _status = "";
     [ObservableProperty] private bool _showStatusBar;
@@ -183,19 +179,13 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowLocateNotice));
     }
 
-    public string RecordSourceText => _recordSource switch
-    {
-        PunishRecordSource.OfficialBundle => LanguageService.Get("Launcher.Punish.BundleSource"),
-        PunishRecordSource.OfficialBundleAndPack => LanguageService.Get("Launcher.Punish.PackSource"),
-        PunishRecordSource.McKuroReceipt => LanguageService.Get("Launcher.Punish.ReceiptSource"),
-        _ => "",
-    };
+    [ObservableProperty] private LauncherVersionCard? _versionCard;
 
     private void SetLocalVersion(string? version, PunishRecordSource source = PunishRecordSource.None)
     {
-        LocalVersion = version ?? "—";
+        InstalledVersion = version;
         _recordSource = source;
-        OnPropertyChanged(nameof(RecordSourceText));
+        VersionCard = null;
     }
 
     public override void SetPageActive(bool active)
@@ -224,7 +214,6 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         var returning = !_active;
         SetPageActive(true);
         OnPropertyChanged(nameof(ChannelIndex));
-        OnPropertyChanged(nameof(SelectedChannelName));
         NotifyDirectoryChanged();
         if (IsInstalling)
         {
@@ -234,7 +223,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         }
         // 离页期间完成、失败或取消，先展示本轮结果，不能被自动检查冲掉。
         if (returning && _copyState != CopyState.None && MatchesUpdateTarget) return;
-        _ = CheckAsync();
+        _ = CheckVersionAsync(interactive: false);
     }
 
     [RelayCommand]
@@ -284,7 +273,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         Profile.GameRootDir = root;
         _settings.Save();
         NotifyDirectoryChanged();
-        _ = CheckAsync();
+        _ = CheckVersionAsync(interactive: false);
     }
 
     private void CancelCheck()
@@ -297,7 +286,9 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task CheckAsync()
+    private Task CheckAsync() => CheckVersionAsync(interactive: true);
+
+    private async Task CheckVersionAsync(bool interactive)
     {
         if (!_active || IsInstalling) return;
         ResetPreview();
@@ -312,7 +303,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         using var request = new CancellationTokenSource();
         _pending = request;
         IsChecking = true;
-        Status = LanguageService.Get("Launcher.Checking");
+        Status = interactive ? LanguageService.Get("Launcher.Checking") : "";
         // 未手动关联目录时，按官方启动器唯一已核实安装记录自动关联一次（只写有完整官方记录的目录）。
         if (string.IsNullOrWhiteSpace(GameRootDir) && AutoLocateEnabled)
         {
@@ -346,6 +337,12 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             if (_pending != request || server != Profile.ServerType || root != GameRootDir) return;
             ServerVersion = result.ServerVersion ?? "—";
             SetLocalVersion(result.InstalledVersion, result.RecordSource);
+            if (result.Status == PunishVersionStatus.UpdateAvailable || result.PredownloadVersion is not null)
+            {
+                var target = result.PredownloadVersion ?? ServerVersion;
+                var label = result.PredownloadVersion is null ? "Launcher.NewVersion" : "Launcher.CanPredownload";
+                VersionCard = new(LanguageService.Get("Launcher.Punish.Name"), LanguageService.Format(label, target), target, InstalledVersion);
+            }
             Status = result.Status switch
             {
                 PunishVersionStatus.NoDirectory => LanguageService.Get("Launcher.Punish.NoDirectory"),
@@ -354,6 +351,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 PunishVersionStatus.Unknown => LanguageService.Get("Launcher.Punish.Unknown"),
                 PunishVersionStatus.MissingPackRecord => LanguageService.Get("Launcher.Punish.MissingPackRecord"),
                 PunishVersionStatus.OfficialInstallPending => LanguageService.Get("Launcher.Punish.OfficialInstallPending"),
+                PunishVersionStatus.Current when !interactive => "",
+                PunishVersionStatus.Current when VersionCard is not null => VersionCard.State,
                 PunishVersionStatus.Current => LanguageService.Get("Launcher.Latest"),
                 PunishVersionStatus.UpdateAvailable => LanguageService.Format("Launcher.NewVersion", result.ServerVersion),
                 PunishVersionStatus.Newer => LanguageService.Get("Launcher.Punish.Newer"),

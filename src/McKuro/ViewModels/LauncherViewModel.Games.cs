@@ -8,6 +8,8 @@ using McKuro.Services;
 
 namespace McKuro.ViewModels;
 
+public sealed record LauncherVersionCard(string Title, string State, string Target, string? Local);
+
 public sealed partial class LauncherViewModel
 {
     // 当前游戏由首页游戏卡片统一切换。
@@ -33,6 +35,11 @@ public sealed partial class LauncherViewModel
 
     public PunishLauncherViewModel Punish { get; }
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
+    public LauncherVersionCard? VersionCard => IsPunishSelected ? Punish.VersionCard
+        : HasUpdate ? new(LanguageService.Get("Launcher.Title"), InstallStateText, ServerVersionText, WavesInstalledVersion)
+        : HasPredownload && !PredownloadCompleted && _predownloadVersion is { Length: > 0 } next
+            ? new(LanguageService.Get("Launcher.Title"), PredownloadStateText, next, WavesInstalledVersion) : null;
+
     public bool PlayWavesVideo => !IsPunishSelected && VideoEnabled;
 
     [ObservableProperty] private string _punishBackgroundImageUrl = "";
@@ -79,6 +86,7 @@ public sealed partial class LauncherViewModel
         IsPackManagerOpen = false;
         OnPropertyChanged();
         OnPropertyChanged(nameof(IsPunishSelected));
+        OnPropertyChanged(nameof(VersionCard));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(GameIndex));
         OnPropertyChanged(nameof(CurrentSlideshows));
@@ -122,6 +130,7 @@ public sealed partial class LauncherViewModel
         _pageVisible = active;
         Punish.SetPageActive(active && IsPunishSelected);
         OnPropertyChanged(nameof(IsPunishSelected));
+        OnPropertyChanged(nameof(VersionCard));
         OnPropertyChanged(nameof(CurrentSlideshows));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(GameIndex));

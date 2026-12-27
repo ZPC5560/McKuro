@@ -33,22 +33,36 @@
                 </Grid>
                 <TextBlock Grid.Row="1" Text="{Binding CollectionStatus}" TextWrapping="Wrap"
                            IsVisible="{Binding CollectionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <ListBox Grid.Row="2" Classes="collection" ItemsSource="{Binding Skins}" IsVisible="{Binding !!Skins.Count}"
+                <ListBox Grid.Row="2" x:Name="SkinGrid" Classes="collection skins" ItemsSource="{Binding SkinRows}"
+                         SizeChanged="OnSkinGridSizeChanged" IsVisible="{Binding !!Skins.Count}"
                          AutomationProperties.Name="{Binding CollectionCount}">
                     <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PunishInfoRow">
-                            <Border Classes="reveal">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                                    <Border Width="70" Height="70" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Background="{DynamicResource SemiColorBg3}">
-                                        <Grid>
-                                            <controls:AsyncImage x:Name="Skin" ImageUrl="{Binding ImageUrl}" DecodeWidth="152" Stretch="Uniform" />
-                                            <ic:FluentIcon Icon="Image" IconSize="Size24" IsVisible="{Binding !#Skin.ImageLoaded}"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </Grid>
-                            </Border>
+                        <DataTemplate x:DataType="x:Object">
+                            <ItemsControl ItemsSource="{Binding}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="{Binding $parent[UserControl].((vm:PunishRolesViewModel)DataContext).SkinColumns}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PunishInfoRow">
+                                        <Border Classes="reveal skinCard" Margin="6" Padding="10" CornerRadius="{StaticResource McKuroCornerRadius}"
+                                                BorderThickness="1" BorderBrush="{DynamicResource McKuroGlassStroke}"
+                                                Background="{DynamicResource McKuroGlassFillStrong}">
+                                            <Grid RowDefinitions="176,Auto" RowSpacing="8">
+                                                <Grid>
+                                                    <controls:AsyncImage x:Name="Skin" ImageUrl="{Binding ImageUrl}"
+                                                                         DecodeHeight="352" DecodeWidth="440" Stretch="Uniform" />
+                                                    <ic:FluentIcon Icon="Image" IconSize="Size32" IsVisible="{Binding !#Skin.ImageLoaded}"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <TextBlock Grid.Row="1" Text="{Binding Name}" FontWeight="SemiBold" TextAlignment="Center"
+                                                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -64,6 +78,13 @@
         <Style Selector="ListBox.collection ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style Selector="ListBox.skins ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style Selector="ListBox.skins ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
         </Style>
         <Style Selector="TextBlock.stat">
             <Setter Property="FontSize" Value="25" />

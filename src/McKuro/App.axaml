@@ -230,7 +230,8 @@
             -->
             <SolidColorBrush x:Key="McKuroTextOnVideo" Color="#F5F8FF" />
 
-            <CornerRadius x:Key="McKuroCornerRadius">10</CornerRadius>
+            <CornerRadius x:Key="McKuroCornerRadius">8</CornerRadius>
+            <CornerRadius x:Key="McKuroNewsRadius">16</CornerRadius>
 
             <!-- 动效令牌（与官网 00-base.css 节奏对齐） -->
             <sys:TimeSpan x:Key="McKuroMotionPressDuration">0:0:0.12</sys:TimeSpan>
@@ -330,7 +331,7 @@
             <Setter Property="Background" Value="{DynamicResource McKuroDialogSurface}" />
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroSwitchChipStroke}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />
+            <Setter Property="CornerRadius" Value="14" />
             <Setter Property="ClipToBounds" Value="True" />
         </Style>
     </Application.Styles>

@@ -28,7 +28,11 @@ public sealed partial class PunishRolesViewModel
     [ObservableProperty] private IReadOnlyList<OwnedFrame> _frames = [];
     [ObservableProperty] private string[] _frameCategories = [];
     [ObservableProperty] private int _categoryIndex = -1;
-    [ObservableProperty] private IReadOnlyList<PunishInfoRow> _skins = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SkinRows))]
+    private IReadOnlyList<PunishInfoRow> _skins = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SkinRows))]
+    private int _skinColumns = 4;
+    public IEnumerable<PunishInfoRow[]> SkinRows => Skins.Chunk(SkinColumns);
     [ObservableProperty] private IReadOnlyList<PunishInfoRow> _equipment = [];
     [ObservableProperty] private string? _collectionStatus;
     [ObservableProperty] private string? _buildStatus;

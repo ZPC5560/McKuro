@@ -370,9 +370,39 @@ public sealed partial class WikiViewModel : ViewModelBase
 
     private async Task LoadBannersAsync(LauncherInfo? info, KuroGame game, int generation)
     {
-        if (info?.Slideshow is { Count: > 0 })
+        var slides = new List<SlideshowItem>();
+        if (info?.Slideshow is { } items)
+            slides.AddRange(items.Where(s => !string.IsNullOrWhiteSpace(s.Url)));
+        if (slides.Count == 0)
         {
-            var slides = info.Slideshow.Where(s => !string.IsNullOrWhiteSpace(s.Url)).ToList();
+            var home = await _wiki.GetHomePageAsync(game == KuroGame.Punish ? WikiType.Punish : WikiType.Waves);
+            if (generation != _gameContextGeneration) return;
+            foreach (var banner in home?.Data?.ContentJson?.Banner ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(banner.Url))
+                    slides.Add(new() { Url = banner.Url, CarouselNotes = banner.Title ?? "", JumpUrl = banner.LinkConfig?.LinkUrl ?? "" });
+            }
+        }
+        if (game == KuroGame.Punish && ServerType is GameServerType.Official or GameServerType.Bilibili)
+        {
+            var video = slides.FindIndex(s => WikiBannerItem.IsVideoUrl(s.Url) || BiliVideoHelper.IsBiliVideoUrl(s.JumpUrl)
+                || WikiBannerItem.TryExtractYoutubeId(s.JumpUrl) is not null);
+            if (video < 0)
+            {
+                var pinned = await _wiki.GetPunishPinnedVideoAsync();
+                if (generation != _gameContextGeneration) return;
+                if (pinned is not null) slides.Insert(0, pinned);
+            }
+            else if (video > 0)
+            {
+                var first = slides[video];
+                slides.RemoveAt(video);
+                slides.Insert(0, first);
+            }
+        }
+
+        if (slides.Count > 0)
+        {
             // 并行解析B站视频链接(含 b23.tv 短链重定向)→ BV 号;YouTube 链接(国际服英文轮播)直接提取 ID,无需网络解析
             var bvids = new string?[slides.Count];
             await Task.WhenAll(slides.Select(async (slide, i) =>
@@ -417,16 +447,6 @@ public sealed partial class WikiViewModel : ViewModelBase
                     YoutubeId = WikiBannerItem.TryExtractYoutubeId(slides[i].JumpUrl),
                 });
             }
-            if (Banners.Count > 0) return;
-        }
-
-        var type = game == KuroGame.Punish ? WikiType.Punish : WikiType.Waves;
-        var home = await _wiki.GetHomePageAsync(type);
-        if (generation != _gameContextGeneration) return;
-        foreach (var banner in home?.Data?.ContentJson?.Banner ?? [])
-        {
-            if (!string.IsNullOrWhiteSpace(banner.Url))
-                Banners.Add(new WikiBannerItem { Url = banner.Url, Title = banner.Title ?? "", JumpUrl = banner.LinkConfig?.LinkUrl ?? "" });
         }
     }
 

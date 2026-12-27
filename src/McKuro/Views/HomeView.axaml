@@ -74,6 +74,7 @@
     </UserControl.Resources>
     <UserControl.Styles>
         <Style Selector="Button.gameCard">
+            <Setter Property="CornerRadius" Value="13" />
             <Setter Property="Opacity" Value="0.78" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="Height" Value="100" />
@@ -81,9 +82,9 @@
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroGlassStroke}" />
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}"
-                            Padding="2" Background="{DynamicResource McKuroGlassFillStrong}">
-                        <Border CornerRadius="6" ClipToBounds="True" Background="{TemplateBinding Background}">
+                    <Border CornerRadius="{TemplateBinding CornerRadius}" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}"
+                            Background="{DynamicResource McKuroGlassFillStrong}">
+                        <Border CornerRadius="11" ClipToBounds="True" Background="{TemplateBinding Background}">
                             <Panel>
                                 <Image Source="{TemplateBinding Tag}" Stretch="UniformToFill" />
                                 <Border>
@@ -241,7 +242,7 @@
                                     AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}">
                                 <Border Width="108" Height="28" Background="White" OpacityMask="{StaticResource PunishWordmark}" />
                             </Button>
-                            <Border x:Name="SelectionFrame" Margin="0,0,10,0" CornerRadius="{StaticResource McKuroCornerRadius}" BorderThickness="2"
+                            <Border x:Name="SelectionFrame" Margin="0,0,10,0" CornerRadius="{Binding #GameSwitchWavesButton.CornerRadius}" BorderThickness="2"
                                     BorderBrush="{DynamicResource McKuroAccent}" IsHitTestVisible="False">
                                 <Border Background="{DynamicResource McKuroBadgeFill}" CornerRadius="12"
                                         Width="22" Height="22" Margin="9" HorizontalAlignment="Right" VerticalAlignment="Top">

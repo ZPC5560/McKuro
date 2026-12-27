@@ -219,7 +219,9 @@ public sealed class PunishRolesViewTests
           "partner":{"partner":{"name":"辅助机示例"},"level":30},"chipSuitList":[{"name":"列文虎克","num":4}]}}}
         """;
     private const string CoatingData = """
-        {"code":200,"success":true,"data":{"show":true,"rate":"12.5","fashionList":[{"skinId":1,"skinName":"示例涂装"}]}}
+        {"code":200,"success":true,"data":{"show":true,"rate":"12.5","fashionList":[{"skinId":1,"skinName":"示例涂装"},
+        {"skinId":2,"skinName":"冰蓝"},{"skinId":3,"skinName":"深红"},{"skinId":4,"skinName":"星芒"},
+        {"skinId":5,"skinName":"月影"},{"skinId":6,"skinName":"晨光"}]}}
         """;
 
     [AvaloniaFact]
@@ -227,7 +229,7 @@ public sealed class PunishRolesViewTests
     {
         LanguageService.Load("zh-Hans");
         var requests = new Script(Reply(Roles), Reply(Roster), Reply(BuildData), Reply(CoatingData),
-            Reply("""{"code":200,"success":true,"data":{"show":false,"fashionList":[{"skinName":"隐藏"}]}}"""));
+            Reply("""{"code":200,"success":true,"data":{"show":false,"fashionList":[{"skinName":"隐藏"}]}}"""), Reply(CoatingData));
         using var http = new HttpClient(requests);
         var account = Account();
         var vm = Create(http, () => account);
@@ -272,12 +274,26 @@ public sealed class PunishRolesViewTests
             await vm.CollectionLoad;
             Assert.Empty(vm.Equipment);
             Assert.Contains("示例涂装", Visible(view));
+            ListBox SkinGrid() => view.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "SkinGrid" && l.IsEffectivelyVisible);
+            var grid = SkinGrid();
+            var cards = grid.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("skinCard")).ToArray();
+            Assert.Equal(4, vm.SkinColumns);
+            Assert.Equal(2, grid.ItemCount);
+            Assert.True(cards.Length >= 4);
+            Assert.True(cards[0].Bounds.Width >= 170 && cards[0].Bounds.Height >= 200);
+            window.Width = 650;
+            Visible(view);
+            Assert.Equal(3, vm.SkinColumns);
             Assert.Contains("12.5%", vm.CollectionCount, StringComparison.Ordinal);
             tabs.SelectedIndex = 2;
             await vm.CollectionLoad;
             Assert.Empty(vm.Skins);
             Assert.Contains(LanguageService.Get("Punish.Private"), Visible(view));
-            Assert.Equal(["roleIndex", "roleDetail", "characterFashion", "weaponFashion"],
+            vm.ReloadCollectionCommand.Execute(null);
+            await vm.CollectionLoad;
+            Assert.Contains("示例涂装", Visible(view));
+            Assert.Equal(2, SkinGrid().ItemCount);
+            Assert.Equal(["roleIndex", "roleDetail", "characterFashion", "weaponFashion", "weaponFashion"],
                 requests.Calls.Skip(1).Select(c => c.Path.Split('/')[^1]));
             Assert.All(requests.Calls, call => Assert.True(call.Authenticated));
         }
@@ -341,7 +357,8 @@ public sealed class PunishRolesViewTests
                 (PunishRecord.Transfinite, "示例机体"), (PunishRecord.Stronghold, "矿区二"),
             })
             {
-                vm.RecordTab = (int)mode;
+                view.FindControl<TabControl>("PunishRecordTabs")!.SelectedIndex = (int)mode;
+                Assert.Equal((int)mode, vm.RecordTab);
                 vm.RecordRows = TowerViewModel.ToRecordRows(data, mode);
                 var texts = Visible(view);
                 Assert.Contains(expected, texts);
