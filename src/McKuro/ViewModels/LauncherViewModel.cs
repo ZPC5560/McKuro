@@ -717,7 +717,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private string _backgroundVideoUrl = "";
 
     /// <summary>版本 Logo 图 URL(启动按钮旁,空则不显示)。</summary>
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentVersionLogoUrl))]
     private string _versionLogoUrl = "";
 
     /// <summary>背景视频开关(用户设置)。</summary>
@@ -743,7 +743,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 官方版本标语(诗句文案图)是为官方宣传视频定制的美术叠加,与自定义壁纸不匹配 → 生效时隐藏。
     /// 由 <see cref="ApplyCustomVideoOverride"/> 在页面刷新/官方背景加载后同步。
     /// </summary>
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentVersionLogoUrl))]
     private bool _isCustomVideoActive;
 
     public bool NativeGameManagementSupported => _nativeGameManagementSupported ?? AppServices.Capabilities.SupportsNativeGameManagement;
@@ -1272,10 +1272,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 VideoEnabled = !customActive && _officialBackgroundHasVideo
                     && AppServices.Settings.Current.BackgroundVideoEnabled;
 
-                if (!string.IsNullOrWhiteSpace(background.Slogan))
-                {
-                    VersionLogoUrl = background.Slogan;
-                }
+                VersionLogoUrl = background.Slogan;
             }
 
             // 官方背景就绪后再叠加自定义覆盖(异步完成时机可能晚于用户在设置页的选择)

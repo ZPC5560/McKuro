@@ -40,12 +40,18 @@ public sealed partial class LauncherViewModel
         : HasPredownload && !PredownloadCompleted && _predownloadVersion is { Length: > 0 } next
             ? new(LanguageService.Get("Launcher.Title"), PredownloadStateText, next, WavesInstalledVersion) : null;
 
+    public string? CurrentVersionLogoUrl => IsPunishSelected
+        ? PunishVersionLogoUrl : IsCustomVideoActive ? null : VersionLogoUrl;
+
     public bool PlayWavesVideo => !IsPunishSelected && VideoEnabled;
 
     [ObservableProperty] private string _punishBackgroundImageUrl = "";
     [ObservableProperty] private string _punishBackgroundVideoUrl = "";
     [ObservableProperty] private bool _punishBackgroundVideoEnabled;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentVersionLogoUrl))]
+    private string? _punishVersionLogoUrl;
+    private string? _officialPunishSlogan;
     private string _officialPunishBackgroundVideoUrl = "";
     private string _officialPunishBackgroundImageUrl = "";
     private bool _officialPunishBackgroundHasVideo;
@@ -88,6 +94,7 @@ public sealed partial class LauncherViewModel
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(VersionCard));
         OnPropertyChanged(nameof(PlayWavesVideo));
+        OnPropertyChanged(nameof(CurrentVersionLogoUrl));
         OnPropertyChanged(nameof(GameIndex));
         OnPropertyChanged(nameof(CurrentSlideshows));
         NotifyOperationStateChanged();
@@ -133,6 +140,7 @@ public sealed partial class LauncherViewModel
         OnPropertyChanged(nameof(VersionCard));
         OnPropertyChanged(nameof(CurrentSlideshows));
         OnPropertyChanged(nameof(PlayWavesVideo));
+        OnPropertyChanged(nameof(CurrentVersionLogoUrl));
         OnPropertyChanged(nameof(GameIndex));
         if (active && IsPunishSelected) RefreshPunishBackgroundForNavigation();
     }
@@ -200,6 +208,7 @@ public sealed partial class LauncherViewModel
         if (server != _loadedPunishBackgroundServer)
         {
             _officialPunishBackgroundKnown = false;
+            _officialPunishSlogan = null;
             _officialPunishBackgroundHasVideo = false;
             _officialPunishBackgroundVideoUrl = "";
             _officialPunishBackgroundImageUrl = "";
@@ -230,6 +239,7 @@ public sealed partial class LauncherViewModel
                 : background.BackgroundFileType == 1 ? background.BackgroundFile ?? "" : "";
             _officialPunishBackgroundHasVideo = background.BackgroundFileType == 2
                 && !string.IsNullOrWhiteSpace(_officialPunishBackgroundVideoUrl);
+            _officialPunishSlogan = background.Slogan;
             _officialPunishBackgroundKnown = true;
             _loadedPunishBackgroundServer = server;
             ApplyPunishBackgroundOverride();
@@ -255,6 +265,7 @@ public sealed partial class LauncherViewModel
         if (state.VideoUrl is { } videoUrl) PunishBackgroundVideoUrl = videoUrl;
         if (state.ImageUrl is { } imageUrl) PunishBackgroundImageUrl = imageUrl;
         PunishBackgroundVideoEnabled = state.VideoEnabled;
+        PunishVersionLogoUrl = state.VideoEnabled && !state.IsCustomActive ? _officialPunishSlogan : null;
     }
 
     private void OnNavigatedToWavesContent()

@@ -1,4 +1,5 @@
 using System.Net;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -37,6 +38,7 @@ public sealed class PunishHomeAndAccountTests
     {
         var temp = Directory.CreateTempSubdirectory("mckuro-daily-size-");
         AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
         var vm = new HomeViewModel();
         var view = new HomeView { DataContext = vm };
         var window = new Window { Content = view };
@@ -50,6 +52,16 @@ public sealed class PunishHomeAndAccountTests
                 Avalonia.Size MeasureGame(int game)
                 {
                     vm.ApplyGlobalGame(game);
+                    view.DataContext = null;
+                    vm.HomeAccountOptions.Add(new HomeAccountOption { Key = "alternate" });
+                    view.DataContext = vm;
+                    vm.RoleNameText = width == 824 ? "长昵称用来验证不会挤掉等级与切换账号按键" : game == 0 ? "听潮" : "露西亚";
+                    vm.RoleIdText = "ID: 123456789";
+                    vm.LevelText = game == 0 ? "LV.80" : "LV.120";
+                    vm.IsLaunchPlayer = game == 0;
+                    vm.PlayDaysText = game == 0 ? "已游玩 895 天" : "星火服";
+                    vm.RegisterText = game == 0 ? "注册于 2024-05-23" : "评分 7654";
+                    vm.HasProfile = true;
                     vm.DailyItems.Clear();
                     for (var i = 0; i < (game == 0 ? 6 : 5); i++)
                         vm.DailyItems.Add(new DailyItem
@@ -63,6 +75,15 @@ public sealed class PunishHomeAndAccountTests
                     Assert.Equal(vm.DailyItems.Count, cards.Length);
                     Assert.True(cards[0].Bounds.Width > 0);
                     Assert.Equal(cards[0].Bounds.Y, cards[2].Bounds.Y);
+                    var id = view.FindControl<TextBlock>("ProfileId")!;
+                    var facts = view.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("profileFacts"));
+                    var veteran = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("veteranLabel"));
+                    Assert.True(view.FindControl<Button>("SwitchAccountButton")!.IsEffectivelyVisible);
+                    Assert.True(id.IsEffectivelyVisible);
+                    Assert.Equal(vm.RoleIdText, id.Text);
+                    Assert.Equal(game == 0 && width > 824, veteran.IsEffectivelyVisible);
+                    Assert.True(id.TranslatePoint(new Point(id.Bounds.Width, 0), view)!.Value.X
+                        < facts.TranslatePoint(default, view)!.Value.X);
                     return cards[0].Bounds.Size;
                 }
                 Assert.Equal(MeasureGame(0), MeasureGame(1));

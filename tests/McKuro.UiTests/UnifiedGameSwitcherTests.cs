@@ -156,15 +156,28 @@ public sealed class UnifiedGameSwitcherTests
             window.UpdateLayout();
             var wave = view.FindControl<Panel>("WaveLayer")!;
             var art = view.FindControl<Border>("PunishBackdrop")!;
+            var waves = view.FindControl<Border>("WavesTitle")!;
+            var punish = view.FindControl<Border>("PunishTitle")!;
+            var status = view.FindControl<StackPanel>("GameStatus")!;
+            var server = view.FindControl<TextBlock>("ServerStatus")!;
+            var originalServer = vm.ServerTypeText;
+            Assert.Equal(originalServer, server.Text);
             var offset = Assert.IsType<Avalonia.Media.TranslateTransform>(wave.RenderTransform);
             Assert.True(offset.X > wave.Bounds.Width);
             vm.ApplyGlobalGame(1);
             Assert.NotNull(offset.Transitions);
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-            await Task.Delay(60);
+            vm.ServerTypeText = "PGR";
+            Assert.Equal(originalServer, server.Text);
+            for (var i = 0; i < 20 && waves.Opacity > 0.95; i++)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                await Task.Delay(16);
+            }
+            Assert.InRange(waves.Opacity, 0.001, 0.999);
+            Assert.True(waves.RenderTransform!.Value.M31 < 0);
             vm.ApplyGlobalGame(0);
             vm.ApplyGlobalGame(1);
-            for (var i = 0; i < 60 && offset.X >= 0; i++)
+            for (var i = 0; i < 60 && punish.Opacity < 1; i++)
             {
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
                 await Task.Delay(16);
@@ -174,9 +187,18 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Equal(-offset.X, art.RenderTransform!.Value.M31, 3);
             Assert.Equal(-offset.Y, art.RenderTransform.Value.M32, 3);
 
+            Assert.False(waves.IsVisible);
+            Assert.Equal(1, punish.Opacity);
+            Assert.Equal(1, status.Opacity);
+            Assert.Equal(vm.ServerTypeText, server.Text);
+            vm.InstallStateText = "Ready";
+            Assert.Equal(vm.InstallStateText, view.FindControl<TextBlock>("InstallStatus")!.Text);
             window.Classes.Remove("motion");
             vm.ApplyGlobalGame(0);
             Assert.Null(offset.Transitions);
+            Assert.False(punish.IsVisible);
+            Assert.Equal(1, waves.Opacity, 3);
+            Assert.Equal(1, status.Opacity);
             Assert.True(offset.X > wave.Bounds.Width);
             Assert.True(offset.Y > 0);
             vm.ApplyGlobalGame(1);

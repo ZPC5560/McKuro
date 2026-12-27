@@ -194,25 +194,20 @@
                                               Quality="{Binding VideoQuality}"
                                               HorizontalAlignment="Stretch"
                                               VerticalAlignment="Stretch" />
-            <!-- 版本标语(诗句):与 Haiyu 相同的 background.Slogan 资源(透明画布,诗句画在右缘)。
-                 仅用位置变换把图片左移,让诗句本体(非整幅画布)落到画面水平居中、靠上;
-                 不修改 AsyncImage 控件。RenderTransform 只影响渲染不占布局。
-                 注:必须用嵌套 TranslateTransform 形式(与 MainWindow 一致),Avalonia 对字符串
-                 translate(...) 形式在编译绑定下会运行时解析失败导致本视图空白。
-                 自定义动态壁纸生效时隐藏:官方诗句美术与自定义视频不匹配。 -->
-            <controls:AsyncImage ImageUrl="{Binding VersionLogoUrl}"
-                                 IsVisible="{Binding !IsCustomVideoActive}"
-                                 Stretch="Uniform"
-                                 MaxWidth="840"
-                                 MaxHeight="470"
-                                 HorizontalAlignment="Center"
-                                 VerticalAlignment="Top"
-                                 Margin="0,56,0,0"
-                                 IsHitTestVisible="False">
-                <controls:AsyncImage.RenderTransform>
-                    <TranslateTransform X="-297" Y="0" />
-                </controls:AsyncImage.RenderTransform>
-            </controls:AsyncImage>
+        </Grid>
+        <!-- 两款官方标语均在透明画布的右侧。先在设计画布内居中，再整体缩放，避开底部操作区。 -->
+        <Grid Grid.RowSpan="3" RowDefinitions="2*,*" IsHitTestVisible="False"
+              IsVisible="{Binding CurrentVersionLogoUrl, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <Viewbox MaxHeight="470" HorizontalAlignment="Center" Stretch="Uniform" VerticalAlignment="Center">
+                <Panel Width="800" Height="475">
+                    <controls:AsyncImage x:Name="VersionArt" ImageUrl="{Binding CurrentVersionLogoUrl}"
+                                         Stretch="Uniform" DecodeWidth="1600">
+                        <controls:AsyncImage.RenderTransform>
+                            <TranslateTransform X="-250" />
+                        </controls:AsyncImage.RenderTransform>
+                    </controls:AsyncImage>
+                </Panel>
+            </Viewbox>
         </Grid>
 
         <Border Grid.Row="1" Grid.Column="0" ZIndex="2" HorizontalAlignment="Right" VerticalAlignment="Top"

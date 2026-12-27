@@ -1223,6 +1223,63 @@ public sealed class LauncherPredownloadUiTests
     }
 
     [AvaloniaFact]
+    public async Task PunishVersionArt_FollowsOfficialBackgroundAndHidesForCustomVideo()
+    {
+        var temp = Directory.CreateTempSubdirectory("mckuro-version-art-");
+        AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        LanguageService.Load("zh-Hans");
+        var settings = AppServices.Settings.Current;
+        var original = (settings.SelectedGame, settings.BackgroundVideoMode, settings.BackgroundVideoEnabled, settings.CustomBackgroundVideoPath);
+        using var http = new HttpClient(new Handler());
+        using var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
+        var page = new PunishLauncherViewModel(new SettingsService(temp.FullName),
+            new PunishVersionProbe(GameCatalog.Default, new GameManifestLoader(http)));
+        var slogan = Path.Combine(AppContext.BaseDirectory, "Assets", "pgr", "arenaIcon.png");
+        var vm = new LauncherViewModel(new FakeUpdater(), new DownloadEngine(http), monitor, true, page,
+            launcherBackgroundLoader: (game, server, _) => Task.FromResult<LauncherBackgroundData?>(new()
+            {
+                BackgroundFileType = 2, BackgroundFile = "fixture.mp4",
+                Slogan = game == KuroGame.Punish && server == GameServerType.Official ? slogan : "",
+            }));
+        var view = new LauncherView { DataContext = vm };
+        var window = new Window { Content = view, Width = 824, Height = 471 };
+        try
+        {
+            settings.SelectedGame = 1;
+            settings.BackgroundVideoMode = 0;
+            settings.BackgroundVideoEnabled = true;
+            vm.SetPageActive(true);
+            window.Show();
+            vm.OnNavigatedTo();
+            await vm.PunishBackgroundLoad;
+            window.UpdateLayout();
+            var art = view.FindControl<McKuro.Controls.AsyncImage>("VersionArt")!;
+            Assert.True(vm.IsPunishSelected);
+            Assert.Equal(slogan, vm.CurrentVersionLogoUrl);
+            Assert.True(art.IsEffectivelyVisible);
+            Assert.Equal(slogan, art.ImageUrl);
+            await WaitUntilAsync(() => art.ImageLoaded);
+            settings.BackgroundVideoMode = 1;
+            settings.CustomBackgroundVideoPath = Path.Combine(temp.FullName, "custom.mp4");
+            File.WriteAllBytes(settings.CustomBackgroundVideoPath, [1]);
+            vm.OnNavigatedTo();
+            Assert.False(art.IsEffectivelyVisible);
+            settings.BackgroundVideoMode = 0;
+            vm.OnNavigatedTo();
+            Assert.Equal(slogan, art.ImageUrl);
+            page.ChannelIndex = 3;
+            await vm.PunishBackgroundLoad;
+            Assert.False(art.IsEffectivelyVisible);
+        }
+        finally
+        {
+            vm.SetPageActive(false);
+            window.Close();
+            (settings.SelectedGame, settings.BackgroundVideoMode, settings.BackgroundVideoEnabled, settings.CustomBackgroundVideoPath) = original;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task GamePicker_IsolatesReadOnlyChannelsAndRejectsStaleWavesCommands()
     {
         var temp = Directory.CreateTempSubdirectory("McKuro-picker-");

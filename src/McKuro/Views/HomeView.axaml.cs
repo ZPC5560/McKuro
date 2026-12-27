@@ -17,18 +17,29 @@ public partial class HomeView : UserControl
     private readonly TranslateTransform _selection = new();
     private readonly TranslateTransform _wave = new();
     private readonly TranslateTransform _counter = new();
+    private readonly TranslateTransform _wavesTitle = new();
+    private readonly TranslateTransform _punishTitle = new();
+    private readonly TranslateTransform _status = new();
+    private bool _holdStatus;
 
     public HomeView()
     {
         InitializeComponent();
         SizeChanged += (_, e) => TodayScroll.Classes.Set("compact", e.NewSize.Height < 540);
+        IdentityCard.SizeChanged += (_, e) => IdentityCard.Classes.Set("narrow", e.NewSize.Width < 490);
         SelectionFrame.RenderTransform = _selection;
         WaveLayer.RenderTransform = _wave;
         PunishBackdrop.RenderTransform = _counter;
+        WavesTitle.RenderTransform = _wavesTitle;
+        PunishTitle.RenderTransform = _punishTitle;
+        GameStatus.RenderTransform = _status;
+        InstallStatus.PropertyChanged += OnStatusChanged;
+        ServerStatus.PropertyChanged += OnStatusChanged;
         _wave.Changed += (_, _) =>
         {
             _counter.X = -_wave.X;
             _counter.Y = -_wave.Y;
+            UpdateGameText();
         };
         PunishBackdrop.SizeChanged += (_, e) => ResizeWave(e.NewSize);
         HomeGameCards.SizeChanged += (_, _) => MoveSelection(animate: false);
@@ -74,6 +85,41 @@ public partial class HomeView : UserControl
         var punish = PunishBackdrop.Classes.Contains("active");
         Slide(_wave, size.Width * (punish ? -WaveAmplitude : 1 + WaveAmplitude), animate, 360);
         _wave.Y = size.Height * (punish ? -WaveRoll : WaveRoll);
+        UpdateGameText();
+    }
+
+    private void UpdateGameText()
+    {
+        // 共享浪沿进度；反向切换时从当前帧折返，不叠加独立的动画或延时回调。
+        var width = PunishBackdrop.Bounds.Width;
+        if (width <= 0) return;
+        var start = width * (1 + WaveAmplitude);
+        var progress = Math.Clamp((start - _wave.X) / (start + width * WaveAmplitude), 0, 1);
+        var waves = Math.Clamp(1 - progress / 0.58, 0, 1);
+        var punish = Math.Clamp(1 - (1 - progress) / 0.58, 0, 1);
+        WavesTitle.IsVisible = waves > 0;
+        PunishTitle.IsVisible = punish > 0;
+        WavesTitle.Opacity = waves;
+        PunishTitle.Opacity = punish;
+        _wavesTitle.X = -24 * (1 - waves);
+        _punishTitle.X = 24 * (1 - punish);
+
+        var incoming = PunishBackdrop.Classes.Contains("active") ? progress : 1 - progress;
+        GameStatus.Opacity = Math.Clamp((Math.Abs(incoming - 0.5) - 0.06) / 0.44, 0, 1);
+        _status.Y = (1 - GameStatus.Opacity) * (incoming < 0.5 ? -6 : 6);
+        if (_holdStatus && incoming >= 0.5)
+        {
+            InstallStatus.Text = InstallStatus.Tag as string;
+            ServerStatus.Text = ServerStatus.Tag as string;
+        }
+        _holdStatus = incoming < 0.5;
+    }
+
+    // Tag 缓存最新绑定值，退场时保留原文；过半换字后仍响应异步安装检测。
+    private void OnStatusChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (!_holdStatus && e.Property == TagProperty && sender is TextBlock text)
+            text.Text = text.Tag as string;
     }
 
     private static void Slide(TranslateTransform transform, double target, bool animate, int duration)
