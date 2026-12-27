@@ -232,7 +232,7 @@
                     </Border.RenderTransform>
                 </Border>
                 <DockPanel>
-                    <!-- 顶部账号头像:登录后显示库街区真实头像(磁盘缓存),未登录/无缓存显示守岸人默认图标。
+                    <!-- 顶部账号头像:登录后显示库街区真实头像(磁盘缓存),未登录/无缓存显示声痕翼标志。
                          同时是「临时固定导航栏」的开关:点击固定(不再自动收起),再次点击取消固定。
                          固定状态只在本次运行内有效,不写配置。 -->
                     <Button x:Name="NavAvatarButton" Classes="navAvatar" DockPanel.Dock="Top"
@@ -247,8 +247,7 @@
                                 <Border Width="42" Height="42" CornerRadius="21" ClipToBounds="True"
                                         BorderThickness="1" BorderBrush="#40FFFFFF"
                                         IsVisible="{Binding !HasNavAvatar}">
-                                    <Image Source="avares://McKuro/Assets/shorekeeper_icon.png"
-                                           Stretch="UniformToFill" />
+                                    <Border Background="{DynamicResource McKuroLogo}" />
                                 </Border>
                                 <Border Width="42" Height="42" CornerRadius="21" ClipToBounds="True"
                                         BorderThickness="1" BorderBrush="#40FFFFFF"
@@ -356,7 +355,7 @@
                                 Click="OnTitleBarLogoClick"
                                 ToolTip.Tip="{loc:Localize Key=Win.PinToggle}"
                                 AutomationProperties.Name="{loc:Localize Key=Win.PinToggle}">
-                            <Image Width="16" Height="16" Source="avares://McKuro/Assets/app.ico" />
+                            <Border Width="20" Height="20" Background="{DynamicResource McKuroLogo}" />
                         </Button>
                         <TextBlock Text="{loc:Localize Key=Win.Title}" FontSize="12"
                                    VerticalAlignment="Center" IsHitTestVisible="False"

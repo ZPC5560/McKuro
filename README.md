@@ -29,7 +29,7 @@
 | 账号 | 库街区多账号 / 云鸣潮 / 官方攻略站登录的统一入口;应用内极验窗口;同一账号自动判定 |
 | 设置 | 游戏目录自动识别、下载并发/限速、启动参数与最小化行为、背景视频来源、应用自更新、zh-Hans / en-US 全量切换 |
 
-应用图标:守岸人(Shorekeeper)官方图标(萌娘共享 CC-BY-NC-SA),多尺寸 ICO 内嵌 exe、窗口标题栏与系统托盘。
+应用图标：[声痕翼（TacetWing）](src/McKuro/Assets/TacetWing-Auto.svg)。应用内标志随明暗主题切换，桌面与系统托盘使用深蓝底图标。
 
 ## 功能亮点
 
@@ -239,7 +239,7 @@ ISCC.exe installer\setup.iss /DMyAppVersion=1.3.5
 
 - 本项目源代码以 **[MIT License](LICENSE)** 授权(Copyright © 2026 ZPC5560)。
 - 第三方资产各自遵循其原始许可,不随 MIT 授权:
-  - 应用图标(守岸人 / Shorekeeper)为官方素材,依 **CC BY-NC-SA** 共享,仅限非商业用途。
+  - 旧版守岸人图标（`shorekeeper_icon.png`）为官方素材,依 **CC BY-NC-SA** 共享,仅限非商业用途。
   - [Sparkle.Live2DView](https://github.com/Mozi216/Sparkle.Live2DView) 与 [Live2DCSharpSDK](https://github.com/Coloryr/Live2DCSharpSDK) 为 **MIT**;`Live2DCubismCore.dll` / `libLive2DCubismCore.dylib` / `libLive2DCubismCore.so` 遵循 **Live2D Proprietary Software License Agreement**,官方 `RedistributableFiles.txt` 允许随应用再分发,本项目据此内置;完整声明见 `src/McKuro/Assets/live2d/NOTICE.txt`。
   - 官网图标 Phosphor 为 **MIT**;`hpatchz` 差分组件遵循其上游许可。
 - `鸣潮` / `Wuthering Waves` 名称、游戏数据接口及相关内容权利归库洛游戏 / 库街区等权利人所有,本项目与其无关联(详见[免责声明](#免责声明))。

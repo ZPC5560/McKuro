@@ -25,15 +25,27 @@ public class AwaresIconTests
         Assert.Equal(1, header[2]);
         Assert.Equal(0, header[3]);
         var count = BitConverter.ToUInt16(header, 4);
-        Assert.True(count >= 1, "ICO 至少应含 1 个尺寸");
+        var sizes = new List<int>();
+        var entry = new byte[16];
+        for (var i = 0; i < count; i++)
+        {
+            stream.ReadExactly(entry);
+            Assert.Equal(entry[0], entry[1]);
+            Assert.Equal(32, BitConverter.ToUInt16(entry, 6));
+            sizes.Add(entry[0] == 0 ? 256 : entry[0]);
+        }
+        Assert.Contains(16, sizes);
+        Assert.Contains(32, sizes);
+        Assert.Contains(256, sizes);
     }
 
-    [Fact]
-    public void NavLogo_Is_Embedded_As_Avares_Resource()
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public void NavLogo_Is_Embedded_As_Avares_Resource(string theme)
     {
-        // 导航栏顶部守岸人 Logo(参照 Java 项目 MainView 顶部 icon)
         var loader = new StandardAssetLoader();
-        using var stream = loader.Open(new Uri("avares://McKuro/Assets/shorekeeper_icon.png"), baseUri: null);
+        using var stream = loader.Open(new Uri($"avares://McKuro/Assets/tacet-{theme}.png"), baseUri: null);
         Assert.NotNull(stream);
         Assert.True(stream.Length > 0, "Logo 资源不应为空");
 

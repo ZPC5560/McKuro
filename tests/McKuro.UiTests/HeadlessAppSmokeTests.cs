@@ -175,6 +175,7 @@ public sealed class HeadlessAppSmokeTests
             "McKuroSpeedValue",
             "McKuroRingOfficial",
             "McKuroTextOnVideo",
+            "McKuroLogo",
             "McKuroMotionPressDuration",
             "McKuroMotionHoverDuration",
             "McKuroEaseEnter",
@@ -226,8 +227,14 @@ public sealed class HeadlessAppSmokeTests
             var app = Application.Current!;
             app.RequestedThemeVariant = ThemeVariant.Light;
             Dispatcher.UIThread.RunJobs();
+            var mark = Assert.IsType<Border>(window.FindControl<Button>("TitleBarLogoButton")!.Content);
+            var light = Assert.IsType<Avalonia.Media.ImageBrush>(mark.Background);
+            Assert.NotNull(light.Source);
             app.RequestedThemeVariant = ThemeVariant.Dark;
             Dispatcher.UIThread.RunJobs();
+            var dark = Assert.IsType<Avalonia.Media.ImageBrush>(mark.Background);
+            Assert.NotNull(dark.Source);
+            Assert.NotSame(light.Source, dark.Source);
         }
         finally
         {

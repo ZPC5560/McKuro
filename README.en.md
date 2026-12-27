@@ -29,7 +29,7 @@ A desktop launcher for *Wuthering Waves*, built with **.NET 11 + Avalonia 12 + S
 | Account | Single entry point for KuroBBS multi-accounts / Cloud Wuthering Waves / Official Guide Site sign-in; in-app CAPTCHA window; same-account auto-detection |
 | Settings | Game directory auto-detect, download concurrency/speed limit, launch & minimize behavior, background video source, in-app self-update, full zh-Hans / en-US UI switching |
 
-App icon: official Shorekeeper icon (shared under CC BY-NC-SA), multi-size ICO embedded in the exe, window title bar and system tray.
+App icon: [TacetWing](src/McKuro/Assets/TacetWing-Auto.svg). The in-app mark follows the light or dark theme. The desktop and tray icons use a navy background.
 
 ## Feature Highlights
 
@@ -231,7 +231,7 @@ Project website (GitHub Pages, currently Chinese-only): <https://zpc5560.github.
 
 - McKuro source code is licensed under the **[MIT License](LICENSE)** (Copyright © 2026 ZPC5560).
 - Third-party assets keep their original licenses and are not covered by MIT:
-  - The app icon (Shorekeeper) is official artwork shared under **CC BY-NC-SA** — non-commercial use only.
+  - The legacy Shorekeeper icon (`shorekeeper_icon.png`) is official artwork shared under **CC BY-NC-SA** — non-commercial use only.
   - [Sparkle.Live2DView](https://github.com/Mozi216/Sparkle.Live2DView) and [Live2DCSharpSDK](https://github.com/Coloryr/Live2DCSharpSDK) are **MIT**; `Live2DCubismCore.dll` / `libLive2DCubismCore.dylib` / `libLive2DCubismCore.so` are under the **Live2D Proprietary Software License Agreement**, whose `RedistributableFiles.txt` permits redistribution with the application — which is the basis for bundling them; see `src/McKuro/Assets/live2d/NOTICE.txt` for the full notice.
   - Website icons (Phosphor) are **MIT**; the bundled `hpatchz` component follows its upstream license (`Assets/HpatchzResource/LICENSE.txt`).
 - The names "Wuthering Waves" / 鸣潮, game data endpoints and related content belong to Kuro Games / KuroBBS and their respective rights holders; this project is unaffiliated (see [Disclaimer](#disclaimer)).

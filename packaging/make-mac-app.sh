@@ -3,7 +3,7 @@
 # make-mac-app.sh — 把 AOT publish 产物打包为 McKuro.app(带应用图标 + Info.plist + ad-hoc 签名)
 # 用法: make-mac-app.sh <publish目录> <版本号> <输出dmg路径>
 # 需在 macOS 上运行(依赖 sips/iconutil/codesign)。
-# 图标源:src/McKuro/Assets/shorekeeper_icon.png(256x256,向上补 512/1024)。
+# 图标源:src/McKuro/Assets/app-1024.png(1024x1024)。
 # 未做开发者证书签名/公证:目标机首次右键→打开(或 xattr -d com.apple.quarantine)。
 # ============================================================================
 set -euo pipefail
@@ -16,7 +16,7 @@ case "$OUT" in
   *) OUT="$PWD/$OUT" ;;
 esac
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ICON_SRC="$SCRIPT_DIR/../src/McKuro/Assets/shorekeeper_icon.png"
+ICON_SRC="$SCRIPT_DIR/../src/McKuro/Assets/app-1024.png"
 [ -f "$ICON_SRC" ] || { echo "make-app: 图标源缺失 $ICON_SRC" >&2; exit 1; }
 
 WORK="$(mktemp -d)"
@@ -53,15 +53,14 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# ---- icns:256 源图生成全尺寸 iconset(512/1024 由 sips 放大补齐) ----
+# ---- icns:由 1024 源图缩小生成全尺寸 iconset ----
 ICONSET="$WORK/AppIcon.iconset"
 mkdir -p "$ICONSET"
-for s in 16 32 64 128 256; do
+for s in 16 32 128 256 512; do
   sips -z "$s" "$s" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2))
   sips -z "$d" "$d" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
-sips -z 512 512 "$ICON_SRC" --out "$ICONSET/icon_512x512.png" >/dev/null
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 echo "make-app: icns 完成"
 

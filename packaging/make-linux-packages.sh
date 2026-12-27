@@ -17,7 +17,7 @@ case "$OUT" in
 esac
 mkdir -p "$OUT"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ICON_SRC="$SCRIPT_DIR/../src/McKuro/Assets/shorekeeper_icon.png"
+ICON_SRC="$SCRIPT_DIR/../src/McKuro/Assets/app-256.png"
 [ -f "$ICON_SRC" ] || { echo "make-pkg: 图标源缺失 $ICON_SRC" >&2; exit 1; }
 
 WORK="$(mktemp -d)"

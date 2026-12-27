@@ -22,6 +22,7 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
+                    <ImageBrush x:Key="McKuroLogo" Source="avares://McKuro/Assets/tacet-dark.png" Stretch="Uniform" />
                     <SolidColorBrush x:Key="McKuroAccent" Color="#5A8DEE" />
                     <SolidColorBrush x:Key="McKuroBadgeFill" Color="#315DB3" />
                     <SolidColorBrush x:Key="McKuroMetricText" Color="#8AB2FF" />
@@ -129,6 +130,7 @@
                     <SolidColorBrush x:Key="McKuroRingTemp" Color="#93A1B5" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
+                    <ImageBrush x:Key="McKuroLogo" Source="avares://McKuro/Assets/tacet-light.png" Stretch="Uniform" />
                     <SolidColorBrush x:Key="McKuroAccent" Color="#5A8DEE" />
                     <SolidColorBrush x:Key="McKuroBadgeFill" Color="#305BB0" />
                     <SolidColorBrush x:Key="McKuroMetricText" Color="#2453AA" />

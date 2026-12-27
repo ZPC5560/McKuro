@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="声痕翼">
+<defs>
+  <linearGradient gradientUnits="userSpaceOnUse" id="tw-adapt-wave" x1="247" y1="530" x2="485" y2="205">
+    <stop offset="0" class="tw-adapt-wave-0" stop-color="#073D93"/>
+    <stop offset="0.5" class="tw-adapt-wave-1" stop-color="#005E88"/>
+    <stop offset="1" class="tw-adapt-wave-2" stop-color="#008A90"/>
+  </linearGradient>
+  <linearGradient gradientUnits="userSpaceOnUse" id="tw-adapt-wing" x1="408" y1="789" x2="600" y2="395">
+    <stop offset="0" class="tw-adapt-wing-0" stop-color="#B30839"/>
+    <stop offset="0.5" class="tw-adapt-wing-1" stop-color="#CD132B"/>
+    <stop offset="1" class="tw-adapt-wing-2" stop-color="#E32B1F"/>
+  </linearGradient>
+</defs>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .tw-adapt-wave-0 { stop-color: #03E8F3; }
+    .tw-adapt-wave-1 { stop-color: #7EF4FF; }
+    .tw-adapt-wave-2 { stop-color: #D3FFFF; }
+    .tw-adapt-wing-0 { stop-color: #FF164C; }
+    .tw-adapt-wing-1 { stop-color: #FF4049; }
+    .tw-adapt-wing-2 { stop-color: #FF7156; }
+  }
+</style>
+<g transform="translate(256 256) scale(0.57) translate(-444 -452)">
+  <path id="tw-adapt-resonance" fill="url(#tw-adapt-wave)" d="M87 493 C165 455 179 465 205 386 C202 414 205 433 216 426 Q217 433 234 424 C281 401 294 378 320 284 C315 360 321 390 342 351 C344 380 356 375 380 360 C438 322 453 216 524 81 C477 202 456 374 497 281 C497 314 498 328 527 322 C557 315 570 284 598 200 C585 283 591 323 612 286 C615 310 627 307 661 300 C689 295 693 284 702 250 C705 296 711 292 799 266 C734 293 729 288 718 299 C708 295 697 325 691 348 C691 299 685 301 645 312 C615 319 614 320 606 343 C603 301 566 376 553 449 C564 356 554 327 516 342 C499 348 488 362 475 399 C474 364 471 370 454 394 C428 437 408 509 390 581 C411 440 418 373 359 389 C342 394 341 406 335 422 C331 376 300 449 286 536 C294 412 280 418 227 438 Q219 441 216 450 C210 441 194 466 182 507 C183 452 176 457 87 493 Z"/>
+  <path id="tw-adapt-blade-1" fill="url(#tw-adapt-wing)" d="M424 549 C543 496 665 445 782 346 Q743 412 696 470 Q567 518 424 549 Z"/>
+  <path id="tw-adapt-blade-2" fill="url(#tw-adapt-wing)" d="M293 633 C422 573 654 539 780 464 Q733 529 675 577 C555 604 401 625 293 633 Z"/>
+  <path id="tw-adapt-blade-3" fill="url(#tw-adapt-wing)" d="M260 712 C408 659 564 647 743 592 C615 694 477 778 334 822 Q405 775 450 730 Q348 704 260 712 Z"/>
+</g>
+</svg>

@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest Condition="'$(RuntimeIdentifier)' == 'win-x64' Or '$(RuntimeIdentifier)' == 'win-arm64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">app.manifest</ApplicationManifest>
-    <!-- 应用图标(守岸人,多尺寸 ICO) -->
+    <!-- 应用图标(声痕翼,多尺寸 ICO) -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- 内置 COM:默认关闭(NativeAOT 不支持);无 RID 的常规 JIT 构建开启,
          供应用内极验窗口反射调用官方 WebView2 包装器;AOT 发布(RID 构建)保持关闭并回退系统浏览器 -->
@@ -122,7 +122,8 @@
   <!-- avares 资源:窗口图标 + 导航栏 Logo(Window.Icon 通过 avares:// 解析;ApplicationIcon 只管 exe 图标,两者独立) -->
   <ItemGroup>
     <AvaloniaResource Include="Assets\app.ico" />
-    <AvaloniaResource Include="Assets\shorekeeper_icon.png" />
+    <AvaloniaResource Include="Assets\tacet-light.png" />
+    <AvaloniaResource Include="Assets\tacet-dark.png" />
 <AvaloniaResource Include="Assets\waves_game_icon.png" />
 <AvaloniaResource Include="Assets\pgr_icon.png" />
 <AvaloniaResource Include="Assets\home_waves.webp" />

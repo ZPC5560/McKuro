@@ -68,7 +68,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private NavigationItem? _selectedNavigationItem;
 
-    /// <summary>导航栏账号头像(本地磁盘缓存路径;空 = 无缓存,显示默认守岸人图标)。</summary>
+    /// <summary>导航栏账号头像(本地磁盘缓存路径;空 = 无缓存,显示默认声痕翼图标)。</summary>
     [ObservableProperty]
     private string _navAvatarPath = "";
 
