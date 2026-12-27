@@ -171,9 +171,6 @@
                         Classes.active="{Binding IsPunishHomeSelected}">
                     <Image Source="{Binding Wallpaper.PunishImage}" Stretch="UniformToFill" />
                 </Border>
-                <Canvas>
-                    <Path x:Name="WaveCrest" Stroke="#BFFFFFFF" StrokeThickness="5" />
-                </Canvas>
             </Panel>
             <Border Background="{DynamicResource McKuroHomeScrim}" />
             <Border Background="{DynamicResource McKuroGlassFillStrong}">
@@ -186,6 +183,11 @@
                     </RadialGradientBrush>
                 </Border.OpacityMask>
             </Border>
+            <Canvas>
+                <Path x:Name="WaveFront" Fill="#529BCEFF" Stroke="#BDFFFFFF" StrokeThickness="1.5" />
+                <Path x:Name="WaveWake" Fill="{DynamicResource McKuroAccent}" Stroke="#CCFFFFFF" StrokeThickness="2" />
+                <Path x:Name="WaveCrest" Stroke="#E6FFFFFF" StrokeThickness="4" />
+            </Canvas>
         </Panel>
 
         <!-- ═══ Live2D 模型(仅 Windows x64;设置页导入/配置;壁纸上方、内容卡片下层) ═══

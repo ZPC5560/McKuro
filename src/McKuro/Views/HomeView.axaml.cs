@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -16,6 +17,8 @@ public partial class HomeView : UserControl
     private const double WaveRoll = 0.18;
     private readonly TranslateTransform _selection = new();
     private readonly TranslateTransform _wave = new();
+    private readonly TranslateTransform _front = new();
+    private readonly TranslateTransform _wake = new();
     private readonly TranslateTransform _counter = new();
     private readonly TranslateTransform _wavesTitle = new();
     private readonly TranslateTransform _punishTitle = new();
@@ -29,6 +32,9 @@ public partial class HomeView : UserControl
         IdentityCard.SizeChanged += (_, e) => IdentityCard.Classes.Set("narrow", e.NewSize.Width < 490);
         SelectionFrame.RenderTransform = _selection;
         WaveLayer.RenderTransform = _wave;
+        WaveCrest.RenderTransform = _wave;
+        WaveFront.RenderTransform = _front;
+        WaveWake.RenderTransform = _wake;
         PunishBackdrop.RenderTransform = _counter;
         WavesTitle.RenderTransform = _wavesTitle;
         PunishTitle.RenderTransform = _punishTitle;
@@ -39,16 +45,29 @@ public partial class HomeView : UserControl
         {
             _counter.X = -_wave.X;
             _counter.Y = -_wave.Y;
-            UpdateGameText();
+            UpdateWaveFrame();
         };
         PunishBackdrop.SizeChanged += (_, e) => ResizeWave(e.NewSize);
         HomeGameCards.SizeChanged += (_, _) => MoveSelection(animate: false);
         PunishBackdrop.Classes.CollectionChanged += (_, _) =>
         {
-            var animate = IsLoaded && TopLevel.GetTopLevel(this) is Window window && window.Classes.Contains("motion");
+            var animate = IsLoaded && TopLevel.GetTopLevel(this) is Window window
+                && (window.Classes.Contains("motion") || window is MainWindow && OperatingSystem.IsMacOS() && MacMotionEnabled());
             MoveSelection(animate);
             MoveWave(animate);
         };
+    }
+
+    private static bool MacMotionEnabled()
+    {
+        const string lib = "/usr/lib/libobjc.A.dylib";
+        [DllImport(lib)] static extern nint objc_getClass(string name);
+        [DllImport(lib)] static extern nint sel_registerName(string name);
+        [DllImport(lib, EntryPoint = "objc_msgSend")] static extern nint Send(nint target, nint selector);
+        [DllImport(lib, EntryPoint = "objc_msgSend")] static extern byte ReadBool(nint target, nint selector);
+
+        var workspace = Send(objc_getClass("NSWorkspace"), sel_registerName("sharedWorkspace"));
+        return workspace != 0 && ReadBool(workspace, sel_registerName("accessibilityDisplayShouldReduceMotion")) == 0;
     }
 
     private void MoveSelection(bool animate)
@@ -60,22 +79,36 @@ public partial class HomeView : UserControl
     private void ResizeWave(Size size)
     {
         // 只在尺寸改变时构造浪沿，切换期间只平移裁切图形和高光，壁纸本身不移动。
-        var a = size.Width * WaveAmplitude;
         var h = size.Height;
         var overscan = h * WaveRoll + 4;
-        var wave = new StreamGeometry();
-        using (var path = wave.Open())
+        StreamGeometry BuildWave(double a, double band)
         {
+            var wave = new StreamGeometry();
+            using var path = wave.Open();
             path.BeginFigure(new Point(-a * 0.55, -overscan), true);
             path.CubicBezierTo(new Point(a, h * 0.08), new Point(a, h * 0.19), new Point(0, h * 0.34));
             path.CubicBezierTo(new Point(-a, h * 0.49), new Point(-a, h * 0.6), new Point(0, h * 0.73));
             path.CubicBezierTo(new Point(a, h * 0.86), new Point(a, h), new Point(-a * 0.55, h + overscan));
-            path.LineTo(new Point(size.Width + a + 4, h + overscan));
-            path.LineTo(new Point(size.Width + a + 4, -overscan));
+            if (band == 0)
+            {
+                path.LineTo(new Point(size.Width + a + 4, h + overscan));
+                path.LineTo(new Point(size.Width + a + 4, -overscan));
+            }
+            else
+            {
+                // 浪带的内沿略微错峰，逆向切换时仍保持完整的弧面。
+                path.LineTo(new Point(band - a * 0.55, h + overscan));
+                path.CubicBezierTo(new Point(band + a, h * 0.96), new Point(band + a, h * 0.82), new Point(band, h * 0.69));
+                path.CubicBezierTo(new Point(band - a, h * 0.56), new Point(band - a, h * 0.45), new Point(band, h * 0.3));
+                path.CubicBezierTo(new Point(band + a, h * 0.15), new Point(band + a, h * 0.04), new Point(band - a * 0.55, -overscan));
+            }
             path.EndFigure(true);
+            return wave;
         }
-        WaveCrest.Data = wave;
-        WaveLayer.Clip = wave;
+        var width = size.Width;
+        WaveLayer.Clip = WaveCrest.Data = BuildWave(width * WaveAmplitude, 0);
+        WaveFront.Data = BuildWave(width * 0.09, width * 0.075);
+        WaveWake.Data = BuildWave(width * 0.105, width * 0.095);
         MoveWave(animate: false);
     }
 
@@ -83,18 +116,28 @@ public partial class HomeView : UserControl
     {
         var size = PunishBackdrop.Bounds.Size;
         var punish = PunishBackdrop.Classes.Contains("active");
-        Slide(_wave, size.Width * (punish ? -WaveAmplitude : 1 + WaveAmplitude), animate, 360);
+        Slide(_wave, size.Width * (punish ? -WaveAmplitude : 1 + WaveAmplitude), animate, 390);
         _wave.Y = size.Height * (punish ? -WaveRoll : WaveRoll);
-        UpdateGameText();
+        UpdateWaveFrame();
     }
 
-    private void UpdateGameText()
+    private void UpdateWaveFrame()
     {
         // 共享浪沿进度；反向切换时从当前帧折返，不叠加独立的动画或延时回调。
         var width = PunishBackdrop.Bounds.Width;
         if (width <= 0) return;
         var start = width * (1 + WaveAmplitude);
         var progress = Math.Clamp((start - _wave.X) / (start + width * WaveAmplitude), 0, 1);
+        var spread = 4 * progress * (1 - progress);
+        var height = PunishBackdrop.Bounds.Height;
+        _front.X = _wave.X - width * 0.145 * spread;
+        _front.Y = -0.6 * _wave.Y - height * 0.055;
+        _wake.X = _wave.X + width * 0.052 * spread;
+        _wake.Y = 0.55 * _wave.Y + height * 0.075;
+        WaveFront.Opacity = spread;
+        WaveWake.Opacity = 0.35 * spread;
+        WaveCrest.Opacity = spread;
+
         var waves = Math.Clamp(1 - progress / 0.58, 0, 1);
         var punish = Math.Clamp(1 - (1 - progress) / 0.58, 0, 1);
         WavesTitle.IsVisible = waves > 0;

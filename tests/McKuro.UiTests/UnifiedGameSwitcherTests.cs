@@ -164,6 +164,22 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Equal(originalServer, server.Text);
             var offset = Assert.IsType<Avalonia.Media.TranslateTransform>(wave.RenderTransform);
             Assert.True(offset.X > wave.Bounds.Width);
+            var front = view.FindControl<Avalonia.Controls.Shapes.Path>("WaveFront")!;
+            var wake = view.FindControl<Avalonia.Controls.Shapes.Path>("WaveWake")!;
+            var crest = view.FindControl<Avalonia.Controls.Shapes.Path>("WaveCrest")!;
+            Assert.NotSame(front.Data, wake.Data);
+            Assert.Same(wave.Clip, crest.Data);
+            Assert.Equal(0, front.Opacity);
+            Assert.Equal(0, wake.Opacity);
+
+            void AssertSeparateWaves()
+            {
+                Assert.True(front.Opacity > 0 && wake.Opacity > 0 && crest.Opacity > 0);
+                Assert.True(front.RenderTransform!.Value.M31 < offset.X);
+                Assert.True(wake.RenderTransform!.Value.M31 > offset.X);
+                Assert.Equal(offset.X, crest.RenderTransform!.Value.M31, 3);
+                Assert.Equal(-offset.X, art.RenderTransform!.Value.M31, 3);
+            }
             vm.ApplyGlobalGame(1);
             Assert.NotNull(offset.Transitions);
             vm.ServerTypeText = "PGR";
@@ -175,6 +191,7 @@ public sealed class UnifiedGameSwitcherTests
             }
             Assert.InRange(waves.Opacity, 0.001, 0.999);
             Assert.True(waves.RenderTransform!.Value.M31 < 0);
+            AssertSeparateWaves();
             vm.ApplyGlobalGame(0);
             vm.ApplyGlobalGame(1);
             for (var i = 0; i < 60 && punish.Opacity < 1; i++)
@@ -193,7 +210,20 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Equal(vm.ServerTypeText, server.Text);
             vm.InstallStateText = "Ready";
             Assert.Equal(vm.InstallStateText, view.FindControl<TextBlock>("InstallStatus")!.Text);
+            Assert.Equal(0, front.Opacity, 3);
+            Assert.Equal(0, wake.Opacity, 3);
+            vm.ApplyGlobalGame(0);
+            for (var i = 0; i < 20 && punish.Opacity > 0.85; i++)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                await Task.Delay(16);
+            }
+            AssertSeparateWaves();
             window.Classes.Remove("motion");
+            vm.ApplyGlobalGame(1);
+            Assert.Equal(0, front.Opacity, 3);
+            Assert.Equal(0, wake.Opacity, 3);
+            Assert.Equal(0, crest.Opacity, 3);
             vm.ApplyGlobalGame(0);
             Assert.Null(offset.Transitions);
             Assert.False(punish.IsVisible);
