@@ -10,7 +10,8 @@ namespace McKuro.ViewModels;
 
 /// <summary>战双指挥官信息仅在本页内存中保留。公开图鉴不依赖登录，也不是个人拥有列表。</summary>
 public sealed partial class PunishRolesViewModel(
-    IKuroClient client, Func<KuroAccount?> currentAccount, WikiClient wiki, IMessenger messenger) : ViewModelBase
+    IKuroClient client, Func<KuroAccount?> currentAccount, WikiClient wiki, IMessenger messenger,
+    PunishCommanderService commanders) : ViewModelBase
 {
     public PunishCatalogueViewModel Catalogue { get; } = new(wiki);
     private bool _active;
@@ -105,7 +106,6 @@ public sealed partial class PunishRolesViewModel(
             return;
         }
         var userId = account.UserId;
-        var previous = ReferenceEquals(account, _owner) ? Selected?.Role : null;
         CancelRequest();
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         _request = request;
@@ -130,15 +130,12 @@ public sealed partial class PunishRolesViewModel(
                 }
                 _owner = account;
                 Commanders = roles.Select(role => new CommanderOption(role)).ToArray();
-                var savedKey = McKuro.Services.AppServices.Settings.Current.PunishSelectedCommanderId;
-                selection = Commanders.FirstOrDefault(c => previous is not null && c.Role.RoleId == previous.RoleId
-                    && c.Role.ServerId == previous.ServerId)
-                    ?? Commanders.FirstOrDefault(c => PunishCommanderService.KeyOf(c.Role) == savedKey)
-                    ?? Commanders[0];
+                var selectedRole = commanders.SelectedFrom(roles);
+                selection = Commanders.Single(c => ReferenceEquals(c.Role, selectedRole));
             }
             SetSelection(selection);
             // 与账号页/首页共享当前选中的战双指挥官（不触碰鸣潮 settings.RoleId）。
-            AppServices.PunishCommanders.Select(selection.Role);
+            commanders.Select(selection.Role);
             var daily = await client.GetPunishDailyAsync(account, selection.Role, request.Token);
             if (!IsCurrent()) return;
             request.Token.ThrowIfCancellationRequested();

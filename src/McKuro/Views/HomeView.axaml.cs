@@ -13,6 +13,12 @@ public partial class HomeView : UserControl
         InitializeComponent();
     }
 
+    private void OnDailyGridSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is Avalonia.Controls.Primitives.UniformGrid grid)
+            grid.Columns = e.NewSize.Width < 465 ? 2 : 3;
+    }
+
     /// <summary>
     /// 打开账号切换弹窗(昵称旁的小切换钮):选择今日数据显示哪个本地登录的库街区账号。
     /// 确定后由 VM 持久化绑定并重新拉取数据。

@@ -3,7 +3,9 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Models.Game;
 using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Wiki;
 using McKuro.Services;
 using McKuro.ViewModels;
 using McKuro.Views;
@@ -28,6 +30,60 @@ public sealed class UnifiedGameSwitcherTests
             AppServices.Initialize(dir.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
             LanguageService.Load("zh-Hans");
             _initialized = true;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Wiki_SwitchWhileLoading_DiscardsLateSlidesAndUsesPunishPostsAndFallback()
+    {
+        EnsureInit();
+        var delayed = new TaskCompletionSource<LauncherInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new NewsHandler();
+        using var http = new HttpClient(requests);
+        var vm = new WikiViewModel(new WikiClient(http), (game, _) =>
+            game == KuroGame.Waves ? delayed.Task : Task.FromResult<LauncherInfo?>(null));
+        vm.ApplyGlobalGame(KuroGame.Waves);
+        var first = vm.LoadCommand.ExecuteAsync(null);
+        vm.ApplyGlobalGame(KuroGame.Punish);
+        await vm.LoadCommand.ExecuteAsync(null);
+        delayed.SetResult(new LauncherInfo { Slideshow = [new() { Url = "waves.jpg" }] });
+        await first;
+
+        Assert.False(vm.IsBusy);
+        Assert.Equal("2", requests.WikiType);
+        Assert.Equal("pgr.jpg", Assert.Single(vm.Banners).Url);
+        Assert.Equal("https://www.kurobbs.com/pns/post/123", Assert.Single(vm.KurobbsNews).Url);
+        Assert.Single(vm.KurobbsAnnouncements);
+        Assert.Single(vm.KurobbsActivities);
+        Assert.Equal(3, requests.Forms.Count);
+        Assert.All(requests.Forms, body => Assert.Contains("gameId=2", body));
+        vm.ApplyGlobalGame(KuroGame.Waves);
+        await vm.LoadCommand.ExecuteAsync(null);
+        Assert.Equal("waves.jpg", Assert.Single(vm.Banners).Url);
+        Assert.Equal("https://www.kurobbs.com/mc/post/123", Assert.Single(vm.KurobbsNews).Url);
+        Assert.All(requests.Forms.Skip(3), body => Assert.Contains("gameId=3", body));
+    }
+
+    private sealed class NewsHandler : HttpMessageHandler
+    {
+        public string? WikiType { get; private set; }
+        public List<string> Forms { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Headers.TryGetValues("wiki_type", out var values))
+            {
+                WikiType = values.Single();
+                return new HttpResponseMessage
+                {
+                    Content = new StringContent("""{"code":200,"data":{"contentJson":{"banner":[{"url":"pgr.jpg"}]}}}"""),
+                };
+            }
+            Forms.Add(await request.Content!.ReadAsStringAsync(ct));
+            return new HttpResponseMessage
+            {
+                Content = new StringContent("""{"code":200,"data":{"list":[{"postId":"123","postTitle":"news"}]}}"""),
+            };
         }
     }
 

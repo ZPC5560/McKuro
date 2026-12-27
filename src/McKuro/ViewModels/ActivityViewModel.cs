@@ -128,6 +128,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
             // 离开页面取消在途请求，防止迟到的响应在后台覆盖数据。
             var p = _pending;
             _pending = null;
+            if (p is not null || IsPunishSelected) _hasLoadedOnce = false;
             p?.Cancel();
             IsBusy = false;
             return;
@@ -140,6 +141,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
     {
         if (IsPunishSelected == punish) return;
         IsPunishSelected = punish;
+        _hasLoadedOnce = false;
         var previous = _pending;
         _pending = null;
         previous?.Cancel();
@@ -148,6 +150,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
         PoolActivities.Clear();
         WeeklyActivities.Clear();
         PunishProgressItems.Clear();
+        OnPropertyChanged(nameof(HasPunishProgress));
         PunishProgressHint = "";
         GanttTicks.Clear();
         GanttLoadedOnDate = null;
@@ -349,8 +352,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
         ApplyGlobalGame(GlobalGameIndex == 1);
         if (!_hasLoadedOnce)
         {
-            _hasLoadedOnce = true;
-            _ = LoadAsync();
+            _ = RefreshCommand.ExecuteAsync(null);
         }
     }
 
@@ -563,13 +565,11 @@ public sealed partial class ActivityViewModel : ViewModelBase
         foreach (var item in daily?.Challenges ?? [])
         {
             if (item is null || string.IsNullOrWhiteSpace(item.Name)) continue;
+            // 挑战刷新时刻和活动日历统一用服务器时间，避免设备时区影响倒计时。
             var refresh = item.RefreshTimeStamp is > 0
-                ? DateTimeOffset.FromUnixTimeSeconds(item.RefreshTimeStamp.Value).LocalDateTime
-                : ((DateTime?)null);
-            // refreshTimeStamp 是 Unix 秒（绝对时刻），直接转本地时间显示刷新倒计时；0/null 不显示倒计时。
-            var remainText = item.RefreshTimeStamp is > 0
-                ? CountdownFromNow(DateTimeOffset.FromUnixTimeSeconds(item.RefreshTimeStamp.Value).LocalDateTime, DateTime.Now)
-                : "";
+                ? ReminderWindows.ToServerTime(DateTimeOffset.FromUnixTimeSeconds(item.RefreshTimeStamp.Value).UtcDateTime)
+                : (DateTime?)null;
+            var remainText = refresh is { } end ? CountdownFromNow(end, now) : "";
             var card = new ActivityPoolItem
             {
                 IsPunish = true,

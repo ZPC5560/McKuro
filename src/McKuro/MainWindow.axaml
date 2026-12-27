@@ -62,6 +62,15 @@
         <!-- 系统材质模式(Mica/Acrylic/毛玻璃,由 SystemMaterialService 在代码侧加 os-material 类):
              纯色底座让位给 OS 原生背景,背景涂抹层改为弱化染色以露出系统材质。
              若实际透明级别未启用(如远程桌面),代码侧会移除 os-material 类回退到现有纯色设计。 -->
+        <Style Selector="Border#BackdropTint">
+            <Setter Property="Background" Value="{DynamicResource McKuroBackdropTint}" />
+        </Style>
+        <Style Selector="Border#NavRail">
+            <Setter Property="Background" Value="{DynamicResource McKuroNavFill}" />
+        </Style>
+        <Style Selector="Border#ContentHost">
+            <Setter Property="Background" Value="{DynamicResource McKuroContentTint}" />
+        </Style>
         <Style Selector="Grid.os-material #BackdropBase" x:SetterTargetType="Border">
             <Setter Property="IsVisible" Value="False" />
         </Style>
@@ -209,37 +218,14 @@
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
-            <Border x:Name="BackdropTint" Background="{DynamicResource McKuroBackdropTint}" />
+            <Border x:Name="BackdropTint" />
         </Grid>
 
-        <!-- 列宽 Auto:NavRail.Width 在 76 ⇄ 0 之间由 Transition 动画(自动隐藏),内容区随之回流。
-             Transition 由 Avalonia 动画时钟驱动(与渲染帧对齐),比自建 DispatcherTimer 更平滑。 -->
-        <Grid x:Name="ShellGrid" ColumnDefinitions="Auto,*">
-            <Grid.Transitions>
-                <Transitions>
-                    <ThicknessTransition Property="Margin" Duration="0:0:0.2" Easing="CubicEaseOut" />
-                </Transitions>
-            </Grid.Transitions>
-        <!-- 左侧 76px 图标导航:液态玻璃质感。
-             分层光学:半透明底色 → 顶部光斑 → 左缘受光亮线+右缘背光暗线(折射立体感) → 内容。
-             选中态:Apple 液态玻璃滑动胶囊——玻璃胶囊在导航项间平滑滑动(代码后置驱动)。
-             自动隐藏:外层 Border 宽度收缩并裁剪,内层固定 76 宽整体左移(NavGlassTranslate),
-             因此收纳过程中导航内容不会被压缩变形。 -->
-        <Border x:Name="NavRail" Grid.Column="0" Width="76" ClipToBounds="True"
-                Background="{DynamicResource McKuroNavFill}"
-                BorderThickness="0">
-            <Border.Transitions>
-                <Transitions>
-                    <DoubleTransition Property="Width" Duration="0:0:0.2" Easing="CubicEaseOut" />
-                </Transitions>
-            </Border.Transitions>
-            <!-- 内层固定 76 宽:收纳时整体左移(负 Margin)而不是被压扁 -->
+        <!-- 收起时只在状态切换时调整内容留白，滑动由合成变换完成。 -->
+        <Grid x:Name="ShellGrid">
+        <Border x:Name="NavRail" Width="76" HorizontalAlignment="Left" ClipToBounds="True"
+                ZIndex="1" RenderTransform="translateX(0px)">
             <Panel x:Name="NavGlassPanel" Width="76" HorizontalAlignment="Left">
-                <Panel.Transitions>
-                    <Transitions>
-                        <ThicknessTransition Property="Margin" Duration="0:0:0.2" Easing="CubicEaseOut" />
-                    </Transitions>
-                </Panel.Transitions>
                 <!-- 顶部径向光斑:光源从上方射入玻璃的漫反射 -->
                 <Border IsHitTestVisible="False">
                     <Border.Background>
@@ -303,7 +289,7 @@
                          同时是「临时固定导航栏」的开关:点击固定(不再自动收起),再次点击取消固定。
                          固定状态只在本次运行内有效,不写配置。 -->
                     <Button x:Name="NavAvatarButton" Classes="navAvatar" DockPanel.Dock="Top"
-                            HorizontalAlignment="Center" Margin="0,12,0,14"
+                            HorizontalAlignment="Center" Margin="0,0,0,8"
                             ToolTip.Tip="{loc:Localize Key=Nav.PinToggle}"
                             AutomationProperties.Name="{loc:Localize Key=Nav.PinToggle}"
                             Click="OnNavAvatarClick">
@@ -325,13 +311,13 @@
                             </Panel>
                         </Border>
                     </Button>
-                    <!-- 导航项:自然高度堆叠 + 窗口居中(替代原 12 行强制均分);矮窗口走 Viewbox 缩放 -->
+                    <!-- 矮窗口切为图标导航，保留完整的工具提示和无障碍名称。 -->
                     <ListBox x:Name="NavList"
                              ItemsSource="{Binding NavigationItems}"
                              SelectedItem="{Binding SelectedNavigationItem, Mode=TwoWay}"
                              BorderThickness="0"
                              Background="Transparent"
-                             Padding="8,0"
+                             Padding="6,0"
                              Margin="0"
                              ScrollViewer.VerticalScrollBarVisibility="Disabled">
                         <ListBox.ItemsPanel>
@@ -342,23 +328,13 @@
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:NavigationItem">
-                                <!-- 外层 Viewbox:窗口高度不足时单项内容等比缩小(不裁切) -->
-                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly"
-                                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                                    <StackPanel Width="56" Spacing="3" ToolTip.Tip="{Binding Title}">
-                                        <Viewbox Width="24" Height="24" Stretch="Uniform"
-                                                 HorizontalAlignment="Center">
-                                            <ic:FluentIcon Icon="{Binding Icon}"
-                                                           IconVariant="Regular"
-                                                           IconSize="Size24"
-                                                           HorizontalAlignment="Center" />
-                                        </Viewbox>
-                                         <TextBlock Text="{Binding ShortTitle}"
-                                                   FontSize="11"
-                                                   HorizontalAlignment="Center"
-                                                   Foreground="{DynamicResource SemiColorText2}" />
-                                    </StackPanel>
-                                </Viewbox>
+                                <StackPanel Spacing="1" ToolTip.Tip="{Binding Title}">
+                                    <ic:FluentIcon Icon="{Binding Icon}" IconVariant="Regular" IconSize="Size20"
+                                                   HorizontalAlignment="Center" />
+                                    <Viewbox MaxWidth="54" StretchDirection="DownOnly" HorizontalAlignment="Center">
+                                        <TextBlock Text="{Binding ShortTitle}" FontSize="11" />
+                                    </Viewbox>
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                         <ListBox.Styles>
@@ -366,8 +342,9 @@
                                 <!-- 选中高亮由 NavPill 滑动胶囊承担:项背景保持透明,胶囊在项下层滑动;
                                      常态即固定 CornerRadius=12,避免仅在 :pointerover 改圆角导致指针停在四角时
                                      命中区域随圆角收缩/还原反复进出 :pointerover 而闪烁 -->
-                                <Setter Property="Padding" Value="0,2" />
-                                <Setter Property="Margin" Value="4,2" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="3,0" />
+                                <Setter Property="MinHeight" Value="24" />
                                 <Setter Property="CornerRadius" Value="12" />
                                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                                 <Setter Property="Background" Value="Transparent" />
@@ -376,12 +353,20 @@
                             <Style Selector="ListBoxItem /template/ ContentPresenter">
                                 <Setter Property="CornerRadius" Value="12" />
                             </Style>
-                            <!-- 图标统一着色:常态灰 / 选中主题蓝 -->
-                            <Style Selector="ListBoxItem Viewbox ic|FluentIcon">
-                                <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
+                            <Style Selector="ListBox.compact ListBoxItem Viewbox">
+                                <Setter Property="IsVisible" Value="False" />
                             </Style>
-                            <Style Selector="ListBoxItem:selected Viewbox ic|FluentIcon">
-                                <Setter Property="Foreground" Value="{DynamicResource McKuroAccent}" />
+                            <Style Selector="ListBoxItem ic|FluentIcon">
+                                <Setter Property="Foreground" Value="{DynamicResource McKuroTextMuted}" />
+                            </Style>
+                            <Style Selector="ListBoxItem TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource McKuroTextMuted}" />
+                            </Style>
+                            <Style Selector="ListBoxItem:selected ic|FluentIcon">
+                                <Setter Property="Foreground" Value="{DynamicResource McKuroMetricText}" />
+                            </Style>
+                            <Style Selector="ListBoxItem:selected TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource McKuroMetricText}" />
                             </Style>
                             <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                                 <Setter Property="Background" Value="Transparent" />
@@ -397,8 +382,8 @@
         </Border>
 
         <!-- 内容区 -->
-        <Border x:Name="ContentHost" Grid.Column="1" Background="{DynamicResource McKuroContentTint}">
-            <ContentControl Content="{Binding CurrentPage}" />
+        <Border x:Name="ContentHost" Margin="76,0,0,0" ClipToBounds="True">
+            <TransitioningContentControl x:Name="Pages" Content="{Binding CurrentPage}" />
         </Border>
         </Grid>
 
@@ -410,12 +395,7 @@
              鼠标贴近窗口顶边时滑出,移开后自动收起。
              拖动空白处移动窗口、双击最大化/还原;右侧三键为最小化/最大化/关闭。 -->
         <Border x:Name="TitleBarHost" VerticalAlignment="Top" Height="38"
-                ZIndex="150" IsVisible="False" IsHitTestVisible="False">
-            <Border.Transitions>
-                <Transitions>
-                    <ThicknessTransition Property="Margin" Duration="0:0:0.2" Easing="CubicEaseOut" />
-                </Transitions>
-            </Border.Transitions>
+                ZIndex="150" IsVisible="False" IsHitTestVisible="False" RenderTransform="translateY(0px)">
             <Border x:Name="TitleBarSurface"
                     Background="{DynamicResource McKuroGlassFillStrong}"
                     BorderBrush="{DynamicResource McKuroNavDivider}"

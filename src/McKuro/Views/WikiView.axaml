@@ -10,10 +10,9 @@
              x:Class="McKuro.Views.WikiView"
              x:DataType="vm:WikiViewModel">
     <UserControl.Styles>
-        <!-- 图片占位:呼吸闪烁 -->
-        <Style Selector="Border.placeholder-pulse">
+        <Style Selector="Window.motion Border.placeholder-pulse">
             <Style.Animations>
-                <Animation Duration="0:0:1.6" IterationCount="Infinite" PlaybackDirection="Alternate">
+                <Animation Duration="0:0:0.18">
                     <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.45" /></KeyFrame>
                     <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
                 </Animation>
@@ -101,7 +100,11 @@
             </Grid>
 
             <!-- 左列:游戏公告(自然高)+快捷入口 | 右列:视频(比例高)+库街区官方资讯(填满剩余,总高跟随左列) -->
-            <Grid ColumnDefinitions="1*,3*" ColumnSpacing="14">
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" MinWidth="282" />
+                    <ColumnDefinition Width="2.3*" />
+                </Grid.ColumnDefinitions>
                 <StackPanel x:Name="NoticeColumn" Spacing="14">
                 <!-- 游戏公告(启动器同源:活动/公告/新闻 三页签,封面卡片):高度按内容自然展开,卡片完整显示 -->
                 <Border x:Name="NoticeHost" CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"

@@ -196,6 +196,7 @@ public partial class App : Application
                 DataContext = vm,
             };
             desktop.MainWindow = window;
+            window.Opened += async (_, _) => await AppServices.Wallpaper.RestoreAsync();
 
             // 主窗口显示后才跑首轮提醒:此时通知卡片层已可渲染,首条消息无需再等布局/首帧;
             // Start 幂等,重复触发无副作用。

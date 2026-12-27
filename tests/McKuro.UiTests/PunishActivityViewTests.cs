@@ -41,6 +41,26 @@ public sealed class PunishActivityViewTests
         """;
 
     [AvaloniaFact]
+    public async Task HiddenGameSwitch_LoadsNewCalendarWhenReturningToActivity()
+    {
+        var handler = new Handler(Reply(Waves), Reply(Punish));
+        using var http = new HttpClient(handler);
+        var settings = new MemorySettings();
+        var vm = Model(http, settings);
+        vm.SetPageActive(true);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.SetPageActive(false);
+        settings.State.SelectedGame = 1;
+        vm.ApplyGlobalGame(true);
+        Assert.Single(handler.Types);
+        vm.SetPageActive(true);
+        vm.OnNavigatedTo();
+        await vm.RefreshCommand.ExecutionTask!;
+        Assert.Equal(["9", "2"], handler.Types);
+        Assert.NotEmpty(vm.WeeklyActivities);
+    }
+
+    [AvaloniaFact]
     public async Task Picker_DefaultWaves_SwitchesToResearchAndWeeklyCardsThenRestoresWaves()
     {
         var handler = new Handler(Reply(Waves), Reply(Punish), Reply(Waves));

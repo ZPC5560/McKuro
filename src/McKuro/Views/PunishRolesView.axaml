@@ -9,19 +9,24 @@
         <TabItem Header="{loc:Localize Key=Punish.Commander}">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="12" Margin="20,12,26,20">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <Border Padding="18" CornerRadius="16" Background="{DynamicResource McKuroGlassFillStrong}"
+                            BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="14">
                         <StackPanel VerticalAlignment="Center" Spacing="4">
                             <TextBlock Text="{Binding AccountName}" FontSize="16" FontWeight="SemiBold"
                                        IsVisible="{Binding LoggedIn}" TextTrimming="CharacterEllipsis" />
                             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="13"
                                        IsVisible="{Binding HasStatus}" Foreground="{DynamicResource SemiColorText2}" />
+                            <TextBlock Text="{loc:Localize Key=Punish.GuestHint}" TextWrapping="Wrap" FontSize="14" LineHeight="22"
+                                       IsVisible="{Binding !LoggedIn}" Foreground="{DynamicResource McKuroTextOnWallpaper}" />
                         </StackPanel>
                         <Button x:Name="AccountButton" Grid.Column="1" Command="{Binding OpenAccountCommand}"
-                                Content="{loc:Localize Key=Nav.Account}" VerticalAlignment="Center" />
+                                Content="{loc:Localize Key=Home.OpenAccount}" VerticalAlignment="Center" MinHeight="36" />
                         <Button x:Name="SyncCommanders" Grid.Column="2" Command="{Binding SyncCommand}"
                                 Content="{loc:Localize Key=Common.Sync}" IsVisible="{Binding LoggedIn}"
                                 IsEnabled="{Binding !IsBusy}" VerticalAlignment="Center" />
                     </Grid>
+                    </Border>
                     <Border IsVisible="{Binding HasSelection}" Padding="14" CornerRadius="10"
                             Background="{DynamicResource SemiColorBg2}">
                         <StackPanel Spacing="16">

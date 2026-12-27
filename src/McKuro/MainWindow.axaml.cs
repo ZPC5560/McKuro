@@ -12,6 +12,7 @@ using Avalonia.Platform;
 using Avalonia.Animation;
 
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using McKuro.Services;
@@ -52,6 +53,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Classes.Set("motion", _motionEnabled);
+        Pages.PageTransition = _motionEnabled ? new CrossFade(TimeSpan.FromMilliseconds(180)) : null;
+        NavList.SizeChanged += (_, e) => NavList.Classes.Set("compact", e.NewSize.Height < 12 * 38);
         // 窗口可缩放但保持固定比例(1180:650)
         SizeChanged += OnWindowSizeChanged;
         // 一次性防抖:到期先停表再纠正(DispatcherTimer 默认重复触发,不停会每 120ms 纠正一次直到退出)
@@ -1335,37 +1339,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 导航栏展开/收起:宽度 76⇄0(XAML 中 NavRail 的 DoubleTransition)+ 内层固定 76 宽面板整体左移
-    /// (NavGlassPanel 的 ThicknessTransition),内容区随之平滑回流。
-    /// <para>
-    /// 之前用 15ms DispatcherTimer 逐帧写属性,实测帧间隔被渲染帧节流到 ~26~32ms/帧
-    /// (每个渲染帧只赶上一次回调),肉眼就是"顿挫";改为 Avalonia Transition 后由动画时钟按渲染帧推进。
-    /// </para>
+    /// 导航和内容一次性切换留白，仅平移导航层，避免逐帧重新测量数据页。
     /// </summary>
     private void SetNavRailShown(bool show, bool animate)
     {
         _navVisualShown = show;
         NavRail.IsHitTestVisible = show;
-        // 不再在收起瞬间隐藏胶囊:外层 NavRail 宽 0 + ClipToBounds 已经把它裁掉,
-        // 立即设 IsVisible=false 会让选中高亮在导航栏滑走前先"消失"一下。
-
-        if (animate)
-        {
-            StartLayoutProbe("nav");
-        }
-        SetTransitionDuration(NavRail, show);
-        SetTransitionDuration(NavGlassPanel, show);
-        SetWithOptionalTransition(NavRail, animate, () => NavRail.Width = show ? NavRailWidth : 0);
-        SetWithOptionalTransition(
-            NavGlassPanel,
-            animate,
-            () => NavGlassPanel.Margin = show ? default : new Thickness(-NavRailWidth, 0, 0, 0));
-
-        if (show)
-        {
-            // 导航容器(内层固定 76 宽)尺寸不变,胶囊位置不受宽度动画影响,直接贴合即可
-            SnapNavPill();
-        }
+        if (animate) StartLayoutProbe("nav");
+        ContentHost.Margin = show ? new Thickness(NavRailWidth, 0, 0, 0) : default;
+        Slide(NavRail, show, animate, show ? "translateX(0px)" : "translateX(-76px)");
+        if (show) SnapNavPill();
     }
 
     /// <summary>
@@ -1397,44 +1380,34 @@ public partial class MainWindow : Window
     private static readonly TimeSpan RevealDuration = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan HideDuration = TimeSpan.FromMilliseconds(130);
 
-    /// <summary>把过渡时长改成展开/收起各自的档位(XAML 里声明的是默认 200ms)。</summary>
-    private static void SetTransitionDuration(Control target, bool show)
+    // 未取得系统动画偏好时保守关闭非必要动效。
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern int GetSystemAnimation(uint action, uint param, out int enabled, uint flags);
+
+    private readonly bool _motionEnabled = MotionEnabled();
+
+    private static bool MotionEnabled() => OperatingSystem.IsWindows()
+        && GetSystemAnimation(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, out var enabled, 0) != 0 && enabled != 0;
+
+    private void Slide(Control target, bool show, bool animate, string transform)
     {
-        var duration = show ? RevealDuration : HideDuration;
-        foreach (var transition in target.Transitions ?? [])
-        {
-            if (transition is ThicknessTransition thickness)
+        target.Transitions = animate && _motionEnabled
+            ? [new TransformOperationsTransition
             {
-                thickness.Duration = duration;
-            }
-            else if (transition is DoubleTransition dbl)
-            {
-                dbl.Duration = duration;
-            }
-        }
+                Property = RenderTransformProperty,
+                Duration = show ? RevealDuration : HideDuration,
+                Easing = new Avalonia.Animation.Easings.CubicEaseOut(),
+            }]
+            : null;
+        target.RenderTransform = TransformOperations.Parse(transform);
     }
 
-    /// <summary>
-    /// 把操作栏纵向偏移(Y ∈ [-操作栏高度, 0])同时落到「操作栏自身位置」与「内容区顶部留白」:
-    /// 操作栏底边永远等于内容顶边 —— 滑出时内容被平滑下推,收起时同步复位。
-    /// </summary>
     private void ApplyTitleBarOffset(double titleBarY, bool animate)
     {
-        if (animate)
-        {
-            StartLayoutProbe("title");
-        }
+        if (animate) StartLayoutProbe("title");
         var inset = Math.Clamp(TitleBarHeight + titleBarY, 0, TitleBarHeight);
-        SetTransitionDuration(TitleBarHost, titleBarY >= 0);
-        SetTransitionDuration(ShellGrid, titleBarY >= 0);
-        SetWithOptionalTransition(
-            TitleBarHost,
-            animate,
-            () => TitleBarHost.Margin = new Thickness(0, titleBarY, 0, 0));
-        SetWithOptionalTransition(
-            ShellGrid,
-            animate,
-            () => ShellGrid.Margin = new Thickness(0, inset, 0, 0));
+        ShellGrid.Margin = new Thickness(0, inset, 0, 0);
+        Slide(TitleBarHost, titleBarY >= 0, animate, FormattableString.Invariant($"translateY({titleBarY}px)"));
     }
 
     // ---- 临时诊断:测量过渡期间的"实际布局帧间隔"(确认是否还有顿挫) ----
@@ -1498,29 +1471,6 @@ public partial class MainWindow : Window
         }
         _probeLastTick = now;
         _probeFrames++;
-    }
-
-    /// <summary>
-    /// 设置属性的目标值:animate=true 时由 XAML 声明的 Transition 自动补间;
-    /// animate=false 时临时摘掉 Transition,保证"立即到位"(初始化、退出沉浸、设置切换等场景)。
-    /// </summary>
-    private static void SetWithOptionalTransition(Control target, bool animate, Action apply)
-    {
-        if (animate)
-        {
-            apply();
-            return;
-        }
-        var saved = target.Transitions;
-        target.Transitions = null;
-        try
-        {
-            apply();
-        }
-        finally
-        {
-            target.Transitions = saved;
-        }
     }
 
     /// <summary>自绘操作栏拖动/双击最大化:点在按钮上时交给按钮处理。</summary>
@@ -2005,7 +1955,7 @@ public partial class MainWindow : Window
     {
         NavPill.IsVisible = true;
         NavPill.Width = container.Bounds.Width;
-        NavPill.Height = Math.Max(36, container.Bounds.Height - 6);
+        NavPill.Height = Math.Max(0, container.Bounds.Height - 6);
     }
 
     /// <summary>选中项变化:定位新容器并启动滑动(容器未就绪则挂起,绝不直接跳位)。</summary>
@@ -2062,7 +2012,13 @@ public partial class MainWindow : Window
     /// 更快到达,使相邻切换通常落在静止态,避免"滑动未稳就再点"造成的回弹。</summary>
     private void StartNavGlide()
     {
+        if (!_motionEnabled)
+        {
+            SnapNavPill();
+            return;
+        }
         _pillTimer?.Stop();
+        var elapsed = Stopwatch.StartNew();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _pillTimer = timer;
         const double k = 0.16;
@@ -2083,7 +2039,7 @@ public partial class MainWindow : Window
             _pillTargetY = info.Value.raw.Y + 3;
             var dx = _pillTargetX - PillTranslate.X;
             var dy = _pillTargetY - PillTranslate.Y;
-            if (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)
+            if (elapsed.ElapsedMilliseconds >= 280 || (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5))
             {
                 PillTranslate.X = _pillTargetX;
                 PillTranslate.Y = _pillTargetY;

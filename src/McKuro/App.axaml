@@ -233,7 +233,6 @@
             <!-- 动效令牌（与官网 00-base.css 节奏对齐） -->
             <sys:TimeSpan x:Key="McKuroMotionPressDuration">0:0:0.12</sys:TimeSpan>
             <sys:TimeSpan x:Key="McKuroMotionHoverDuration">0:0:0.18</sys:TimeSpan>
-            <sys:TimeSpan x:Key="McKuroMotionRevealDuration">0:0:0.60</sys:TimeSpan>
             <CubicEaseOut x:Key="McKuroEaseEnter" />
         </ResourceDictionary>
     </Application.Resources>
@@ -251,26 +250,29 @@
             <Setter Property="BorderThickness" Value="1.5" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource McKuroTextOnWallpaper}" />
+        </Style>
+        <Style Selector="Window.motion Button">
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <BrushTransition Property="Background" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
                     <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource McKuroMotionPressDuration}" Easing="{StaticResource McKuroEaseEnter}" />
                 </Transitions>
             </Setter>
         </Style>
+        <Style Selector="Window.motion Button:pressed">
+            <Setter Property="RenderTransform" Value="scale(0.97)" />
+        </Style>
         <Style Selector="Button.mcChrome:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFillHover}" />
-        </Style>
-        <Style Selector="Button.mcChrome:pressed">
-            <Setter Property="RenderTransform" Value="scale(0.95)" />
         </Style>
         <Style Selector="Button.mcChrome:focus-visible">
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroAccent}" />
         </Style>
         <Style Selector="Button.mcChrome ic|FluentIcon">
             <Setter Property="Opacity" Value="0.72" />
+        </Style>
+        <Style Selector="Window.motion Button.mcChrome ic|FluentIcon">
             <Setter Property="Transitions">
                 <Transitions>
                     <DoubleTransition Property="Opacity" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
@@ -290,12 +292,6 @@
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource SemiColorPrimary}" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <BrushTransition Property="Foreground" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                    <DoubleTransition Property="Opacity" Duration="{StaticResource McKuroMotionPressDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                </Transitions>
-            </Setter>
         </Style>
         <Style Selector="Button.mcLink:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource McKuroAccentHover}" />

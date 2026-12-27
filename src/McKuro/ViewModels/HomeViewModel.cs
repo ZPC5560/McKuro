@@ -267,6 +267,8 @@ public sealed partial class AccountSwitchSelection : ObservableObject
 /// <summary>主页:InternalBeyond 风格欢迎页 + 角色每日数据(全量字段)。</summary>
 public sealed partial class HomeViewModel : ViewModelBase
 {
+    public HomeWallpaper Wallpaper => AppServices.Wallpaper;
+
     [ObservableProperty]
     private bool _isInstalled;
 
@@ -277,14 +279,12 @@ public sealed partial class HomeViewModel : ViewModelBase
     private string _serverTypeText = "-";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DailyStatus))]
     private bool _isLoggedIn;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DailyStatus))]
     private bool _isBusy;
-
-    /// <summary>欢迎页淡入动画(0→1,配合 Avalonia Transitions)。</summary>
-    [ObservableProperty]
-    private double _revealOpacity;
 
     // ---------- 首页 Live2D 模型(仅 Windows x64;设置页导入/配置,此处只读应用) ----------
 
@@ -457,7 +457,6 @@ public sealed partial class HomeViewModel : ViewModelBase
             static (recipient, _) => recipient.RefreshLive2D());
         RefreshState(loadLocalAccounts: false);
         RefreshLive2D();
-        _ = RevealAsync();
     }
 
     private void OnPunishSessionFinished()
@@ -487,19 +486,36 @@ public sealed partial class HomeViewModel : ViewModelBase
     {
         if (gameIndex is not (0 or 1)) return;
         var changed = _appliedGameIndex != gameIndex;
+        var switching = _homeGameIndex != gameIndex;
         _appliedGameIndex = gameIndex;
         _homeGameIndex = gameIndex;
+        if (switching)
+        {
+            _autoShownRole = default;
+            ClearProfile();
+            DailyItems.Clear();
+            _needsReload = true;
+        }
         OnPropertyChanged(nameof(HomeGameIndex));
         OnPropertyChanged(nameof(IsPunishHomeSelected));
-        OnPropertyChanged(nameof(HasHomeAccountChoice));
-        OnPropertyChanged(nameof(ShowPunishLoginPrompt));
+        OnPropertyChanged(nameof(GameName));
         RefreshState();
-        if (_isPageActive && (changed || _hasLoadedOnce)) _ = RefreshDailyTrackedAsync();
+        if (_isPageActive && changed)
+        {
+            _needsReload = false;
+            _ = RefreshDailyTrackedAsync();
+        }
     }
     public int HomeGameIndex => _homeGameIndex;
     public bool IsPunishHomeSelected => HomeGameIndex == 1;
-    /// <summary>战双未登录库街区且本地也无可用凭证时提示去账号页。</summary>
-    public bool ShowPunishLoginPrompt => IsPunishHomeSelected && !IsLoggedIn && !HasHomeAccountChoice;
+    public string GameName => LanguageService.Get(IsPunishHomeSelected ? "Launcher.Punish.Name" : "Launcher.Punish.WavesLabel");
+    public string DailyStatus => LanguageService.Get(IsBusy ? "Home.FetchingDaily"
+        : IsLoggedIn || HasHomeAccountChoice ? "Home.DailyUnavailable"
+        : IsPunishHomeSelected ? "Home.Punish.NotBoundHint" : "Home.Waves.NotBoundHint");
+
+    [RelayCommand]
+    private void OpenLauncher()
+        => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Launcher));
 
     [RelayCommand]
     private void OpenAccountPage()
@@ -521,6 +537,13 @@ public sealed partial class HomeViewModel : ViewModelBase
     public override void OnNavigatedTo()
     {
         ApplyGlobalGame(AppServices.Settings.Current.SelectedGame);
+        if (IsPunishHomeSelected && _lastCommander != CurrentCommander)
+        {
+            _autoShownRole = default;
+            ClearProfile();
+            DailyItems.Clear();
+            _needsReload = true;
+        }
         // 切换游戏页签或隔了一段时间重进主页时重拉（60s 内重复进入不重复打接口，避免风控）。
         if (!_hasLoadedOnce || _needsReload || DateTime.Now - _lastDailyLoadedAt > TimeSpan.FromSeconds(60))
         {
@@ -587,12 +610,6 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private DateTime _lastDailyLoadedUtc = DateTime.MinValue;
 
-    private async Task RevealAsync()
-    {
-        await Task.Delay(120);
-        RevealOpacity = 1;
-    }
-
     private void RefreshState(bool loadLocalAccounts = true)
     {
         IsInstalled = AppServices.Paths.IsGameInstalled;
@@ -623,7 +640,6 @@ public sealed partial class HomeViewModel : ViewModelBase
             };
         }
         RebuildHomeAccountOptions();
-        OnPropertyChanged(nameof(ShowPunishLoginPrompt));
         if (loadLocalAccounts)
         {
             // 后台枚举本地启动器登录凭证对应的全部角色(对齐 Haiyu 的账号列表数据源)
@@ -707,6 +723,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         }
         OnPropertyChanged(nameof(HasHomeAccountChoice));
         OnPropertyChanged(nameof(ShowProfileCard));
+        OnPropertyChanged(nameof(DailyStatus));
     }
 
     private void RebuildPunishHomeOptions()
@@ -747,7 +764,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         // 若绑定的指挥官当前不在列表里（例如还没同步或跨服），保留选中态映射不静默清空。
         OnPropertyChanged(nameof(HasHomeAccountChoice));
         OnPropertyChanged(nameof(ShowProfileCard));
-        OnPropertyChanged(nameof(ShowPunishLoginPrompt));
+        OnPropertyChanged(nameof(DailyStatus));
     }
 
     private async Task<bool> LoadPunishCandidatesAsync(bool forceRefresh, CancellationToken ct = default)
@@ -757,10 +774,15 @@ public sealed partial class HomeViewModel : ViewModelBase
         if (account is not null)
         {
             var commanders = await PunishCommandersSvc.GetCommandersAsync(account, forceRefresh, ct).ConfigureAwait(true);
+            if (CurrentPunishAccount?.UserId != account.UserId) return false;
             if (commanders is not null)
             {
                 _punishCommanders = commanders;
                 ok = true;
+            }
+            else if (_punishCommanders.Any(c => c.UserId != account.UserId))
+            {
+                _punishCommanders = [];
             }
         }
         else
@@ -776,8 +798,8 @@ public sealed partial class HomeViewModel : ViewModelBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
 
-        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) RebuildPunishHomeOptions();
-        else await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RebuildPunishHomeOptions);
+        // 异步枚举期间可能已经切换游戏，只更新当前游戏的选项。
+        await RebuildOnUiThreadAsync();
         return ok;
     }
 
@@ -1014,7 +1036,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         SetCurrentHomeBoundKey(key);
         if (IsPunishHomeSelected && key.StartsWith("cmd:", StringComparison.Ordinal))
         {
-            var role = PunishCommanderService.Resolve(_punishCommanders, key[4..]);
+            var role = _punishCommanders.FirstOrDefault(c => PunishCommanderService.KeyOf(c) == key[4..]);
             if (role is not null) PunishCommandersSvc.Select(role);
         }
         foreach (var option in HomeAccountOptions)
@@ -1090,7 +1112,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             // await 返回后绑定已变:本次结果属于旧账号,不填卡片(finally 中按新绑定重拉)
             bool IsStale()
             {
-                if (AppServices.Settings.Current.HomeBoundAccountId == boundKey)
+                if (!IsPunishHomeSelected && AppServices.Settings.Current.HomeBoundAccountId == boundKey)
                 {
                     return false;
                 }
@@ -1209,7 +1231,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         if (IsPunishHomeSelected)
         {
             if (CurrentHomeBoundKey.StartsWith("cmd:", StringComparison.Ordinal)
-                && PunishCommanderService.Resolve(_punishCommanders, CurrentHomeBoundKey[4..]) is { } selected)
+                && _punishCommanders.FirstOrDefault(c => PunishCommanderService.KeyOf(c) == CurrentHomeBoundKey[4..]) is { } selected)
                 return selected.RoleName ?? selected.RoleId ?? "";
             if (CurrentHomeBoundKey.StartsWith("loc:", StringComparison.Ordinal)
                 && _localPunishPlayers.FirstOrDefault(p => "loc:" + p.BindKey == CurrentHomeBoundKey) is { } local)
@@ -1236,14 +1258,19 @@ public sealed partial class HomeViewModel : ViewModelBase
         return string.IsNullOrWhiteSpace(account.Nickname) ? account.UserId : account.Nickname!;
     }
 
+    private (string? Account, string Selected) CurrentCommander =>
+        (CurrentPunishAccount?.UserId, AppServices.Settings.Current.PunishSelectedCommanderId);
+    private (string? Account, string Selected) _lastCommander;
+
     private async Task RefreshPunishDailyCoreAsync()
     {
         var bound = AppServices.Settings.Current.PunishHomeBoundCommanderId;
-        var accountId = CurrentPunishAccount?.UserId ?? "";
+        var commander = _lastCommander = CurrentCommander;
         // 确保候选已枚举（绑定弹窗可直接展示库街区指挥官与本地凭证角色）
         await LoadPunishCandidatesAsync(forceRefresh: false);
-        bool Stale() => bound != AppServices.Settings.Current.PunishHomeBoundCommanderId
-            || accountId != (CurrentPunishAccount?.UserId ?? "");
+        bool Stale() => !IsPunishHomeSelected || bound != AppServices.Settings.Current.PunishHomeBoundCommanderId
+            || commander != CurrentCommander;
+        if (Stale()) return;
 
         // 绑定本地凭证角色：直接用本地 SDK queryRole 拉血清/活跃/囚笼/战区。
         if (bound.StartsWith("loc:", StringComparison.Ordinal))
@@ -1260,7 +1287,8 @@ public sealed partial class HomeViewModel : ViewModelBase
             }
             ApplyPunishLocalProfile(local, bound);
             ApplyPunishLocalCards(local);
-            await ResolvePunishAvatarAsync(local.RoleId, serverIdHint: null);
+            var player = _localPunishPlayers.FirstOrDefault(p => p.BindKey == bindKey);
+            await ResolvePunishAvatarAsync(local.RoleId, player?.ServerId);
             return;
         }
 
@@ -1269,15 +1297,15 @@ public sealed partial class HomeViewModel : ViewModelBase
         {
             var commanders = _punishCommanders.Count > 0 ? _punishCommanders
                 : (await PunishCommandersSvc.GetCommandersAsync(account)) ?? [];
+            if (Stale()) return;
             _punishCommanders = commanders;
             GameRoilDataItem? role;
             if (bound.StartsWith("cmd:", StringComparison.Ordinal))
-                role = PunishCommanderService.Resolve(commanders, bound[4..]);
+                role = commanders.FirstOrDefault(c => PunishCommanderService.KeyOf(c) == bound[4..]);
             else
             {
                 // 自动模式优先跟随账号页/角色页已选指挥官
-                role = PunishCommandersSvc.SelectedFrom(commanders)
-                    ?? PunishCommanderService.Resolve(commanders, AppServices.Settings.Current.PunishHomeBoundCommanderId);
+                role = PunishCommandersSvc.SelectedFrom(commanders);
             }
             if (role is not null)
             {
@@ -1293,7 +1321,14 @@ public sealed partial class HomeViewModel : ViewModelBase
             }
         }
 
-        // 库街区不可用/未绑定时回退首个本地凭证角色（不跨游戏借鸣潮数据）。
+        // 已指定角色时，不用另一位本地指挥官的数据冒充。
+        if (bound.StartsWith("cmd:", StringComparison.Ordinal))
+        {
+            ClearProfile();
+            DailyItems.Clear();
+            return;
+        }
+        // 自动模式可使用本地凭证角色。
         if (_localPunishPlayers.Count == 0)
             _localPunishPlayers = await LocalPunishSvc.GetPlayersCachedAsync();
         var firstLocal = _localPunishPlayers.FirstOrDefault();
@@ -1305,7 +1340,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             {
                 ApplyPunishLocalProfile(local, "loc:" + firstLocal.BindKey);
                 ApplyPunishLocalCards(local);
-                await ResolvePunishAvatarAsync(local.RoleId, null);
+                await ResolvePunishAvatarAsync(local.RoleId, firstLocal.ServerId);
                 return;
             }
         }
@@ -1460,6 +1495,13 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private async Task ResolvePunishAvatarAsync(string? roleId, string? serverIdHint, GameRoilDataItem? known = null)
     {
+        AvatarUrl = "";
+        if (string.IsNullOrWhiteSpace(roleId) || string.IsNullOrWhiteSpace(serverIdHint)) return;
+        var commander = CurrentCommander;
+        var binding = CurrentHomeBoundKey;
+        var key = IconDiskCacheService.AvatarCacheKey($"pgr:{serverIdHint}:{roleId}", null);
+        if (AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, key) is { } cached)
+            AvatarUrl = cached;
         try
         {
             var url = known is not null ? known.HeadPhotoUrl ?? known.GameHeadUrl : null;
@@ -1468,13 +1510,12 @@ public sealed partial class HomeViewModel : ViewModelBase
                 var account = CurrentPunishAccount;
                 if (account is null) return;
                 var list = await PunishKuro.GetPunishCommandersAsync(account);
-                var role = list?.FirstOrDefault(r => r.RoleId == roleId
-                    && (serverIdHint is null || r.ServerId == serverIdHint));
+                var role = list?.FirstOrDefault(r => r.RoleId == roleId && r.ServerId == serverIdHint);
                 url = role is not null ? role.HeadPhotoUrl ?? role.GameHeadUrl : null;
             }
             if (string.IsNullOrWhiteSpace(url)) return;
-            var key = IconDiskCacheService.AvatarCacheKey("pgr:" + roleId, url);
             await AppServices.IconCache.CacheUrlAsync(AvatarCacheCategory, key, url);
+            if (!IsPunishHomeSelected || commander != CurrentCommander || binding != CurrentHomeBoundKey) return;
             var local = AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, key);
             AvatarUrl = local ?? url;
             if (!string.IsNullOrEmpty(local))
@@ -1543,16 +1584,6 @@ public sealed partial class HomeViewModel : ViewModelBase
     /// </summary>
     private void PrefillAvatarFromCache(string boundKey)
     {
-        if (IsPunishHomeSelected)
-        {
-            var lastPipe = boundKey.LastIndexOf('|');
-            var pRole = lastPipe > 0 ? boundKey[(lastPipe + 1)..] : _autoShownRole.RoleId;
-            if (string.IsNullOrWhiteSpace(pRole)) return;
-            var pKey = IconDiskCacheService.AvatarCacheKey("pgr:" + pRole, null);
-            var pCached = AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, pKey);
-            if (pCached is not null) AvatarUrl = pCached;
-            return;
-        }
         var separator = boundKey.IndexOf('|');
         var roleId = separator > 0 ? boundKey[(separator + 1)..] : _autoShownRole.RoleId;
         var key = !string.IsNullOrWhiteSpace(roleId)
@@ -1616,6 +1647,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             // 键的构造收敛到 IconDiskCacheService.AvatarCacheKey,读/写两侧共用,避免再次漂移。
             var key = IconDiskCacheService.AvatarCacheKey(roleId, url);
             await AppServices.IconCache.CacheUrlAsync(AvatarCacheCategory, key, url);
+            if (IsPunishHomeSelected) return;
             var local = AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, key);
             AvatarUrl = local ?? url;
             // 通知导航栏切换为真实账号头像(落盘后的本地路径;主页已用磁盘缓存,导航栏复用同一份)

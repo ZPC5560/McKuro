@@ -4,9 +4,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Game;
+using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Wiki;
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Launcher;
+using McKuro.Core.Services.Wiki;
 using McKuro.Services;
 
 namespace McKuro.ViewModels;
@@ -98,7 +100,7 @@ public sealed record WikiLinkItem(string Name, string Url, string Description);
 /// 图鉴页(重新设计):
 /// ① 封面主图轮播(官方启动器 slideshow 优先,wiki banner 兜底),点击跳转;
 /// ② 库街区官方资讯卡片(资讯/公告/活动三页签,/forum/companyEvent/findEventList,免登录),
-///    点击打开 https://www.kurobbs.com/mc/post/{postId} 详情页;
+///    按游戏打开对应的库街区帖子;
 /// ③ 启动器公告组件(活动/公告/新闻三页签,gamestarter information 接口,Haiyu 同源),点击跳转 jumpUrl。
 /// </summary>
 public sealed partial class WikiViewModel : ViewModelBase
@@ -106,6 +108,8 @@ public sealed partial class WikiViewModel : ViewModelBase
     private KuroGame _selectedGame = KuroGame.Waves;
     private bool _pageActive;
     private int _gameContextGeneration;
+    private readonly WikiClient _wiki;
+    private readonly Func<KuroGame, GameServerType, Task<LauncherInfo?>> _launcherInfo;
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
 
     /// <summary>主窗口游戏切换时刷新资讯页的数据上下文；具体请求在下次进入页面时执行。</summary>
@@ -115,16 +119,8 @@ public sealed partial class WikiViewModel : ViewModelBase
         _selectedGame = game;
         ++_gameContextGeneration;
         _hasLoadedOnce = false;
-        Banners.Clear();
-        KurobbsNews.Clear();
-        KurobbsAnnouncements.Clear();
-        KurobbsActivities.Clear();
-        LauncherActivities.Clear();
-        LauncherNotices.Clear();
-        LauncherNews.Clear();
-        SelectedBannerIndex = 0;
-        SelectedKurobbsTab = 0;
-        SelectedLauncherTab = 0;
+        IsBusy = false;
+        ClearContent();
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(WebLinks));
         if (_pageActive) _ = LoadInternalAsync();
@@ -228,7 +224,7 @@ public sealed partial class WikiViewModel : ViewModelBase
         ?
         [
             new(LanguageService.Get("Wiki.PunishOfficialName"), "https://pns.kurogame.com/", LanguageService.Get("Wiki.PunishOfficialDesc")),
-            new(LanguageService.Get("Wiki.PunishCommunityName"), "https://www.kurobbs.com/", LanguageService.Get("Wiki.PunishCommunityDesc")),
+            new(LanguageService.Get("Wiki.PunishCommunityName"), "https://www.kurobbs.com/pns/official", LanguageService.Get("Wiki.PunishCommunityDesc")),
         ]
         : LanguageService.Current == "en-US"
             ?
@@ -246,8 +242,13 @@ public sealed partial class WikiViewModel : ViewModelBase
                 new("Gamekee Wiki", "https://www.gamekee.com/mc/", LanguageService.Format("Wiki.LinkGamekeeDesc")),
             ];
 
-    public WikiViewModel()
+    public WikiViewModel() : this(AppServices.Wiki,
+        (game, server) => AppServices.LauncherInfo.GetLauncherInfoAsync(game, server)) { }
+
+    internal WikiViewModel(WikiClient wiki, Func<KuroGame, GameServerType, Task<LauncherInfo?>> launcherInfo)
     {
+        _wiki = wiki;
+        _launcherInfo = launcherInfo;
         _selectedGame = AppServices.Settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
         BannerVideoEnabled = AppServices.Settings.Current.WikiBannerVideoEnabled;
         // 设置页改开关后即时生效:关闭时两个播放器层立即隐藏,WebView 由视图随后回收
@@ -311,81 +312,64 @@ public sealed partial class WikiViewModel : ViewModelBase
         : GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths);
 
     /// <summary>
-    /// 资讯数据源渠道说明:曾试验英文界面切国际服英文内容包(G153/en.json),
-    /// 但其公告为机翻标题、无封面图、条目稀疏,观感差 —— 已回退:信息源始终跟随
-    /// 服务器设置(国服数据最全)。英文版的实现保留在:轮播 B站 PV 自动播【英】分P、
-    /// 快捷链接切全球官方源、B站多语言 PV 的分P查询(FindEnglishPageAsync)。
+    /// 清空上一款游戏的内容，包括选中索引仍为 0 时正在播放的视频。
     /// </summary>
+    private void ClearContent()
+    {
+        StatusText = "";
+        Banners.Clear();
+        RaiseCurrentBannerChanged();
+        KurobbsNews.Clear();
+        KurobbsAnnouncements.Clear();
+        KurobbsActivities.Clear();
+        LauncherActivities.Clear();
+        LauncherNotices.Clear();
+        LauncherNews.Clear();
+        _coverByPostId.Clear();
+        _coverByTitle.Clear();
+        SelectedBannerIndex = 0;
+        SelectedKurobbsTab = 0;
+        SelectedLauncherTab = 0;
+    }
 
     private async Task LoadInternalAsync()
     {
-        if (IsBusy)
-        {
-            // 加载中:结束时若渠道已变会自动补跑(见 finally 之后)
-            return;
-        }
-
+        if (IsBusy) return;
         IsBusy = true;
         _hasLoadedOnce = true;
-        // 本轮使用的渠道:各段加载统一用它,并记为"已加载"(构造时的首次加载也记,首次进入页面不再重复下载)
-        var game = _selectedGame;
-        var gameGeneration = _gameContextGeneration;
-        var server = ServerType;
-        _lastLoadedServer = server;
-        _lastLoadedGame = game;
+        var game = _lastLoadedGame = _selectedGame;
+        var server = _lastLoadedServer = ServerType;
+        var generation = _gameContextGeneration;
+        ClearContent();
         try
         {
-            Banners.Clear();
-            KurobbsNews.Clear();
-            KurobbsAnnouncements.Clear();
-            KurobbsActivities.Clear();
-            LauncherActivities.Clear();
-            LauncherNotices.Clear();
-            LauncherNews.Clear();
-            _coverByPostId.Clear();
-            _coverByTitle.Clear();
-
-            await LoadBannersAsync(game, server);
-            if (gameGeneration != _gameContextGeneration) return;
-            // 重置轮播到首项并刷新视频覆盖层状态(Banners 重建后索引不变也要通知)
+            var info = await _launcherInfo(game, server);
+            if (generation != _gameContextGeneration) return;
+            await LoadKurobbsEventsAsync(game, generation);
+            if (generation != _gameContextGeneration) return;
+            FillLauncherGuidance(info?.Guidance);
+            await LoadBannersAsync(info, game, generation);
+            if (generation != _gameContextGeneration) return;
             SelectedBannerIndex = 0;
             RaiseCurrentBannerChanged();
-            if (game == KuroGame.Punish)
-            {
-                await LoadPunishActivitiesAsync();
-                if (gameGeneration != _gameContextGeneration) return;
-                await LoadLauncherGuidanceAsync(KuroGame.Punish, server);
-            }
-            else
-            {
-                await LoadKurobbsEventsAsync();
-                if (gameGeneration != _gameContextGeneration) return;
-                await LoadLauncherGuidanceAsync(KuroGame.Waves, server);
-            }
-
         }
         catch (Exception ex)
         {
-            StatusText = LanguageService.Format("Status.LoadFailedWith", ex.Message);
+            if (generation == _gameContextGeneration)
+                StatusText = LanguageService.Format("Status.LoadFailedWith", ex.Message);
         }
         finally
         {
-            IsBusy = false;
-        }
-        // 加载期间换了区服(设置页切换后导航进来):按新渠道补跑一轮
-        if (ServerType != server || _selectedGame != _lastLoadedGame)
-        {
-            _ = LoadInternalAsync();
+            if (generation == _gameContextGeneration)
+            {
+                IsBusy = false;
+                if (_pageActive && ServerType != server) _ = LoadInternalAsync();
+            }
         }
     }
 
-    /// <summary>封面主图:官方启动器轮播图优先(带跳转),失败回退 wiki 首页 banner。返回数量。
-    /// 跳转链接为B站视频(页面/短链)时并行解析出 BV 号,供原控件内嵌播放器播放。</summary>
-    private Task<int> LoadBannersAsync(GameServerType server) => LoadBannersAsync(KuroGame.Waves, server);
-
-    private async Task<int> LoadBannersAsync(KuroGame game, GameServerType server)
+    private async Task LoadBannersAsync(LauncherInfo? info, KuroGame game, int generation)
     {
-        var info = await AppServices.LauncherInfo.GetLauncherInfoAsync(game, server);
         if (info?.Slideshow is { Count: > 0 })
         {
             var slides = info.Slideshow.Where(s => !string.IsNullOrWhiteSpace(s.Url)).ToList();
@@ -420,6 +404,7 @@ public sealed partial class WikiViewModel : ViewModelBase
                     }
                 }));
             }
+            if (generation != _gameContextGeneration) return;
             for (var i = 0; i < slides.Count; i++)
             {
                 Banners.Add(new WikiBannerItem
@@ -432,19 +417,17 @@ public sealed partial class WikiViewModel : ViewModelBase
                     YoutubeId = WikiBannerItem.TryExtractYoutubeId(slides[i].JumpUrl),
                 });
             }
-            return Banners.Count;
+            if (Banners.Count > 0) return;
         }
 
-        // 兜底:wiki 首页 banner
-        var home = await AppServices.Wiki.GetHomePageAsync(WikiType.Waves);
+        var type = game == KuroGame.Punish ? WikiType.Punish : WikiType.Waves;
+        var home = await _wiki.GetHomePageAsync(type);
+        if (generation != _gameContextGeneration) return;
         foreach (var banner in home?.Data?.ContentJson?.Banner ?? [])
         {
             if (!string.IsNullOrWhiteSpace(banner.Url))
-            {
-                Banners.Add(new WikiBannerItem { Url = banner.Url!, Title = banner.Title ?? "" });
-            }
+                Banners.Add(new WikiBannerItem { Url = banner.Url, Title = banner.Title ?? "", JumpUrl = banner.LinkConfig?.LinkUrl ?? "" });
         }
-        return Banners.Count;
     }
 
     /// <summary>
@@ -479,22 +462,23 @@ public sealed partial class WikiViewModel : ViewModelBase
         return 0;
     }
 
-    /// <summary>拉取库街区官方资讯三个分类。返回 (资讯数, 公告数, 活动数)。</summary>
-    private async Task<(int News, int Anns, int Acts)> LoadKurobbsEventsAsync()
+    private async Task LoadKurobbsEventsAsync(KuroGame game, int generation)
     {
-        // 拉全量(50)用于启动器公告封面反查,卡片展示取前 12
-        var newsTask = AppServices.Wiki.GetOfficialEventsAsync(eventType: 2, pageSize: 50);
-        var annTask = AppServices.Wiki.GetOfficialEventsAsync(eventType: 3, pageSize: 50);
-        var actTask = AppServices.Wiki.GetOfficialEventsAsync(eventType: 1, pageSize: 50);
+        var gameId = (int)(game == KuroGame.Punish ? KuroGameType.Punish : KuroGameType.Waves);
+        var community = game == KuroGame.Punish ? "pns" : "mc";
+        var newsTask = _wiki.GetOfficialEventsAsync(eventType: 2, gameId, pageSize: 50);
+        var annTask = _wiki.GetOfficialEventsAsync(eventType: 3, gameId, pageSize: 50);
+        var actTask = _wiki.GetOfficialEventsAsync(eventType: 1, gameId, pageSize: 50);
         // 不能 ConfigureAwait(false):之后要在 UI 线程填充绑定的 ObservableCollection。
         // (对已完成任务的 await xTask.ConfigureAwait(true) 会同步继续,切不回 UI 线程。)
         await Task.WhenAll(newsTask, annTask, actTask);
+        if (generation != _gameContextGeneration) return;
 
-        int Fill(ObservableCollection<OfficialEventCard> target, List<OfficialEventItem>? items)
+        void Fill(ObservableCollection<OfficialEventCard> target, List<OfficialEventItem>? items)
         {
             foreach (var item in (items ?? []).Take(12))
             {
-                if (string.IsNullOrWhiteSpace(item.PostTitle))
+                if (string.IsNullOrWhiteSpace(item.PostTitle) || string.IsNullOrWhiteSpace(item.PostId))
                 {
                     continue;
                 }
@@ -503,10 +487,9 @@ public sealed partial class WikiViewModel : ViewModelBase
                     Title = item.PostTitle!.Trim(),
                     CoverUrl = item.CoverUrl ?? "",
                     DateText = FormatDate(item.ShelveTime),
-                    Url = $"https://www.kurobbs.com/mc/post/{item.PostId}",
+                    Url = $"https://www.kurobbs.com/{community}/post/{item.PostId}",
                 });
             }
-            return target.Count;
         }
 
         void IndexCover(List<OfficialEventItem>? items)
@@ -535,56 +518,17 @@ public sealed partial class WikiViewModel : ViewModelBase
         IndexCover(news);
         IndexCover(anns);
         IndexCover(acts);
-        return (Fill(KurobbsNews, news), Fill(KurobbsAnnouncements, anns), Fill(KurobbsActivities, acts));
+        Fill(KurobbsNews, news);
+        Fill(KurobbsAnnouncements, anns);
+        Fill(KurobbsActivities, acts);
+        SelectedKurobbsTab = KurobbsNews.Count > 0 ? 0 : KurobbsAnnouncements.Count > 0 ? 1 : 2;
+        if (news is null || anns is null || acts is null)
+            StatusText = LanguageService.Get("Wiki.PartialLoadFailed");
     }
 
-    /// <summary>战双资讯没有鸣潮的 /mc/post 分类接口时，复用资讯页卡片布局展示官方周期内容。</summary>
-    private async Task LoadPunishActivitiesAsync()
+    private void FillLauncherGuidance(Guidance? guidance)
     {
-        var page = await AppServices.Wiki.GetPunishActivityPageAsync(DateTime.Now);
-        if (page is null) return;
-
-        static string Range(PunishActivity item) =>
-            $"{item.Start:MM-dd} – {item.End:MM-dd}";
-
-        foreach (var item in page.VersionActivities.Take(12))
-        {
-            KurobbsActivities.Add(new OfficialEventCard
-            {
-                Title = item.Title,
-                CoverUrl = item.Images.Count > 0 ? item.Images[0] : "",
-                DateText = Range(item),
-                Url = "https://www.kurobbs.com/",
-            });
-        }
-
-        foreach (var item in page.Pools.Concat(page.Weeklies).Take(18))
-        {
-            LauncherActivities.Add(new LauncherNoticeItem
-            {
-                Title = string.IsNullOrWhiteSpace(item.Group) ? item.Title : $"{item.Group} · {item.Title}",
-                TimeText = Range(item),
-                Url = "https://www.kurobbs.com/",
-                CoverUrl = item.Images.Count > 0 ? item.Images[0] : "",
-            });
-        }
-
-        if (KurobbsActivities.Count > 0) SelectedKurobbsTab = 2;
-        SelectedLauncherTab = LauncherActivities.Count > 0 ? 0 : 1;
-    }
-
-    /// <summary>启动器公告组件(Haiyu 左下角同源数据):活动/公告/新闻三组。返回总条数。</summary>
-    private Task<int> LoadLauncherGuidanceAsync(GameServerType server)
-        => LoadLauncherGuidanceAsync(KuroGame.Waves, server);
-
-    private async Task<int> LoadLauncherGuidanceAsync(KuroGame game, GameServerType server)
-    {
-        var info = await AppServices.LauncherInfo.GetLauncherInfoAsync(game, server);
-        var guidance = info?.Guidance;
-        if (guidance is null)
-        {
-            return 0;
-        }
+        if (guidance is null) return;
 
         void Fill(ObservableCollection<LauncherNoticeItem> target, AnnouncementGroup? group)
         {
@@ -622,7 +566,6 @@ public sealed partial class WikiViewModel : ViewModelBase
             : LauncherNotices.Count > 0 ? 1
             : LauncherNews.Count > 0 ? 2
             : 0;
-        return LauncherActivities.Count + LauncherNotices.Count + LauncherNews.Count;
     }
 
     /// <summary>Unix 毫秒 → "yyyy-MM-dd"。</summary>

@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Services.Kuro;
+using McKuro.Core.Services.Settings;
 using McKuro.Core.Services.Wiki;
 using McKuro.Services;
 using McKuro.ViewModels;
@@ -45,7 +46,7 @@ public sealed class PunishRolesViewTests
         messenger.Register<NavigationRequestedMessage>(this, (_, m) => destination = m.Value);
         var requests = new Script(Reply("""{"code":200,"data":{"results":{"pages":0,"records":[]}}}"""));
         using var http = new HttpClient(requests);
-        var page = new PunishRolesViewModel(new KuroClient(http), () => null, new WikiClient(http), messenger);
+        var page = new PunishRolesViewModel(new KuroClient(http), () => null, new WikiClient(http), messenger, AppServices.PunishCommanders);
         var vm = new RolesViewModel(messenger, page);
         var oldRoleId = AppServices.Settings.Current.RoleId;
         var view = new RolesView { DataContext = vm };
@@ -137,7 +138,6 @@ public sealed class PunishRolesViewTests
         finally
         {
             vm.SetPageActive(false);
-            AppServices.Settings.Current.SelectedGame = 0;
             window.Close();
         }
     }
@@ -145,8 +145,6 @@ public sealed class PunishRolesViewTests
     [AvaloniaFact]
     public async Task LateDaily_SwitchServerThenLeavePage_CannotOverwriteOrRestorePrivateData()
     {
-        var tempDir = Directory.CreateTempSubdirectory("mckuro-pgr-roles-g-");
-        AppServices.Initialize(tempDir.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         LanguageService.Load("zh-Hans");
         var old = Deferred();
         var next = Deferred();
@@ -155,7 +153,6 @@ public sealed class PunishRolesViewTests
         using var http = new HttpClient(requests);
         var account = Account();
         var vm = Create(http, () => account);
-        AppServices.Settings.Current.SelectedGame = 1;
         vm.SetPageActive(true);
         vm.SyncCommand.Execute(null);
         var first = vm.CurrentLoad;
@@ -181,7 +178,6 @@ public sealed class PunishRolesViewTests
         Assert.Null(vm.Selected);
         Assert.Empty(vm.Progress);
         Assert.Empty(vm.AccountName);
-        AppServices.Settings.Current.SelectedGame = 0;
     }
 
     [AvaloniaFact]
@@ -248,8 +244,13 @@ public sealed class PunishRolesViewTests
     }
 
     private static KuroAccount Account() => new() { UserId = "21", Nickname = "测试账号", Token = "fixture" };
-    private static PunishRolesViewModel Create(HttpClient http, Func<KuroAccount?> account) =>
-        new(new KuroClient(http), account, new WikiClient(http), new WeakReferenceMessenger());
+    private static PunishRolesViewModel Create(HttpClient http, Func<KuroAccount?> account)
+    {
+        var client = new KuroClient(http);
+        var settings = new SettingsService(Directory.CreateTempSubdirectory("mckuro-commanders-").FullName);
+        return new(client, account, new WikiClient(http), new WeakReferenceMessenger(),
+            new PunishCommanderService(client, settings));
+    }
     private static TaskCompletionSource<HttpResponseMessage> Deferred() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static HttpResponseMessage Response(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
     private static Task<HttpResponseMessage> Reply(string json) => Task.FromResult(Response(json));

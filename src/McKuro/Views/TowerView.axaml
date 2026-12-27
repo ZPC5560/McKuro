@@ -1254,13 +1254,21 @@
 
         <!-- 战双没有鸣潮的深塔/海墟接口；沿用同一页壳展示真实周期挑战汇总。 -->
         <Grid Grid.Row="1" IsVisible="{Binding IsPunishSelected}" RowDefinitions="Auto,*" Margin="8,8,8,8">
-            <Border Grid.Row="0" Classes="section" Padding="18" Margin="0,0,0,12">
-                <StackPanel Spacing="6">
+            <Border Grid.Row="0" CornerRadius="16" Padding="20" Margin="0,0,0,12"
+                    Background="{DynamicResource McKuroGlassFillStrong}"
+                    BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
+                <StackPanel Spacing="10">
                     <TextBlock Text="{loc:Localize Key=Punish.PersonalCycleTitle}" FontSize="18" FontWeight="Bold" />
                     <TextBlock Text="{Binding PunishChallengeStatus}" TextWrapping="Wrap"
                                Foreground="{DynamicResource SemiColorText2}" />
                     <TextBlock Text="{Binding PunishExploreStatus}" TextWrapping="Wrap"
                                Foreground="{DynamicResource SemiColorText2}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+                        <Button Command="{Binding OpenAccountCommand}" MinHeight="36"
+                                Content="{loc:Localize Key=Home.OpenAccount}" />
+                        <Button Command="{Binding OpenCalendarCommand}" MinHeight="36"
+                                Content="{loc:Localize Key=Activity.Punish.WeeklyTitle}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

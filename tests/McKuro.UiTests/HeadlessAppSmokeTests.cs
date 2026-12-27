@@ -43,6 +43,29 @@ public sealed class HeadlessAppSmokeTests
     }
 
     [AvaloniaFact]
+    public async Task HomeWallpaper_InvalidImageKeepsCurrentAndResetClearsOnlyTheCopy()
+    {
+        EnsureServicesInitialized();
+        var dir = Directory.CreateTempSubdirectory("mckuro-wallpaper-");
+        using var wallpaper = new HomeWallpaper(dir.FullName);
+        await using var source = Avalonia.Platform.AssetLoader.Open(new Uri("avares://McKuro/Assets/pgr_icon.png"));
+        await wallpaper.LoadAsync(source, save: true);
+        Assert.True(wallpaper.HasImage);
+        var previous = wallpaper.Image;
+        using var invalid = new MemoryStream([1, 2, 3]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => wallpaper.LoadAsync(invalid, save: true));
+        Assert.Same(previous, wallpaper.Image);
+        await wallpaper.RestoreAsync();
+        Assert.NotSame(previous, wallpaper.Image);
+        Assert.True(wallpaper.HasImage);
+        await wallpaper.ResetCommand.ExecuteAsync(null);
+        Assert.False(wallpaper.HasImage);
+        Assert.Empty(dir.GetFiles());
+        Assert.True(source.CanRead);
+        dir.Delete();
+    }
+
+    [AvaloniaFact]
     public void AppAxaml_加载全部语义色与动效令牌且亮暗主题切换无异常()
     {
         var app = Assert.IsType<McKuro.App>(Application.Current);

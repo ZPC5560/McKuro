@@ -16,6 +16,8 @@ namespace McKuro.ViewModels;
 /// <summary>设置页。</summary>
 public sealed partial class SettingsViewModel : ViewModelBase
 {
+    public HomeWallpaper Wallpaper => AppServices.Wallpaper;
+
     private readonly IMessenger _messenger;
     private KuroGame _selectedGame = KuroGame.Waves;
     private bool _syncingGameSettings;

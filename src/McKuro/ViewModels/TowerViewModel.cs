@@ -313,6 +313,14 @@ public sealed partial class TowerViewModel : ViewModelBase
 
     public ObservableCollection<PunishChallengeItem> PunishChallenges { get; } = [];
 
+    [RelayCommand]
+    private void OpenAccount()
+        => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Account));
+
+    [RelayCommand]
+    private void OpenCalendar()
+        => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Activity));
+
     [ObservableProperty]
     private string _punishChallengeStatus = "";
 
@@ -324,6 +332,7 @@ public sealed partial class TowerViewModel : ViewModelBase
         if (IsPunishSelected == punish) return;
         ++_punishLoadGeneration;
         ++_gameContextGeneration;
+        IsBusy = false;
         IsPunishSelected = punish;
         PunishChallenges.Clear();
         PunishChallengeStatus = "";
@@ -334,14 +343,13 @@ public sealed partial class TowerViewModel : ViewModelBase
         if (punish)
         {
             _autoRefreshTimer?.Stop();
-            IsBusy = false;
             if (IsPageActive) _ = LoadPunishChallengesAsync();
         }
-        else if (IsPageActive)
+        else
         {
-            IsBusy = false;
             _lastLoadedKey = null;
             _lastLoadAt = DateTime.MinValue;
+            if (!IsPageActive) return;
             _ = LoadAsync();
             StartAutoRefresh();
         }
@@ -352,7 +360,8 @@ public sealed partial class TowerViewModel : ViewModelBase
         if (!IsPunishSelected || IsBusy) return;
         var generation = ++_punishLoadGeneration;
         IsBusy = true;
-        PunishChallengeStatus = LanguageService.Get("Activity.Loading");
+        PunishChallenges.Clear();
+        PunishChallengeStatus = LanguageService.Get("Tower.Punish.Loading");
         try
         {
             var account = AppServices.KuroAccounts.Current;
@@ -366,13 +375,17 @@ public sealed partial class TowerViewModel : ViewModelBase
             var commander = AppServices.PunishCommanders.SelectedFrom(commanders);
             if (commander is null)
             {
-                PunishChallengeStatus = LanguageService.Get("Punish.ProgressLoginHint");
+                PunishChallengeStatus = LanguageService.Get(commanders is null ? "Punish.Failed" : "Punish.Empty");
                 return;
             }
             var daily = await AppServices.Kuro.GetPunishDailyAsync(account, commander, CancellationToken.None);
             if (generation != _punishLoadGeneration || !IsPunishSelected) return;
-            PunishChallenges.Clear();
-            foreach (var challenge in daily?.Challenges ?? [])
+            if (daily is null)
+            {
+                PunishChallengeStatus = LanguageService.Get("Tower.Punish.Failed");
+                return;
+            }
+            foreach (var challenge in daily.Challenges ?? [])
             {
                 if (challenge is null || string.IsNullOrWhiteSpace(challenge.Name)) continue;
                 PunishChallenges.Add(new PunishChallengeItem
@@ -386,13 +399,13 @@ public sealed partial class TowerViewModel : ViewModelBase
                 });
             }
             PunishChallengeStatus = PunishChallenges.Count > 0
-                ? ""
+                ? LanguageService.Format("Punish.ProgressOwner", commander.RoleName ?? commander.RoleId)
                 : LanguageService.Get("Tower.Punish.NoChallengeData");
         }
         catch (Exception)
         {
             if (generation == _punishLoadGeneration && IsPunishSelected)
-                PunishChallengeStatus = LanguageService.Get("Activity.LoadFailed");
+                PunishChallengeStatus = LanguageService.Get("Tower.Punish.Failed");
         }
         finally
         {
@@ -1153,9 +1166,14 @@ public sealed partial class TowerViewModel : ViewModelBase
             return;
         }
         IsPageActive = active;
-        if (active && IsPunishSelected)
+        if (IsPunishSelected)
         {
-            _ = LoadPunishChallengesAsync();
+            if (!active)
+            {
+                ++_punishLoadGeneration;
+                IsBusy = false;
+                PunishChallenges.Clear();
+            }
             return;
         }
         if (active)
@@ -1171,7 +1189,7 @@ public sealed partial class TowerViewModel : ViewModelBase
     private void StartAutoRefresh()
     {
         // 窗口不可见(最小化/托盘)时即使页面是"当前页"也不空转
-        if (!_shellVisible)
+        if (!_shellVisible || IsPunishSelected)
         {
             return;
         }
@@ -1211,7 +1229,7 @@ public sealed partial class TowerViewModel : ViewModelBase
     public void OnShellActivated()
     {
         _shellVisible = true;
-        if (!IsPageActive || IsBusy)
+        if (!IsPageActive || IsBusy || IsPunishSelected)
         {
             return;
         }
@@ -1369,7 +1387,7 @@ public sealed partial class TowerViewModel : ViewModelBase
     /// </param>
     private async Task LoadCoreAsync(bool seasonOnly, bool skipWhenUnchanged, bool refreshSnapshot)
     {
-        if (IsBusy)
+        if (IsBusy || IsPunishSelected)
         {
             return;
         }

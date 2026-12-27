@@ -26,7 +26,7 @@
                                        TextTrimming="CharacterEllipsis" MaxWidth="180" />
                             <Border CornerRadius="4" Padding="5,1" HorizontalAlignment="Left"
                                     IsVisible="{Binding Category, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                    Background="{DynamicResource SemiColorPrimary}">
+                                    Background="{DynamicResource McKuroBadgeFill}">
                                 <TextBlock Text="{Binding Category}" FontSize="10" Foreground="White"
                                            MaxWidth="164" TextTrimming="CharacterEllipsis" />
                             </Border>
@@ -107,14 +107,14 @@
 
                 <!-- 战双个人周期挑战进度（登录库街区指挥官后显示） -->
                 <Border x:Name="PunishProgressSection" CornerRadius="12" Background="{DynamicResource SemiColorBg2}" Padding="18"
-                        IsVisible="{Binding HasPunishProgress}">
+                        IsVisible="{Binding IsPunishSelected}">
                     <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
                             <ic:FluentIcon Icon="Trophy" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
-                            <TextBlock Text="{loc:Localize Key=Punish.PersonalCycleTitle}" FontSize="16" FontWeight="Bold" />
-                            <TextBlock Text="{Binding PunishProgressHint}" FontSize="11"
-                                       Foreground="{DynamicResource SemiColorText3}" VerticalAlignment="Center" />
-                        </StackPanel>
+                            <TextBlock Grid.Column="1" Text="{loc:Localize Key=Punish.PersonalCycleTitle}" FontSize="16" FontWeight="Bold" />
+                            <TextBlock Grid.Column="2" Text="{Binding PunishProgressHint}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SemiColorText2}" VerticalAlignment="Center" />
+                        </Grid>
                         <ItemsControl ItemsSource="{Binding PunishProgressItems}" ItemTemplate="{StaticResource ActivityCard}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>

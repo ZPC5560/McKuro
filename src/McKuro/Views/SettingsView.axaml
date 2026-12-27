@@ -33,6 +33,26 @@
                               SelectedIndex="{Binding ThemeIndex, Mode=TwoWay}" />
                 </Grid>
             </Border>
+            <Border Classes="row" IsEnabled="{Binding !Wallpaper.Busy}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <Border Classes="tile" ClipToBounds="True">
+                        <Panel>
+                            <ic:FluentIcon Icon="Image" IconSize="Size20" IsVisible="{Binding !Wallpaper.HasImage}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Image Source="{Binding Wallpaper.Image}" Stretch="UniformToFill" />
+                        </Panel>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.Wallpaper}" />
+                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.Wallpaper.Desc}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                        <Button Content="{loc:Localize Key=Settings.Wallpaper.Reset}" IsVisible="{Binding Wallpaper.HasImage}"
+                                Command="{Binding Wallpaper.ResetCommand}" />
+                        <Button Content="{loc:Localize Key=Settings.Wallpaper.Choose}" Command="{Binding Wallpaper.ChooseCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
             <!-- 界面语言 -->
             <Border Classes="row">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
@@ -1367,31 +1387,19 @@
             <Setter Property="BorderThickness" Value="1.5" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-            <Setter Property="RenderTransform" Value="scale(1)" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <BrushTransition Property="Background" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                    <BrushTransition Property="Foreground" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                    <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource McKuroMotionPressDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                </Transitions>
-            </Setter>
         </Style>
         <Style Selector="Button.categoryTab:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
-        </Style>
-        <Style Selector="Button.categoryTab:pressed">
-            <Setter Property="RenderTransform" Value="scale(0.97)" />
         </Style>
         <Style Selector="Button.categoryTab:focus-visible">
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroAccent}" />
         </Style>
         <Style Selector="Button.categoryTab.selected">
-            <Setter Property="Background" Value="{DynamicResource McKuroAccent}" />
+            <Setter Property="Background" Value="{DynamicResource McKuroBadgeFill}" />
             <Setter Property="Foreground" Value="White" />
         </Style>
         <Style Selector="Button.categoryTab.selected:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource McKuroAccentHover}" />
+            <Setter Property="Background" Value="{DynamicResource McKuroBadgeFill}" />
         </Style>
         <!-- 图标的着色跟随按钮前景(未选中灰、选中白) -->
         <Style Selector="Button.categoryTab ic|FluentIcon">
@@ -1410,21 +1418,9 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-            <Setter Property="RenderTransform" Value="scale(1)" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <BrushTransition Property="Background" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                    <BrushTransition Property="Foreground" Duration="{StaticResource McKuroMotionHoverDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                    <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource McKuroMotionPressDuration}" Easing="{StaticResource McKuroEaseEnter}" />
-                </Transitions>
-            </Setter>
         </Style>
         <Style Selector="Button.subTab:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SemiColorBg3}" />
-        </Style>
-        <Style Selector="Button.subTab:pressed">
-            <Setter Property="RenderTransform" Value="scale(0.97)" />
         </Style>
         <Style Selector="Button.subTab:focus-visible">
             <Setter Property="BorderBrush" Value="{DynamicResource McKuroAccent}" />

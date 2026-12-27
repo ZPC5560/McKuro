@@ -108,6 +108,13 @@ public sealed class PunishHomeAndAccountTests
                 Assert.Contains("里", texts);
                 Assert.DoesNotContain(texts, t => t is not null && t.Contains("结晶单质"));
 
+                // 指定角色消失时不能回落到同 UID 的另一服。
+                vm.ApplyAccountSelection("cmd:710|missing|46218962");
+                await vm.CurrentDailyLoad;
+                Assert.Empty(vm.DailyItems);
+                Assert.False(vm.HasProfile);
+                Assert.Empty(vm.AvatarUrl);
+
                 // 切回鸣潮：不再显示战双血清/囚笼数据（无鸣潮登录或本地服务在隔离环境失败，也不应残留战双卡片）
                 settings.SelectedGame = 0;
                 vm.ApplyGlobalGame(0);
