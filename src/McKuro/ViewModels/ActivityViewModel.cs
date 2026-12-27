@@ -15,6 +15,17 @@ namespace McKuro.ViewModels;
 /// <summary>甘特图活动条目(当前版本活动,过期已剔除)。</summary>
 public sealed partial class ActivityGanttItem : ObservableObject
 {
+    // 只去掉开头的版本标签，保留活动名里的括号和没有副标题的名称。
+    internal static string DisplayTitle(string title)
+    {
+        var text = title.AsSpan().TrimStart();
+        if (text.IsEmpty || text[0] is not ('【' or '[')) return title;
+        var end = text.IndexOf(text[0] == '【' ? '】' : ']');
+        if (end < 2) return title;
+        var name = text[(end + 1)..].Trim();
+        return name.IsEmpty ? title : name.ToString();
+    }
+
     public required string Title { get; init; }
     /// <summary>活动唯一 Key(标题+起止时间,临期忽略提醒的持久化标识)。</summary>
     public required string Key { get; init; }
@@ -459,6 +470,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
             for (var i = 0; i < candidates.Count; i++)
             {
                 var item = candidates[i];
+                var title = ActivityGanttItem.DisplayTitle(item.Title);
                 var isOngoing = (!punish || item.Start <= now) && item.End >= now;
                 double progress = now <= item.Start ? 0 : now >= item.End ? 100
                     : (now - item.Start).TotalSeconds / (item.End - item.Start).TotalSeconds * 100;
@@ -471,7 +483,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
                     $"doneW={doneW:F0} todayX={todayX:F0}");
                 VersionActivities.Add(new ActivityGanttItem
                 {
-                    Title = item.Title,
+                    Title = title,
                     Key = (punish ? "punish:" : "") + ActivityReminderPolicy.VersionKey(item.Title, item.Start, item.End),
                     TimeRangeText = $"{item.Start:MM-dd} ~ {item.End:MM-dd}",
                     Start = item.Start,
@@ -492,7 +504,7 @@ public sealed partial class ActivityViewModel : ViewModelBase
                     ImageUrl = item.ImageUrl,
                     IsExpiringSoon = expiringSoon,
                     CanIgnore = !punish && expiringSoon,
-                    AlertTitle = expiringSoon ? LanguageService.Format("Activity.AlertRemaining", item.Title, FormatRemaining(item.End - now)) : item.Title,
+                    AlertTitle = expiringSoon ? LanguageService.Format("Activity.AlertRemaining", title, FormatRemaining(item.End - now)) : title,
                 });
             }
             GanttDataReady = true;

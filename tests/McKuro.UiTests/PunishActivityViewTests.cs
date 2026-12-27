@@ -40,6 +40,15 @@ public sealed class PunishActivityViewTests
         ]}]}}}
         """;
 
+    [Theory]
+    [InlineData("【愿你生于明日】星间飞驰", "星间飞驰")]
+    [InlineData("  [2.3] 活动【下篇】", "活动【下篇】")]
+    [InlineData("【七周年快乐】", "【七周年快乐】")]
+    [InlineData("【未闭合", "【未闭合")]
+    [InlineData("星间飞驰", "星间飞驰")]
+    public void GanttTitle_OnlyStripsLeadingVersionLabel(string title, string expected)
+        => Assert.Equal(expected, ActivityGanttItem.DisplayTitle(title));
+
     [AvaloniaFact]
     public async Task PunishCalendar_UsesIndividualCoverColors()
     {
@@ -252,10 +261,12 @@ public sealed class PunishActivityViewTests
     [AvaloniaFact]
     public async Task ExpiringPunishEvent_NeverReadsOrWritesWavesIgnores_EvenWithSameTitleAndDates()
     {
-        const string key = "同名活动|203101200900|203101220900";
+        const string key = "【版本名】同名活动|203101200900|203101220900";
         var settings = new MemorySettings();
         settings.State.IgnoredEndingActivityIds = [key, "pool:legacy"];
-        using var http = new HttpClient(new Handler(Reply(Punish), Reply(Waves)));
+        using var http = new HttpClient(new Handler(
+            Reply(Punish.Replace("同名活动", "【版本名】同名活动")),
+            Reply(Waves.Replace("同名活动", "【版本名】同名活动"))));
         var vm = Model(http, settings);
         var view = new ActivityView { DataContext = vm };
         var window = new Window { Width = 960, Height = 720, Content = view };
@@ -265,7 +276,8 @@ public sealed class PunishActivityViewTests
             vm.SetPageActive(true); vm.ApplyGlobalGame(1 == 1);
             await vm.RefreshCommand.ExecutionTask!;
             var item = vm.VersionActivities[0];
-            Assert.NotEqual(key, item.Key);
+            Assert.Equal("punish:" + key, item.Key);
+            Assert.Equal("同名活动", item.Title);
             Assert.True(item.IsAlertVisible);
             Assert.False(item.CanIgnore);
             Assert.Contains("同名活动 · 剩1天", VisibleText(view));

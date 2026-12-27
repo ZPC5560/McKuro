@@ -1,5 +1,9 @@
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Services;
 using McKuro.ViewModels;
@@ -8,9 +12,83 @@ namespace McKuro.Views;
 
 public partial class HomeView : UserControl
 {
+    private const double WaveAmplitude = 0.14;
+    private const double WaveRoll = 0.18;
+    private readonly TranslateTransform _selection = new();
+    private readonly TranslateTransform _wave = new();
+    private readonly TranslateTransform _counter = new();
+
     public HomeView()
     {
         InitializeComponent();
+        SelectionFrame.RenderTransform = _selection;
+        WaveLayer.RenderTransform = _wave;
+        PunishBackdrop.RenderTransform = _counter;
+        _wave.Changed += (_, _) =>
+        {
+            _counter.X = -_wave.X;
+            _counter.Y = -_wave.Y;
+        };
+        PunishBackdrop.SizeChanged += (_, e) => ResizeWave(e.NewSize);
+        HomeGameCards.SizeChanged += (_, _) => MoveSelection(animate: false);
+        PunishBackdrop.Classes.CollectionChanged += (_, _) =>
+        {
+            var animate = IsLoaded && TopLevel.GetTopLevel(this) is Window window && window.Classes.Contains("motion");
+            MoveSelection(animate);
+            MoveWave(animate);
+        };
+    }
+
+    private void MoveSelection(bool animate)
+    {
+        var target = PunishBackdrop.Classes.Contains("active") ? HomeGameCards.Bounds.Width / 2 : 0;
+        Slide(_selection, target, animate, 240);
+    }
+
+    private void ResizeWave(Size size)
+    {
+        // 只在尺寸改变时构造浪沿，切换期间只平移裁切图形和高光，壁纸本身不移动。
+        var a = size.Width * WaveAmplitude;
+        var h = size.Height;
+        var overscan = h * WaveRoll + 4;
+        var wave = new StreamGeometry();
+        using (var path = wave.Open())
+        {
+            path.BeginFigure(new Point(-a * 0.55, -overscan), true);
+            path.CubicBezierTo(new Point(a, h * 0.08), new Point(a, h * 0.19), new Point(0, h * 0.34));
+            path.CubicBezierTo(new Point(-a, h * 0.49), new Point(-a, h * 0.6), new Point(0, h * 0.73));
+            path.CubicBezierTo(new Point(a, h * 0.86), new Point(a, h), new Point(-a * 0.55, h + overscan));
+            path.LineTo(new Point(size.Width + a + 4, h + overscan));
+            path.LineTo(new Point(size.Width + a + 4, -overscan));
+            path.EndFigure(true);
+        }
+        WaveCrest.Data = wave;
+        WaveLayer.Clip = wave;
+        MoveWave(animate: false);
+    }
+
+    private void MoveWave(bool animate)
+    {
+        var size = PunishBackdrop.Bounds.Size;
+        var punish = PunishBackdrop.Classes.Contains("active");
+        Slide(_wave, size.Width * (punish ? -WaveAmplitude : 1 + WaveAmplitude), animate, 360);
+        _wave.Y = size.Height * (punish ? -WaveRoll : WaveRoll);
+    }
+
+    private static void Slide(TranslateTransform transform, double target, bool animate, int duration)
+    {
+        if (!animate) transform.Transitions = null;
+        else if (transform.Transitions is null)
+        {
+            DoubleTransition Axis(AvaloniaProperty property) => new()
+            {
+                Property = property,
+                Duration = TimeSpan.FromMilliseconds(duration),
+                Easing = new SineEaseInOut(),
+            };
+            transform.Transitions = [Axis(TranslateTransform.XProperty), Axis(TranslateTransform.YProperty)];
+        }
+        transform.X = target;
     }
 
     private void OnDailyGridSizeChanged(object? sender, SizeChangedEventArgs e)

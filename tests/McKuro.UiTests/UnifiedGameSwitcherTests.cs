@@ -91,6 +91,54 @@ public sealed class UnifiedGameSwitcherTests
     }
 
     [AvaloniaFact]
+    public async Task HomeWave_ReversesOnReselection_AndSkipsMotionWhenDisabled()
+    {
+        EnsureInit();
+        var vm = new HomeViewModel();
+        vm.ApplyGlobalGame(0);
+        var view = new HomeView { DataContext = vm };
+        var window = new Window { Width = 900, Height = 509, Content = view };
+        try
+        {
+            window.Classes.Add("motion");
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var wave = view.FindControl<Panel>("WaveLayer")!;
+            var art = view.FindControl<Border>("PunishBackdrop")!;
+            var offset = Assert.IsType<Avalonia.Media.TranslateTransform>(wave.RenderTransform);
+            Assert.True(offset.X > wave.Bounds.Width);
+            vm.ApplyGlobalGame(1);
+            Assert.NotNull(offset.Transitions);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            await Task.Delay(60);
+            vm.ApplyGlobalGame(0);
+            vm.ApplyGlobalGame(1);
+            for (var i = 0; i < 60 && offset.X >= 0; i++)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                await Task.Delay(16);
+            }
+            Assert.True(offset.X < 0);
+            Assert.True(offset.Y < 0);
+            Assert.Equal(-offset.X, art.RenderTransform!.Value.M31, 3);
+            Assert.Equal(-offset.Y, art.RenderTransform.Value.M32, 3);
+
+            window.Classes.Remove("motion");
+            vm.ApplyGlobalGame(0);
+            Assert.Null(offset.Transitions);
+            Assert.True(offset.X > wave.Bounds.Width);
+            Assert.True(offset.Y > 0);
+            vm.ApplyGlobalGame(1);
+            Assert.True(offset.X < 0);
+            window.Width = 1180;
+            window.UpdateLayout();
+            Assert.Equal(-offset.X, art.RenderTransform.Value.M31, 3);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void HomeCards_AreTheOnlyGameSwitchers_AndSwitchAllAdaptedPagesTogether()
     {
         EnsureInit();

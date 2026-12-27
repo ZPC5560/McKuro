@@ -21,9 +21,12 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private int _selection;
     private readonly Dictionary<SolidColorBrush, Color> _original = [];
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasImage))]
-    private Bitmap? _image;
+    // 卷动换景时两张图同时可见。每个游戏只保留当前一张，切回时无需再次解码。
+    private KuroGame _game;
+    private readonly Dictionary<KuroGame, (Bitmap? Image, Color? Accent)> _wallpapers = [];
+    public Bitmap? WavesImage => _wallpapers.GetValueOrDefault(KuroGame.Waves).Image;
+    public Bitmap? PunishImage => _wallpapers.GetValueOrDefault(KuroGame.Punish).Image;
+    public Bitmap? Image => _wallpapers.GetValueOrDefault(_game).Image;
 
     [ObservableProperty]
     private bool _busy;
@@ -40,10 +43,12 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         });
         if (_selection > 0 && _path == path) return Task.CompletedTask;
         _selection++;
+        _game = game;
         _path = path;
         Busy = false;
-        SetImage(null, null);
-        return RestoreAsync();
+        var cached = _wallpapers.TryGetValue(game, out var entry);
+        ApplySelection(entry.Accent);
+        return cached ? Task.CompletedTask : RestoreAsync();
     }
 
     public Task RestoreAsync() => File.Exists(_path)
@@ -133,6 +138,15 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
 
     private void SetImage(Bitmap? bitmap, Color? accent)
     {
+        var previous = Image;
+        _wallpapers[_game] = (bitmap, accent);
+        OnPropertyChanged(_game == KuroGame.Punish ? nameof(PunishImage) : nameof(WavesImage));
+        ApplySelection(accent);
+        previous?.Dispose();
+    }
+
+    private void ApplySelection(Color? accent)
+    {
         // 保留原画刷实例，使已打开的页面与之后加载的页面使用相同配色。
         foreach (var (brush, color) in _original) brush.Color = color;
         if (accent is { } seed)
@@ -140,9 +154,8 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
             ApplyPalette(ThemeVariant.Light, seed);
             ApplyPalette(ThemeVariant.Dark, seed);
         }
-        var previous = Image;
-        Image = bitmap;
-        previous?.Dispose();
+        OnPropertyChanged(nameof(Image));
+        OnPropertyChanged(nameof(HasImage));
     }
 
     private void ApplyPalette(ThemeVariant theme, Color seed)
@@ -172,6 +185,8 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     public void Dispose()
     {
         _selection++;
-        SetImage(null, null);
+        foreach (var entry in _wallpapers.Values) entry.Image?.Dispose();
+        _wallpapers.Clear();
+        ApplySelection(null);
     }
 }
