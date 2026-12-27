@@ -334,6 +334,7 @@ public sealed partial class TowerViewModel : ViewModelBase
         ++_punishLoadGeneration;
         ++_gameContextGeneration;
         IsBusy = false;
+        ClearRecord();
         IsPunishSelected = punish;
         PunishChallenges.Clear();
         PunishChallengeStatus = "";
@@ -359,6 +360,7 @@ public sealed partial class TowerViewModel : ViewModelBase
     private async Task LoadPunishChallengesAsync()
     {
         if (!IsPunishSelected || IsBusy) return;
+        ClearRecord();
         var generation = ++_punishLoadGeneration;
         IsBusy = true;
         PunishChallenges.Clear();
@@ -379,8 +381,12 @@ public sealed partial class TowerViewModel : ViewModelBase
                 PunishChallengeStatus = LanguageService.Get(commanders is null ? "Punish.Failed" : "Punish.Empty");
                 return;
             }
+            if (!ReferenceEquals(account, AppServices.KuroAccounts.ForGame(KuroGame.Punish))) return;
+            RecordRole = commander;
+            _ = LoadRecordAsync();
             var daily = await AppServices.Kuro.GetPunishDailyAsync(account, commander, CancellationToken.None);
             if (generation != _punishLoadGeneration || !IsPunishSelected) return;
+            if (!ReferenceEquals(account, AppServices.KuroAccounts.ForGame(KuroGame.Punish))) return;
             if (daily is null)
             {
                 PunishChallengeStatus = LanguageService.Get("Tower.Punish.Failed");
@@ -1172,6 +1178,7 @@ public sealed partial class TowerViewModel : ViewModelBase
             if (!active)
             {
                 ++_punishLoadGeneration;
+                ClearRecord();
                 IsBusy = false;
                 PunishChallenges.Clear();
             }

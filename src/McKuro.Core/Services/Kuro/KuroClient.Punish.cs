@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using McKuro.Core.Models.Kuro;
 
 namespace McKuro.Core.Services.Kuro;
@@ -38,6 +40,45 @@ public sealed partial class KuroClient
         if (result is not { Code: 200, Success: true, Data: { } data }
             || data.GameId != (int)KuroGameType.Punish || data.UserId != userId
             || data.ServerId != serverId || data.RoleId != roleId) return null;
+        return data;
+    }
+
+    public Task<PunishRoster?> GetPunishRosterAsync(KuroAccount account, GameRoilDataItem role, CancellationToken ct = default)
+        => ReadBoxAsync(account, role, "roleIndex", PunishBoxJson.Default.KuroClientReturnCodePunishRoster, ct);
+
+    public async Task<PunishBuild?> GetPunishBuildAsync(KuroAccount account, GameRoilDataItem role, int characterId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(characterId);
+        var build = await ReadBoxAsync(account, role, "roleDetail", PunishBoxJson.Default.KuroClientReturnCodePunishBuild,
+            ct, characterId).ConfigureAwait(false);
+        return build?.Character?.Body?.BodyId == characterId || build?.Show == false ? build : null;
+    }
+
+    public Task<PunishFashion?> GetPunishFashionAsync(KuroAccount account, GameRoilDataItem role, bool weapon, CancellationToken ct = default)
+        => ReadBoxAsync(account, role, weapon ? "weaponFashion" : "characterFashion", PunishBoxJson.Default.KuroClientReturnCodePunishFashion, ct);
+
+    public Task<PunishBattleRecord?> GetPunishRecordAsync(KuroAccount account, GameRoilDataItem role, PunishRecord mode, CancellationToken ct = default)
+        => ReadBoxAsync(account, role, mode switch
+        {
+            PunishRecord.PrisonerCage => "prisonerCage",
+            PunishRecord.Area => "area",
+            PunishRecord.Transfinite => "transfinite",
+            PunishRecord.Stronghold => "stronghold",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+        }, PunishBoxJson.Default.KuroClientReturnCodePunishBattleRecord, ct);
+
+    private async Task<T?> ReadBoxAsync<T>(KuroAccount account, GameRoilDataItem role, string endpoint,
+        JsonTypeInfo<KuroClientReturnCode<T>> type, CancellationToken ct, int? characterId = null) where T : PunishBox
+    {
+        if (!IsCommander(account, role)) return null;
+        var form = new Dictionary<string, string> { ["serverId"] = role.ServerId!, ["roleId"] = role.RoleId! };
+        if (characterId.HasValue) form["characterId"] = characterId.Value.ToString(CultureInfo.InvariantCulture);
+        var json = await SendAndReadAsync(BaseUrl + "/haru/roleBox/" + endpoint, GetDeviceHeader(account), form, ct)
+            .ConfigureAwait(false);
+        if (JsonSerializer.Deserialize(json, type) is not { Code: 200, Success: true, Data: { } data }) return null;
+        if (data.UserId is not null && data.UserId != account.UserId ||
+            data.RoleId is not null && data.RoleId != role.RoleId ||
+            data.ServerId is not null && data.ServerId != role.ServerId) return null;
         return data;
     }
 }

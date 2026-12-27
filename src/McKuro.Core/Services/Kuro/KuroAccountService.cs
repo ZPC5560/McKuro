@@ -8,13 +8,19 @@ namespace McKuro.Core.Services.Kuro;
 public sealed class KuroAccountService
 {
     private readonly SettingsService _settings;
+    private readonly KuroGame? _managedGame;
 
     public KuroAccountService(SettingsService settings)
     {
         _settings = settings;
     }
 
-    public KuroGame SelectedGame => _settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+    private KuroAccountService(SettingsService settings, KuroGame game) : this(settings) => _managedGame = game;
+
+    // 账号页可以管理非首页游戏，所有读取、写入和共享操作都限定到同一个游戏。
+    public KuroAccountService ForManagement(KuroGame game) => new(_settings, game);
+
+    public KuroGame SelectedGame => _managedGame ?? (_settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves);
 
     private List<KuroAccount> Accounts(KuroGame game) => game == KuroGame.Punish
         ? _settings.Current.PunishKuroAccounts : _settings.Current.KuroAccounts;

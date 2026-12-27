@@ -24,6 +24,10 @@ public interface IKuroClient
     Task<GamerRoil?> GetGamerAsync(KuroAccount account, int gameId, CancellationToken ct = default);
     Task<IReadOnlyList<GameRoilDataItem>?> GetPunishCommandersAsync(KuroAccount account, CancellationToken ct = default);
     Task<PunishDailyData?> GetPunishDailyAsync(KuroAccount account, GameRoilDataItem role, CancellationToken ct = default);
+    Task<PunishRoster?> GetPunishRosterAsync(KuroAccount account, GameRoilDataItem role, CancellationToken ct = default);
+    Task<PunishBuild?> GetPunishBuildAsync(KuroAccount account, GameRoilDataItem role, int characterId, CancellationToken ct = default);
+    Task<PunishFashion?> GetPunishFashionAsync(KuroAccount account, GameRoilDataItem role, bool weapon, CancellationToken ct = default);
+    Task<PunishBattleRecord?> GetPunishRecordAsync(KuroAccount account, GameRoilDataItem role, PunishRecord mode, CancellationToken ct = default);
     Task<SignInResult?> SignInAsync(KuroAccount account, GameRoilDataItem item, CancellationToken ct = default);
     Task<SignInInfo?> GetSignInDataAsync(KuroAccount account, GameRoilDataItem item, CancellationToken ct = default);
     Task<SignRecordInfo?> GetSignRecordAsync(KuroAccount account, GameRoilDataItem item, CancellationToken ct = default);

@@ -1438,7 +1438,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     }
 
     /// <summary>战双官方小组件图标目录（Assets/pgr/*.png，已拷入输出目录）。</summary>
-    private static string PgrIcon(string fileName)
+    internal static string PgrIcon(string fileName)
         => Path.Combine(AppContext.BaseDirectory, "Assets", "pgr", fileName);
 
     private void ApplyPunishWidgetCards(PunishDailyData daily)

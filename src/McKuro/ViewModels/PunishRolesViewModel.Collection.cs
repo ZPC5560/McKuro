@@ -1,0 +1,175 @@
+using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using McKuro.Core.Models.Kuro;
+using McKuro.Services;
+
+namespace McKuro.ViewModels;
+
+public sealed record PunishInfoRow(string Name, string? Value, string? Icon = null)
+{
+    public string? ImageUrl => PunishRolesViewModel.HttpsImage(Icon);
+}
+
+public sealed record OwnedFrame(PunishFrame Frame)
+{
+    public string? ImageUrl => PunishRolesViewModel.HttpsImage(Frame.IconUrl);
+    public string Summary => string.Join("  ·  ", new[] { Frame.Grade, Frame.Level is { } level ? $"Lv. {level}" : null,
+        Frame.FightAbility is { } score ? LanguageService.Format("Punish.Power", score) : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+}
+
+public sealed partial class PunishRolesViewModel
+{
+    private CancellationTokenSource? _collectionRequest;
+    internal Task CollectionLoad { get; private set; } = Task.CompletedTask;
+    [ObservableProperty] private IReadOnlyList<OwnedFrame> _frames = [];
+    [ObservableProperty] private IReadOnlyList<PunishInfoRow> _skins = [];
+    [ObservableProperty] private IReadOnlyList<PunishInfoRow> _equipment = [];
+    [ObservableProperty] private string? _collectionStatus;
+    [ObservableProperty] private string? _buildStatus;
+    [ObservableProperty] private string? _collectionCount;
+    private OwnedFrame? _pickedFrame;
+
+    public bool HasPickedFrame => PickedFrame is not null;
+
+    public OwnedFrame? PickedFrame
+    {
+        get => _pickedFrame;
+        set
+        {
+            if (value is null || TabIndex != 1 || !Frames.Contains(value) || !SetProperty(ref _pickedFrame, value)) return;
+            OnPropertyChanged(nameof(HasPickedFrame));
+            CollectionLoad = LoadCollectionAsync(value);
+        }
+    }
+
+    internal static string? HttpsImage(string? url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? url : null;
+
+    private void ClearCollection()
+    {
+        _collectionRequest?.Cancel();
+        _collectionRequest = null;
+        if (SetProperty(ref _pickedFrame, null, nameof(PickedFrame))) OnPropertyChanged(nameof(HasPickedFrame));
+        Frames = [];
+        Skins = [];
+        Equipment = [];
+        CollectionCount = CollectionStatus = BuildStatus = null;
+    }
+
+    [RelayCommand]
+    private void ReloadCollection()
+    {
+        if (_collectionRequest is not null || !_active || TabIndex is <= 0 or >= CatalogueTab) return;
+        if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync(null, forceRefresh: true);
+        else CollectionLoad = LoadCollectionAsync();
+    }
+
+    private async Task LoadCollectionAsync(OwnedFrame? frame = null)
+    {
+        if (!_active || Selected is not { } selected || _owner is not { } owner) return;
+        if (!ReferenceEquals(currentAccount(), owner)) { ResetAccount(); return; }
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        if (frame is null)
+        {
+            ClearCollection();
+            CollectionStatus = LanguageService.Get("Punish.Loading");
+        }
+        else
+        {
+            _collectionRequest?.Cancel();
+            Equipment = [];
+            BuildStatus = LanguageService.Get("Punish.Loading");
+        }
+        _collectionRequest = request;
+        bool IsCurrent() => ReferenceEquals(request, _collectionRequest) && ReferenceEquals(currentAccount(), owner)
+            && ReferenceEquals(Selected, selected) && owner.UserId == selected.Role.UserId;
+        void Error(string key)
+        {
+            if (frame is null) CollectionStatus = LanguageService.Get(key);
+            else BuildStatus = LanguageService.Get(key);
+        }
+        try
+        {
+            PunishBox? box;
+            if (frame is not null)
+                box = await client.GetPunishBuildAsync(owner, selected.Role, frame.Frame.BodyId, request.Token);
+            else if (TabIndex == 1)
+                box = await client.GetPunishRosterAsync(owner, selected.Role, request.Token);
+            else
+                box = await client.GetPunishFashionAsync(owner, selected.Role, TabIndex == 3, request.Token);
+            if (!IsCurrent()) return;
+            request.Token.ThrowIfCancellationRequested();
+            switch (box)
+            {
+                case { Show: false }:
+                    Error("Punish.Private");
+                    break;
+                case PunishRoster { CharacterList: { } list }:
+                    Frames = list.Where(c => c is { BodyId: > 0 } && !string.IsNullOrWhiteSpace(c.BodyName))
+                        .DistinctBy(c => c.BodyId).OrderByDescending(c => c.FightAbility).Select(c => new OwnedFrame(c)).ToArray();
+                    if (Frames.Count > 0) CollectionCount = LanguageService.Format("Punish.FrameCount", Frames.Count);
+                    CollectionStatus = Frames.Count > 0 ? null : LanguageService.Get(list.Count > 0 ? "Punish.BoxFailed" : "Punish.NoItems");
+                    BuildStatus = Frames.Count > 0 ? LanguageService.Get("Punish.PickFrame") : null;
+                    break;
+                case PunishFashion { FashionList: { } skins } fashion:
+                    Skins = skins.Where(c => c is not null && !string.IsNullOrWhiteSpace(c.SkinName))
+                        .Select(c => new PunishInfoRow(c.SkinName!, null, c.SkinIcon)).ToArray();
+                    if (Skins.Count > 0)
+                    {
+                        CollectionCount = LanguageService.Format("Punish.SkinCount", Skins.Count);
+                        if (fashion.Rate is { } rate)
+                            CollectionCount += $"  ·  {rate:0.##}%";
+                    }
+                    CollectionStatus = Skins.Count > 0 ? null : LanguageService.Get(skins.Count > 0 ? "Punish.BoxFailed" : "Punish.NoItems");
+                    break;
+                case PunishBuild { Character: { } character }:
+                    Equipment = ToEquipment(character);
+                    BuildStatus = Equipment.Count > 0 ? null : LanguageService.Get("Punish.NoItems");
+                    break;
+                default:
+                    Error("Punish.BoxFailed");
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            if (IsCurrent()) Error("Punish.BoxFailed");
+        }
+        finally
+        {
+            if (ReferenceEquals(request, _collectionRequest))
+            {
+                if (!IsCurrent()) ResetAccount();
+                _collectionRequest = null;
+            }
+        }
+    }
+
+    private static List<PunishInfoRow> ToEquipment(PunishCharacter character)
+    {
+        var rows = new List<PunishInfoRow>();
+        if (character.Body?.Career is { Length: > 0 } career)
+            rows.Add(new(LanguageService.Get("Punish.Catalogue.FrameType"), career));
+        if (character.WeaponInfo is { } weapon)
+        {
+            if (weapon.Weapon?.Name is { Length: > 0 } name)
+                rows.Add(new(LanguageService.Get("Punish.Weapon"), name, weapon.Weapon.IconUrl));
+            if (weapon.OverRunLevel is { } level)
+                rows.Add(new(LanguageService.Get("Punish.Overrun"), level.ToString()));
+            foreach (var resonance in weapon.ResonanceList ?? [])
+                if (resonance?.Name is { Length: > 0 } skill)
+                    rows.Add(new(LanguageService.Get("Punish.Resonance"), skill, resonance.IconUrl));
+        }
+        foreach (var suit in character.ChipSuitList ?? [])
+            if (suit?.Name is { Length: > 0 } chip)
+                rows.Add(new(LanguageService.Get("Punish.Chip"), suit.Num is { } count ? $"{chip} × {count}" : chip, suit.IconUrl));
+        if (character.Partner is { Partner.Name: { Length: > 0 } partner } pet)
+        {
+            var text = string.Join("  ", new[] { partner, pet.Grade, pet.Level is { } lv ? $"Lv. {lv}" : null }
+                .Where(x => !string.IsNullOrWhiteSpace(x)));
+            rows.Add(new(LanguageService.Get("Punish.Partner"), text, pet.Partner.IconUrl));
+        }
+        return rows;
+    }
+}

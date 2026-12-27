@@ -100,6 +100,30 @@ public class KuroAccountServiceTests : IDisposable
     }
 
     [Fact]
+    public void ManageWavesWhilePunishIsActive_ChangesOnlyWavesLogin()
+    {
+        var settings = new SettingsService(_dir);
+        settings.Current.SelectedGame = 1;
+        settings.Current.WavesGameEnabled = settings.Current.PunishGameEnabled = true;
+        var home = new KuroAccountService(settings);
+        home.AddOrUpdate(NewAccount("pgr"));
+        settings.Current.PunishSelectedCommanderId = "pgr|server|role";
+
+        var waves = home.ForManagement(KuroGame.Waves);
+        Assert.Null(waves.Current);
+        Assert.Equal("pgr", waves.ShareOtherAccount()!.UserId);
+        waves.AddOrUpdate(NewAccount("ww"));
+        Assert.Equal("token-ww", settings.Current.KujiequToken);
+        Assert.Equal("pgr", home.Current!.UserId);
+        waves.Remove("ww");
+        Assert.Null(waves.Current);
+        Assert.Empty(settings.Current.KujiequToken);
+        Assert.Equal("pgr", home.Current.UserId);
+        Assert.Equal("pgr|server|role", settings.Current.PunishSelectedCommanderId);
+        Assert.Equal(1, settings.Current.SelectedGame);
+    }
+
+    [Fact]
     public void SameUid_RefreshesTokenOnlyWhenBothEnabled_AndLogoutIsLocal()
     {
         var settings = new SettingsService(_dir);

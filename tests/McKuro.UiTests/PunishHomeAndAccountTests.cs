@@ -1,5 +1,8 @@
 using System.Net;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -162,66 +165,72 @@ public sealed class PunishHomeAndAccountTests
     }
 
     [AvaloniaFact]
-    public async Task AccountPage_PunishCard_ListsCommandersAndPersistsSelectionWithoutTouchingWavesRoleId()
+    public void AccountPage_ManagesBothGamesWithoutSwitchingHomeOrLoadingProgress()
     {
         var temp = Directory.CreateTempSubdirectory("mckuro-pgr-acct-");
         AppServices.Initialize(temp.FullName, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         LanguageService.Load("zh-Hans");
         var settings = AppServices.Settings.Current;
-        var oldRoleId = settings.RoleId;
-        var oldCurrentUser = settings.CurrentKuroUserId;
-        var oldPunishSel = settings.PunishSelectedCommanderId;
+        var original = (settings.WavesGameEnabled, settings.PunishGameEnabled, settings.SelectedGame, settings.RoleId, settings.PunishSelectedCommanderId);
+        settings.WavesGameEnabled = settings.PunishGameEnabled = true;
+        settings.SelectedGame = 1;
+        settings.RoleId = "103242935";
+        settings.PunishSelectedCommanderId = "710|1000|46218962";
+        var vm = new AccountViewModel { VerifyCodeInput = "123456" };
+        var view = new AccountView { DataContext = vm };
+        var window = new Window { Width = 820, Height = 650, Content = view };
+        var waves = view.FindControl<Button>("ManageWaves")!;
+        var punish = view.FindControl<Button>("ManagePunish")!;
 
+        string?[] Visible() => view.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
+        void Click(Button button)
+        {
+            window.UpdateLayout();
+            Assert.True(button.IsEffectivelyVisible);
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
         try
         {
-            settings.RoleId = "103242935";
-            settings.PunishSelectedCommanderId = "";
-            settings.KuroAccounts.Clear();
-            settings.CurrentKuroUserId = "710";
-            settings.KuroAccounts.Add(new KuroAccount { UserId = "710", Token = "fixture-token", Nickname = "测试指挥官", DeviceId = "stable" });
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.IsPunishAccountSelected);
+            Assert.Contains("库街区账号", Visible());
+            Assert.DoesNotContain("云鸣潮账号", Visible());
+            Assert.Single(view.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("ifaceCard") && b.IsEffectivelyVisible);
+            Assert.Null(view.FindControl<ComboBox>("PunishAccountCommanderPicker"));
 
-            var handler = new FakeHandler((url, body) =>
-            {
-                if (url.Contains("/gamer/role/list") && body.Contains("gameId=2")) return CommandersJson;
-                if (body.Contains("serverId=1002")) return Widget("1002", "46218962", "里", 33);
-                return Widget("1000", "46218962", "露西亚", 190);
-            });
-            using var http = new HttpClient(handler);
+            Click(waves);
+            Assert.False(vm.IsPunishAccountSelected);
+            Assert.Empty(vm.VerifyCodeInput);
+            Assert.Contains("云鸣潮账号", Visible());
+            Assert.Contains("官方养成评级", Visible());
+            Assert.Equal(1, settings.SelectedGame);
 
-            var view = new AccountView();
-            var vm = new AccountViewModel();
-            // 账号页的 AppServices.Kuro 是容器内 client，这里无法替换容器单例 → 使用共享指挥官服务走真实容器，
-            // 但容器内 HttpClient 会真请求外网，因此本测试改验证视图挂载、切页与本地状态切换，不触发外网。
-            settings.KuroAccounts.Clear();
-            settings.CurrentKuroUserId = "";
-            AppServices.Settings.Save();
-
-            view.DataContext = vm;
-            var window = new Window { Width = 1000, Height = 780, Content = view };
-            try
-            {
-                window.Show();
-                settings.SelectedGame = 1; vm.ApplyGlobalGame(true);
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(vm.IsPunishAccountSelected);
-                var cardVisible = view.GetVisualDescendants().OfType<Border>().Any(b => b.IsEffectivelyVisible);
-                Assert.True(cardVisible);
-                Assert.Equal(1, settings.SelectedGame);
-                Assert.Equal("103242935", settings.RoleId);
-                settings.SelectedGame = 0; vm.ApplyGlobalGame(false);
-                Assert.Equal(0, settings.SelectedGame);
-            }
-            finally
-            {
-                window.Close();
-            }
+            Click(punish);
+            Assert.True(vm.IsPunishAccountSelected);
+            Assert.DoesNotContain("官方养成评级", Visible());
+            Assert.Equal("103242935", settings.RoleId);
+            Assert.Equal("710|1000|46218962", settings.PunishSelectedCommanderId);
+            settings.WavesGameEnabled = false;
+            vm.ApplyGlobalGame(true);
+            Assert.False(waves.IsEffectivelyVisible);
+            Assert.False(punish.IsEffectivelyVisible);
+            settings.WavesGameEnabled = true;
+            settings.PunishGameEnabled = false;
+            settings.SelectedGame = 0;
+            vm.ApplyGlobalGame(false);
+            Assert.False(punish.IsEffectivelyVisible);
+            Assert.Contains("云鸣潮账号", Visible());
         }
         finally
         {
-            settings.RoleId = oldRoleId;
-            settings.CurrentKuroUserId = oldCurrentUser;
-            settings.PunishSelectedCommanderId = oldPunishSel;
-            AppServices.Settings.Save();
+            window.Close();
+            (settings.WavesGameEnabled, settings.PunishGameEnabled, settings.SelectedGame, settings.RoleId, settings.PunishSelectedCommanderId) = original;
         }
     }
 

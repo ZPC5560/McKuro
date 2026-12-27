@@ -180,6 +180,63 @@ public sealed class PunishCommunityTests
         }
     }
 
+    [Theory]
+    [InlineData(PunishRecord.PrisonerCage, "prisonerCage")]
+    [InlineData(PunishRecord.Area, "area")]
+    [InlineData(PunishRecord.Transfinite, "transfinite")]
+    [InlineData(PunishRecord.Stronghold, "stronghold")]
+    public async Task ChallengeRecord_BindsExplicitServerAndRole(PunishRecord mode, string endpoint)
+    {
+        var handler = new Reply("""
+            {"code":200,"success":true,"data":{"show":true,"prisonerCage":{"totalPoint":"8888","totalChallengeTimes":3},
+             "areaInfo":{"stageFightInfoList":[{"stageName":"关卡","point":0}]},
+             "process":14,"operatorCount":260,"groupList":[{"groupName":"矿区","pass":true}]}}
+            """);
+        using var http = new HttpClient(handler);
+        var record = await new KuroClient(http).GetPunishRecordAsync(Account(), Commander(), mode);
+        Assert.Equal("https://api.kurobbs.com/haru/roleBox/" + endpoint, handler.Url);
+        Assert.Equal("serverId=1000&roleId=12", handler.Body);
+        Assert.NotNull(record);
+        Assert.Equal(8888, record.PrisonerCage!.TotalPoint);
+        Assert.Equal(0, Assert.Single(record.AreaInfo!.StageFightInfoList!).Point);
+        Assert.Equal(14, record.Process);
+        Assert.True(Assert.Single(record.GroupList!).Pass);
+    }
+
+    [Fact]
+    public async Task RoleBox_RejectsWrongOwnerServerOrFrame()
+    {
+        using var http = new HttpClient(new Reply("""
+            {"code":200,"success":true,"data":{"serverId":2000,"characterList":[]}}
+            """));
+        Assert.Null(await new KuroClient(http).GetPunishRosterAsync(Account(), Commander()));
+        using var detail = new HttpClient(new Reply("""
+            {"code":200,"success":true,"data":{"character":{"body":{"bodyId":333}}}}
+            """));
+        Assert.Null(await new KuroClient(detail).GetPunishBuildAsync(Account(), Commander(), 111));
+        var handler = new Reply("{}");
+        using var wrong = new HttpClient(handler);
+        var role = Commander();
+        role.UserId = "other";
+        Assert.Null(await new KuroClient(wrong).GetPunishFashionAsync(Account(), role, false));
+        Assert.Null(handler.Url);
+    }
+
+    [Theory]
+    [InlineData("12.5")]
+    [InlineData("\"12.5\"")]
+    [InlineData("\"12.5%\"")]
+    public async Task Fashion_CanReadDecimalOrTextCollectionRate(string rate)
+    {
+        var handler = new Reply($$$"""
+            {"code":200,"success":true,"data":{"rate":{{{rate}}},"fashionList":[{"skinName":"示例涂装"}]}}
+            """);
+        using var http = new HttpClient(handler);
+        var fashion = await new KuroClient(http).GetPunishFashionAsync(Account(), Commander(), true);
+        Assert.Equal(12.5m, fashion!.Rate);
+        Assert.Equal("示例涂装", Assert.Single(fashion.FashionList!).SkinName);
+    }
+
     private sealed class Reply(string json, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         public string? Url { get; private set; }

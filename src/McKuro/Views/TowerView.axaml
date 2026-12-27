@@ -1252,8 +1252,9 @@
             </TabItem>
         </TabControl>
 
-        <!-- 战双没有鸣潮的深塔/海墟接口；沿用同一页壳展示真实周期挑战汇总。 -->
-        <Grid Grid.Row="1" IsVisible="{Binding IsPunishSelected}" RowDefinitions="Auto,*" Margin="8,8,8,8">
+        <!-- 战双周期挑战汇总与本期战绩 -->
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding IsPunishSelected}" Margin="8" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="12">
             <Border Grid.Row="0" CornerRadius="16" Padding="20" Margin="0,0,0,12"
                     Background="{DynamicResource McKuroGlassFillStrong}"
                     BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
@@ -1271,8 +1272,7 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding PunishChallenges}">
+                <ItemsControl ItemsSource="{Binding PunishChallenges}" IsVisible="{Binding !!PunishChallenges.Count}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
@@ -1297,8 +1297,42 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </ScrollViewer>
-        </Grid>
+                <Border Background="{DynamicResource McKuroGlassFillStrong}" CornerRadius="14" Padding="18,14" IsVisible="{Binding HasRecordRole}"
+                        BorderThickness="1" BorderBrush="{DynamicResource McKuroGlassStroke}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{loc:Localize Key=Punish.RecordTitle}" FontWeight="SemiBold"
+                                       FontSize="17" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="{loc:Localize Key=Common.Refresh}" MinHeight="44"
+                                    Command="{Binding RefreshRecordCommand}" />
+                        </Grid>
+                        <TabControl SelectedIndex="{Binding RecordTab, Mode=TwoWay}" Padding="0" Background="Transparent">
+                            <TabItem Header="{loc:Localize Key=Punish.BossSingle}" />
+                            <TabItem Header="{loc:Localize Key=Punish.Arena}" />
+                            <TabItem Header="{loc:Localize Key=Punish.Transfinite}" />
+                            <TabItem Header="{loc:Localize Key=Punish.Stronghold}" />
+                        </TabControl>
+                        <TextBlock Text="{Binding RecordStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}"
+                                   IsVisible="{Binding RecordStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <ItemsControl ItemsSource="{Binding RecordRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PunishInfoRow">
+                                    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource McKuroGlassStroke}" Padding="0,10">
+                                        <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="10">
+                                            <controls:AsyncImage ImageUrl="{Binding ImageUrl}" Width="36" Height="36" DecodeWidth="80"
+                                                                 IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Value}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap" TextAlignment="Right" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+          </StackPanel>
+        </ScrollViewer>
 
         <!-- 空/未登录状态 -->
         <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"

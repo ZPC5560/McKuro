@@ -22,9 +22,11 @@ public sealed partial class PunishRolesViewModel(
     [ObservableProperty] private bool _loggedIn;
     [ObservableProperty] private string _accountName = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasStatus))] private string _statusText = "";
-    public bool HasStatus => StatusText.Length != 0;
+    public bool HasStatus => LoggedIn && StatusText.Length != 0;
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private IReadOnlyList<CommanderOption> _commanders = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitchCommander))]
+    private IReadOnlyList<CommanderOption> _commanders = [];
+    public bool CanSwitchCommander => Commanders.Count > 1;
     [ObservableProperty] private IReadOnlyList<CommanderMetric> _progress = [];
 
     private CommanderOption? _selected;
@@ -46,14 +48,24 @@ public sealed partial class PunishRolesViewModel(
     public bool HasSelection => Selected is not null;
     internal Task CurrentLoad { get; private set; } = Task.CompletedTask;
 
-    partial void OnTabIndexChanged(int value) => Catalogue.SetPageActive(_active && value == 1);
+    internal const int CatalogueTab = 4;
+
+    partial void OnTabIndexChanged(int value)
+    {
+        ClearCollection();
+        Catalogue.SetPageActive(_active && value == CatalogueTab);
+        if (!_active || !LoggedIn || value == CatalogueTab) return;
+        if (!HasSelection && !IsBusy) CurrentLoad = LoadAsync(null);
+        else if (HasSelection && value != 0) CollectionLoad = LoadCollectionAsync();
+    }
 
     public override void SetPageActive(bool active)
     {
         if (_active == active) return;
         _active = active;
         ResetAccount();
-        Catalogue.SetPageActive(active && TabIndex == 1);
+        if (LoggedIn && TabIndex != CatalogueTab) CurrentLoad = LoadAsync(null);
+        Catalogue.SetPageActive(active && TabIndex == CatalogueTab);
     }
 
     internal void ResetAccount()
@@ -63,7 +75,7 @@ public sealed partial class PunishRolesViewModel(
         var account = _active ? currentAccount() : null;
         LoggedIn = account != null && !string.IsNullOrWhiteSpace(account.UserId) && !string.IsNullOrWhiteSpace(account.Token);
         AccountName = LoggedIn ? (string.IsNullOrWhiteSpace(account!.Nickname) ? account.UserId : account.Nickname) : "";
-        StatusText = LanguageService.Get(LoggedIn ? "Punish.SyncHint" : "Roles.NotLoggedIn");
+        StatusText = LoggedIn ? "" : LanguageService.Get("Roles.NotLoggedIn");
     }
 
     private void CancelRequest()
@@ -76,6 +88,7 @@ public sealed partial class PunishRolesViewModel(
 
     private void ClearCommanders()
     {
+        ClearCollection();
         _owner = null;
         SetSelection(null);
         Commanders = [];
@@ -93,11 +106,11 @@ public sealed partial class PunishRolesViewModel(
     [RelayCommand]
     private void Sync()
     {
-        if (_active && !IsBusy && TabIndex == 0) CurrentLoad = LoadAsync(null);
+        if (_active && LoggedIn && !IsBusy && TabIndex == 0) CurrentLoad = LoadAsync(null, forceRefresh: true);
     }
 
     // 一次同步只查一名指挥官。切服允许打断上一个查询，延迟返回的旧请求不能改动选择、文案或忙碌态。
-    private async Task LoadAsync(CommanderOption? selection)
+    private async Task LoadAsync(CommanderOption? selection, bool forceRefresh = false)
     {
         var account = currentAccount();
         if (account is null || string.IsNullOrWhiteSpace(account.UserId) || string.IsNullOrWhiteSpace(account.Token))
@@ -112,6 +125,8 @@ public sealed partial class PunishRolesViewModel(
         bool IsCurrent() => ReferenceEquals(request, _request) && ReferenceEquals(currentAccount(), account)
             && account.UserId == userId;
 
+        var selectionChanged = selection is not null;
+        if (selectionChanged) ClearCollection();
         if (selection is null) ClearCommanders();
         Progress = [];
         IsBusy = true;
@@ -120,7 +135,7 @@ public sealed partial class PunishRolesViewModel(
         {
             if (selection is null)
             {
-                var roles = await client.GetPunishCommandersAsync(account, request.Token);
+                var roles = await commanders.GetCommandersAsync(account, forceRefresh, request.Token);
                 if (!IsCurrent()) return;
                 request.Token.ThrowIfCancellationRequested();
                 if (roles is not { Count: > 0 })
@@ -134,8 +149,8 @@ public sealed partial class PunishRolesViewModel(
                 selection = Commanders.Single(c => ReferenceEquals(c.Role, selectedRole));
             }
             SetSelection(selection);
-            // 与账号页/首页共享当前选中的战双指挥官（不触碰鸣潮 settings.RoleId）。
-            commanders.Select(selection.Role);
+            if (selectionChanged) commanders.Select(selection.Role);
+            if (TabIndex is > 0 and < CatalogueTab) CollectionLoad = LoadCollectionAsync();
             var daily = await client.GetPunishDailyAsync(account, selection.Role, request.Token);
             if (!IsCurrent()) return;
             request.Token.ThrowIfCancellationRequested();
@@ -160,30 +175,41 @@ public sealed partial class PunishRolesViewModel(
     private static List<CommanderMetric> ToMetrics(PunishDailyData? data)
     {
         var rows = new List<CommanderMetric>();
-        void Add(string key, PunishProgress? item)
+        void Add(string key, PunishProgress? item, string icon)
         {
-            if (item?.Display is { } value) rows.Add(new(LanguageService.Get(key), value));
+            if (item?.Display is { } value) rows.Add(new(LanguageService.Get(key), value, icon, item));
         }
-        Add("Punish.Serum", data?.Serum);
-        Add("Punish.Dorm", data?.Dorm);
-        Add("Punish.Active", data?.Activity);
+        Add("Punish.Serum", data?.Serum, "actionIcon.png");
+        Add("Punish.Dorm", data?.Dorm, "dormIcon.png");
+        Add("Punish.Active", data?.Activity, "activeIcon.png");
         if (data?.HasSignIn is { } signed)
             rows.Add(new(LanguageService.Get("Punish.Supply"), LanguageService.Get(signed ? "Sign.TodaySigned" : "Sign.TodayNotSigned")));
         foreach (var item in data?.Challenges ?? [])
         {
             if (item?.Display is not { } value || string.IsNullOrWhiteSpace(item.Name)) continue;
-            rows.Add(new(string.IsNullOrWhiteSpace(item.Unit) ? item.Name : $"{item.Name} · {item.Unit}", value));
+            rows.Add(new(string.IsNullOrWhiteSpace(item.Unit) ? item.Name : $"{item.Name} · {item.Unit}", value,
+                HomeViewModel.ResolvePunishIconFile(item.Name), item));
         }
         return rows;
     }
 }
 
-public sealed record CommanderMetric(string Label, string Value);
+public sealed record CommanderMetric(string Label, string Value, string? Icon = null, PunishProgress? Progress = null)
+{
+    public bool IsSupply => Icon is null;
+    public string? ImageUrl => Icon is null ? null : HomeViewModel.PgrIcon(Icon);
+    public bool HasFraction => Fraction.HasValue;
+    public double? Fraction => Progress is { Current: >= 0, Total: > 0 }
+        ? Math.Min(1, (double)Progress.Current.Value / Progress.Total.Value) : null;
+}
 
 public sealed class CommanderOption(GameRoilDataItem role)
 {
     internal GameRoilDataItem Role { get; } = role;
-    public string Label => $"{Role.RoleName ?? LanguageService.Get("Sign.UnknownRole")}  ·  {Role.ServerName ?? Role.ServerId}  ·  {Role.RoleId}";
+    public string Name => string.IsNullOrWhiteSpace(Role.RoleName) ? LanguageService.Get("Sign.UnknownRole") : Role.RoleName;
+    public string Identity => $"{Role.ServerName ?? Role.ServerId}  ·  UID {Role.RoleId}";
+    public string Label => $"{Name}  ·  {Identity}";
+    public string? AvatarUrl => PunishRolesViewModel.HttpsImage(Role.HeadPhotoUrl) ?? PunishRolesViewModel.HttpsImage(Role.GameHeadUrl);
     public string Level => Role.GameLevel ?? "—";
     public string Members => Role.RoleNum is >= 0 ? Role.RoleNum.ToString()! : "—";
     public string Score => Role.RoleScore ?? "—";

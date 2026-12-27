@@ -98,7 +98,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     /// 库街区「当前账号」显示文案 = 列表当前项(已是游戏角色身份;未登录返回未登录文案)。
     /// </summary>
     private string CurrentKuroAccountDisplay()
-        => AppServices.KuroAccounts.Current is null ? LanguageService.Format("Sign.NotLoggedIn") : AccountText;
+        => _accounts.Current is null ? LanguageService.Format("Sign.NotLoggedIn") : AccountText;
 
     /// <summary>云鸣潮「当前账号」显示文案 = 云鸣潮列表当前项(已是游戏角色身份)。</summary>
     private string CurrentCloudAccountDisplay()
@@ -137,7 +137,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     public bool HasCloudAccounts => CloudAccountItems.Count > 0;
 
     /// <summary>是否存在当前库街区登录账号(当前账号身份文案显示用)。</summary>
-    public bool HasKuroLogin => AppServices.KuroAccounts.Current is not null;
+    public bool HasKuroLogin => _accounts.Current is not null;
 
     /// <summary>是否已保存库街区账号(控制账号列表与「退出登录」显示;无账号时隐藏退出避免空操作)。</summary>
     public bool HasKuroAccounts => KuroAccountItems.Count > 0;
@@ -211,7 +211,7 @@ public sealed partial class AccountViewModel : ViewModelBase
 
     private bool IsCardLoggedIn(int index) => index switch
     {
-        0 => AppServices.KuroAccounts.Current is not null,
+        0 => _accounts.Current is not null,
         1 => AppServices.CloudGacha.HasSavedLogin,
         2 => AppServices.Guide.HasToken,
         _ => false,
@@ -388,13 +388,13 @@ public sealed partial class AccountViewModel : ViewModelBase
 
     public AccountViewModel()
     {
-        IsPunishAccountSelected = AppServices.Settings.Current.SelectedGame == 1;
         var s = AppServices.Settings.Current;
+        _accounts = AppServices.KuroAccounts.ForManagement(AppServices.KuroAccounts.SelectedGame);
         RefreshAccounts();
         RefreshCloudState();
 
         // 手机号复用:打开页面即用各接口已保存的手机号预填登录表单
-        var lastKuroMobile = AppServices.KuroAccounts.GetAccounts()
+        var lastKuroMobile = _accounts.GetAccounts()
             .LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile))?.Mobile ?? "";
         _mobileInput = lastKuroMobile;
         if (IsPunishAccountSelected) lastKuroMobile = "";
@@ -406,7 +406,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             : LanguageService.Format("Account.GuideNotLoggedIn");
 
         // 尚无任何库街区账号时自动展开登录表单;云鸣潮/mcguide 未登录时同样展开
-        _isKuroLoginOpen = AppServices.KuroAccounts.GetAccounts().Count == 0;
+        _isKuroLoginOpen = _accounts.GetAccounts().Count == 0;
         _isCloudLoginOpen = !AppServices.CloudGacha.HasSavedLogin;
         _isGuideLoginOpen = !AppServices.Guide.HasToken;
         // mcguide 已保存登录先按绿点显示,会话校验失败再转橙点
@@ -435,34 +435,47 @@ public sealed partial class AccountViewModel : ViewModelBase
     public override void OnNavigatedTo()
     {
         ApplyGlobalGame(AppServices.Settings.Current.SelectedGame == 1);
+        RefreshLoginState();
+    }
+
+    private void RefreshLoginState()
+    {
         if (!IsPunishAccountSelected && !_localPlayersLoaded)
         {
             _ = RefreshGameRoleLabelsAsync();
         }
         _ = ValidateSessionsAsync();
-        _ = RefreshPunishAccountStateAsync();
     }
 
-    // ---- 战双（PGR）账号与指挥官接入：与鸣潮角色 ID / 本地绑定完全隔离；由主窗口统一游戏栏切换 ----
-    public bool IsPunishAccountSelected { get; private set; }
+    private KuroAccountService _accounts;
+    public bool IsPunishAccountSelected => _accounts.SelectedGame == KuroGame.Punish;
+    public bool BothGamesEnabled => AppServices.Settings.Current is { WavesGameEnabled: true, PunishGameEnabled: true };
+
+    [RelayCommand]
+    private void SelectAccountGame(KuroGame game)
+    {
+        if (!BothGamesEnabled || _accounts.SelectedGame == game) return;
+        ApplyGlobalGame(game == KuroGame.Punish);
+        RefreshLoginState();
+    }
 
     internal void ApplyGlobalGame(bool punish)
     {
+        OnPropertyChanged(nameof(BothGamesEnabled));
         if (IsPunishAccountSelected == punish)
         {
             NotifySharingChanged();
             return;
         }
         _loginGeneration++;
-        IsPunishAccountSelected = punish;
+        _accounts = AppServices.KuroAccounts.ForManagement(punish ? KuroGame.Punish : KuroGame.Waves);
         _kuroPickedUserId = null;
         _expiredKuroUserIds.Clear();
         _smsTimer.Stop();
         SmsCountdown = 0;
         VerifyCodeInput = SmsStatusText = StatusText = "";
-        MobileInput = AppServices.KuroAccounts.GetAccounts().LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile)) is { } saved
+        MobileInput = _accounts.GetAccounts().LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile)) is { } saved
             ? saved.Mobile : "";
-        ResetPunishState();
         RefreshAccounts();
         IsKuroLoginOpen = !HasKuroAccounts;
         SelectInitialLoginCard();
@@ -472,10 +485,10 @@ public sealed partial class AccountViewModel : ViewModelBase
 
     private int _loginGeneration;
     public string GameName => LanguageService.Get(IsPunishAccountSelected ? "Settings.GameAvailability.Punish" : "Settings.GameAvailability.Waves");
-    public bool CanShareAccount => AppServices.KuroAccounts.CanShare;
-    public bool IsSharedAccount => AppServices.KuroAccounts.Current is { } current
-        && AppServices.KuroAccounts.OtherAccount?.UserId == current.UserId;
-    public string? ShareAccountText => CanShareAccount && AppServices.KuroAccounts.OtherAccount is { } other
+    public bool CanShareAccount => _accounts.CanShare;
+    public bool IsSharedAccount => _accounts.Current is { } current
+        && _accounts.OtherAccount?.UserId == current.UserId;
+    public string? ShareAccountText => CanShareAccount && _accounts.OtherAccount is { } other
         ? LanguageService.Format("Account.UseOther", LanguageService.Get(IsPunishAccountSelected
             ? "Settings.GameAvailability.Waves" : "Settings.GameAvailability.Punish"), other.UserId)
         : null;
@@ -490,178 +503,11 @@ public sealed partial class AccountViewModel : ViewModelBase
     [RelayCommand]
     private void ShareAccount()
     {
-        if (AppServices.KuroAccounts.ShareOtherAccount() is not { } account) return;
+        if (_accounts.ShareOtherAccount() is not { } account) return;
         IsKuroLoginOpen = false;
         RefreshAccounts();
         _ = SyncFirstRoleAsync(account);
         _ = ValidateSessionsAsync();
-    }
-
-    private void ResetPunishState()
-    {
-        _punishLoadGeneration++;
-        IsPunishBusy = false;
-        PickedPunishCommander = null;
-        PunishCommanderOptions = [];
-        PunishSummary = [];
-        PunishStatusText = "";
-        OnPropertyChanged(nameof(HasPunishCommanders));
-    }
-
-    [ObservableProperty] private bool _isPunishBusy;
-    [ObservableProperty] private string _punishStatusText = "";
-    [ObservableProperty] private IReadOnlyList<CommanderOption> _punishCommanderOptions = [];
-    [ObservableProperty] private IReadOnlyList<CommanderMetric> _punishSummary = [];
-    [ObservableProperty] private ObservableCollection<InterfaceAccountItem> _punishLocalItems = new();
-
-    private CommanderOption? _pickedPunishCommander;
-    public CommanderOption? PickedPunishCommander
-    {
-        get => _pickedPunishCommander;
-        set
-        {
-            if (!SetProperty(ref _pickedPunishCommander, value) || value is null) return;
-            AppServices.PunishCommanders.Select(value.Role);
-            _ = LoadPunishDailySummaryAsync(value.Role);
-        }
-    }
-
-    public bool HasPunishCommanders => PunishCommanderOptions.Count > 0;
-    public bool HasPunishLocalItems => PunishLocalItems.Count > 0;
-
-    private int _punishLoadGeneration;
-
-    private async Task RefreshPunishAccountStateAsync(bool forceCommanders = false)
-    {
-        if (!IsPunishAccountSelected || IsPunishBusy) return;
-        var gen = ++_punishLoadGeneration;
-        var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
-        if (account is null)
-        {
-            PunishCommanderOptions = [];
-            PunishSummary = [];
-            PunishStatusText = LanguageService.Get("Roles.NotLoggedIn");
-            OnPropertyChanged(nameof(HasPunishCommanders));
-        }
-        else
-        {
-            IsPunishBusy = true;
-            try
-            {
-                var roles = await AppServices.PunishCommanders.GetCommandersAsync(account, forceCommanders);
-                if (gen != _punishLoadGeneration || AppServices.KuroAccounts.Current?.UserId != account.UserId) return;
-                if (roles is null)
-                {
-                    PunishStatusText = LanguageService.Get("Punish.Failed");
-                }
-                else
-                {
-                    PunishCommanderOptions = roles.Select(r => new CommanderOption(r)).ToArray();
-                    var selected = AppServices.PunishCommanders.SelectedFrom(roles);
-                    var option = PunishCommanderOptions.FirstOrDefault(o => ReferenceEquals(o.Role, selected)
-                        || (o.Role.ServerId == selected?.ServerId && o.Role.RoleId == selected?.RoleId));
-                    _pickedPunishCommander = option;
-                    OnPropertyChanged(nameof(PickedPunishCommander));
-                    PunishStatusText = roles.Count == 0 ? LanguageService.Get("Punish.Empty") : "";
-                    if (selected is not null) await LoadPunishDailySummaryAsync(selected, gen);
-                }
-            }
-            finally
-            {
-                if (gen == _punishLoadGeneration) IsPunishBusy = false;
-                OnPropertyChanged(nameof(HasPunishCommanders));
-            }
-        }
-        if (gen == _punishLoadGeneration) await RefreshPunishLocalItemsAsync();
-    }
-
-    private async Task LoadPunishDailySummaryAsync(GameRoilDataItem role, int? expectedGeneration = null)
-    {
-        var gen = expectedGeneration ?? _punishLoadGeneration;
-        var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
-        if (account is null) return;
-        try
-        {
-            var daily = await AppServices.Kuro.GetPunishDailyAsync(account, role);
-            if (gen != _punishLoadGeneration || AppServices.KuroAccounts.Current?.UserId != account.UserId) return;
-            PunishSummary = BuildPunishSummary(daily);
-        }
-        catch (Exception)
-        {
-            if (gen == _punishLoadGeneration) PunishSummary = [];
-        }
-    }
-
-    internal static List<CommanderMetric> BuildPunishSummary(PunishDailyData? data)
-    {
-        var rows = new List<CommanderMetric>();
-        void Add(string key, PunishProgress? item)
-        {
-            if (item?.Display is { } value) rows.Add(new(LanguageService.Get(key), value));
-        }
-        Add("Punish.Serum", data?.Serum);
-        Add("Punish.Active", data?.Activity);
-        Add("Punish.Dorm", data?.Dorm);
-        if (data?.HasSignIn is { } signed)
-            rows.Add(new(LanguageService.Get("Punish.Supply"), LanguageService.Get(signed ? "Sign.TodaySigned" : "Sign.TodayNotSigned")));
-        foreach (var item in data?.Challenges ?? [])
-        {
-            if (item?.Display is { } value && !string.IsNullOrWhiteSpace(item.Name))
-                rows.Add(new(item.Name, value));
-        }
-        return rows;
-    }
-
-    [RelayCommand]
-    private async Task SyncPunishCommandersAsync()
-    {
-        AppServices.PunishCommanders.Invalidate();
-        AppServices.LocalPunishDaily.InvalidateCache();
-        await RefreshPunishAccountStateAsync(forceCommanders: true);
-    }
-
-    private async Task RefreshPunishLocalItemsAsync()
-    {
-        try
-        {
-            var players = await AppServices.LocalPunishDaily.GetPlayersCachedAsync();
-            var boundKey = AppServices.Settings.Current.PunishLocalBindKey;
-            PunishLocalItems = new ObservableCollection<InterfaceAccountItem>(players.Select(p => new InterfaceAccountItem
-            {
-                Display = LocalGameAccountLabel.Format(string.IsNullOrWhiteSpace(p.RoleName) ? p.RoleId : p.RoleName, p.RoleId),
-                SubText = $"{p.Region} · {p.Username}",
-                IsCurrent = p.BindKey == boundKey,
-                IsSelected = p.BindKey == boundKey,
-                State = p.BindKey == boundKey ? InterfaceLoginState.Ok : InterfaceLoginState.NotLoggedIn,
-            }));
-            OnPropertyChanged(nameof(HasPunishLocalItems));
-        }
-        catch
-        {
-            PunishLocalItems = new ObservableCollection<InterfaceAccountItem>();
-            OnPropertyChanged(nameof(HasPunishLocalItems));
-        }
-    }
-
-    /// <summary>点选战双本地启动器角色：持久化到战双专用绑定键，供首页本地数据链路精确取数。</summary>
-    public void SelectPunishLocalAt(int index)
-    {
-        if (index < 0 || index >= PunishLocalItems.Count) return;
-        // 通过重新枚举缓存匹配 BindKey（内存短缓存，不额外打接口）
-        _ = SelectPunishLocalCoreAsync(index);
-    }
-
-    private async Task SelectPunishLocalCoreAsync(int index)
-    {
-        var players = await AppServices.LocalPunishDaily.GetPlayersCachedAsync();
-        if (index < 0 || index >= players.Count) return;
-        var p = players[index];
-        AppServices.Settings.Current.PunishLocalBindKey = p.BindKey;
-        if (string.IsNullOrWhiteSpace(AppServices.Settings.Current.PunishPlayTimeRoleKey))
-            AppServices.Settings.Current.PunishPlayTimeRoleKey = $"{p.ServerId}:{p.RoleId}";
-        AppServices.Settings.Save();
-        await RefreshPunishLocalItemsAsync();
-        WeakReferenceMessenger.Default.Send(new ShowToastMessage(LanguageService.Format("Account.Switched", p.RoleName)));
     }
 
     private bool _sessionValidating;
@@ -679,7 +525,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     {
         if (_sessionValidating)
         {
-            if (_validatingGeneration != _loginGeneration || AppServices.KuroAccounts.Current?.UserId != _validatingKuroUserId)
+            if (_validatingGeneration != _loginGeneration || _accounts.Current?.UserId != _validatingKuroUserId)
             {
                 _rescheduleValidation = true;
             }
@@ -691,7 +537,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             do
             {
                 _rescheduleValidation = false;
-                _validatingKuroUserId = AppServices.KuroAccounts.Current?.UserId;
+                _validatingKuroUserId = _accounts.Current?.UserId;
                 _validatingGeneration = _loginGeneration;
                 if (IsPunishAccountSelected)
                 {
@@ -723,7 +569,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     private async Task ValidateKuroSessionAsync()
     {
         var generation = _loginGeneration;
-        var account = AppServices.KuroAccounts.Current;
+        var account = _accounts.Current;
         if (account is null)
         {
             return;
@@ -735,7 +581,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             if (generation != _loginGeneration) return;
             // 校验期间可能已切到别的账号:失效集合按 UserId 记录仍然成立,
             // 但状态点 / 状态文案属于"当前账号",旧账号的结论不得覆盖新账号(否则 A 的过期提示挂在 B 上)
-            var stillCurrent = AppServices.KuroAccounts.Current?.UserId == account.UserId;
+            var stillCurrent = _accounts.Current?.UserId == account.UserId;
             switch (AccountLoginStateLogic.ProbeKuroSession(gamer))
             {
                 case AccountLoginStateLogic.KuroSessionProbe.Valid:
@@ -777,7 +623,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         catch (Exception ex)
         {
             // 同上:已切到别的账号时不拿旧账号的失败覆盖状态文案
-            if (generation == _loginGeneration && AppServices.KuroAccounts.Current?.UserId == account.UserId)
+            if (generation == _loginGeneration && _accounts.Current?.UserId == account.UserId)
             {
                 StatusText = LanguageService.Format("Account.KuroCheckFailed", ex.Message);
             }
@@ -835,10 +681,10 @@ public sealed partial class AccountViewModel : ViewModelBase
 
     private void RefreshAccounts()
     {
-        var currentUserId = AppServices.KuroAccounts.Current?.UserId;
+        var currentUserId = _accounts.Current?.UserId;
         KuroAccountItems.Clear();
         _accountOptionKeys.Clear();
-        foreach (var account in AppServices.KuroAccounts.GetAccounts())
+        foreach (var account in _accounts.GetAccounts())
         {
             // 显示口径与首页「今日数据」账号卡片、抽卡页 player_id 一致:游戏角色昵称 · 游戏角色 UID。
             // 匹配不到本地角色时退回「库街区账号名 · 掩码手机号」(不编造游戏角色 ID)。
@@ -874,7 +720,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         {
             _kuroPickedUserId = null;
         }
-        var current = AppServices.KuroAccounts.Current;
+        var current = _accounts.Current;
         AccountText = current is null
             ? LanguageService.Format("Sign.NotLoggedIn")
             : KuroAccountItems.ElementAtOrDefault(IndexByKey(_accountOptionKeys, current.UserId))?.Display ?? LanguageService.Format("Sign.NotLoggedIn");
@@ -926,8 +772,8 @@ public sealed partial class AccountViewModel : ViewModelBase
     /// 用设置里的 RoleId(角色数据页/首页正在展示的那个角色)选中正确角色;
     /// 其他账号没有已知的角色偏好,返回 null 由匹配逻辑取第一个。
     /// </summary>
-    private static string? PreferredKuroRoleId(KuroAccount account)
-        => AppServices.KuroAccounts.Current?.UserId == account.UserId && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.RoleId)
+    private string? PreferredKuroRoleId(KuroAccount account)
+        => _accounts.Current?.UserId == account.UserId && !string.IsNullOrWhiteSpace(AppServices.Settings.Current.RoleId)
             ? AppServices.Settings.Current.RoleId
             : null;
 
@@ -1071,7 +917,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     /// <summary>点击库街区账号行:记录为退出目标 + 切换该接口的当前账号。</summary>
     public void SelectKuroAccountAt(int index)
     {
-        var accounts = AppServices.KuroAccounts.GetAccounts();
+        var accounts = _accounts.GetAccounts();
         if (index < 0 || index >= accounts.Count)
         {
             return;
@@ -1079,8 +925,8 @@ public sealed partial class AccountViewModel : ViewModelBase
         // 先记点选目标(退出登录用),再切换当前账号
         _kuroPickedUserId = accounts[index].UserId;
         var account = accounts[index];
-        var switched = AppServices.KuroAccounts.Current?.UserId != account.UserId;
-        AppServices.KuroAccounts.Current = account;
+        var switched = _accounts.Current?.UserId != account.UserId;
+        _accounts.Current = account;
         // 切到该账号视为"重新开始":清除上一次的失效判定,由本次会话校验重新确认
         ClearKuroSessionExpired(account.UserId);
         RefreshAccounts();
@@ -1110,7 +956,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         if (IsKuroLoginOpen && string.IsNullOrEmpty(MobileInput))
         {
             // 多账户优化:复用已保存账号的手机号,只需再输验证码
-            var reused = AppServices.KuroAccounts.GetAccounts()
+            var reused = _accounts.GetAccounts()
                 .LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile))?.Mobile;
             if (!string.IsNullOrEmpty(reused))
             {
@@ -1130,7 +976,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             var reused = AppServices.CloudGacha.SavedLoginPhone;
             if (string.IsNullOrWhiteSpace(reused))
             {
-                reused = AppServices.KuroAccounts.GetAccounts()
+                reused = _accounts.GetAccounts()
                     .LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile))?.Mobile;
             }
             if (!string.IsNullOrEmpty(reused))
@@ -1151,7 +997,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             var reused = AppServices.Settings.Current.GuidePhone;
             if (string.IsNullOrWhiteSpace(reused))
             {
-                reused = AppServices.KuroAccounts.GetAccounts()
+                reused = _accounts.GetAccounts()
                     .LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile))?.Mobile;
             }
             if (!string.IsNullOrEmpty(reused))
@@ -1177,9 +1023,9 @@ public sealed partial class AccountViewModel : ViewModelBase
         }
         // 退出目标 = 用户点选的行(与 CanLogoutKuro 的门禁同一口径);未点选时(单账号)退当前账号。
         // 此前固定删 Current:短信登录新账号后 Current 变成新号而高亮仍停在旧选择上,点退出删掉的是刚登录的号。
-        var accounts = AppServices.KuroAccounts.GetAccounts();
+        var accounts = _accounts.GetAccounts();
         var targetUserId = _kuroPickedUserId
-            ?? AppServices.KuroAccounts.Current?.UserId
+            ?? _accounts.Current?.UserId
             ?? (accounts.Count == 1 ? accounts[0].UserId : null);
         if (string.IsNullOrEmpty(targetUserId) || accounts.All(a => a.UserId != targetUserId))
         {
@@ -1188,8 +1034,8 @@ public sealed partial class AccountViewModel : ViewModelBase
         }
         // 显示名也按退出目标取(不是当前账号那一行)
         var removedName = KuroAccountItems.ElementAtOrDefault(IndexByKey(_accountOptionKeys, targetUserId))?.Display ?? "";
-        var wasCurrent = AppServices.KuroAccounts.Current?.UserId == targetUserId;
-        AppServices.KuroAccounts.Remove(targetUserId);
+        var wasCurrent = _accounts.Current?.UserId == targetUserId;
+        _accounts.Remove(targetUserId);
         // 账号已移除:清掉失效标记,避免残留(重新登录同一 UserId 时不应继承旧结论)
         ClearKuroSessionExpired(targetUserId);
         if (_kuroPickedUserId == targetUserId)
@@ -1198,9 +1044,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         }
         if (IsPunishAccountSelected && wasCurrent)
         {
-            ResetPunishState();
             AppServices.PunishCommanders.Invalidate();
-            _ = RefreshPunishAccountStateAsync();
         }
         // 通知签到/角色等页同步登出态(与登录消息同源)
         WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(targetUserId));
@@ -1393,8 +1237,8 @@ public sealed partial class AccountViewModel : ViewModelBase
                 return;
             }
 
-            var existed = AppServices.KuroAccounts.GetAccounts().FirstOrDefault(a => a.UserId == result.Data!.UserId);
-            var sameMobileOld = AppServices.KuroAccounts.GetAccounts()
+            var existed = _accounts.GetAccounts().FirstOrDefault(a => a.UserId == result.Data!.UserId);
+            var sameMobileOld = _accounts.GetAccounts()
                 .FirstOrDefault(a => a.UserId != result.Data!.UserId && a.Mobile == mobile);
 
             var account = new KuroAccount
@@ -1406,7 +1250,7 @@ public sealed partial class AccountViewModel : ViewModelBase
                 Nickname = result.Data.UserName ?? "",
             };
             // 登录的是另一个账号:旧账号的角色 ID 不能沿用(SyncFirstRoleAsync 失败时也不留"新 token + 旧角色")
-            AppServices.KuroAccounts.AddOrUpdate(account);
+            _accounts.AddOrUpdate(account);
 
             string note;
             if (existed is not null)
@@ -1417,7 +1261,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             else if (sameMobileOld is not null)
             {
                 // 同手机号但 UserId 不同:判定为同一账号的旧记录,合并移除
-                AppServices.KuroAccounts.Remove(sameMobileOld.UserId);
+                _accounts.Remove(sameMobileOld.UserId);
                 note = LanguageService.Format("Account.NoteMerged", sameMobileOld.UserId);
             }
             else
@@ -1478,15 +1322,14 @@ public sealed partial class AccountViewModel : ViewModelBase
     {
         if (IsPunishAccountSelected)
         {
-            ResetPunishState();
+            AppServices.PunishCommanders.Invalidate();
             WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(account.UserId));
-            await RefreshPunishAccountStateAsync(forceCommanders: true);
             return;
         }
         try
         {
             var roles = await AppServices.Kuro.GetGamerAsync(account, (int)KuroGameType.Waves);
-            if (AppServices.KuroAccounts.ForGame(KuroGame.Waves)?.UserId != account.UserId)
+            if (_accounts.ForGame(KuroGame.Waves)?.UserId != account.UserId)
             {
                 return;
             }
@@ -1509,7 +1352,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         catch (Exception)
         {
             // 角色 ID 同步失败不阻塞登录流程(签到页刷新时会再次同步)
-            if (AppServices.KuroAccounts.ForGame(KuroGame.Waves)?.UserId != account.UserId)
+            if (_accounts.ForGame(KuroGame.Waves)?.UserId != account.UserId)
             {
                 return;
             }
@@ -1843,7 +1686,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         try
         {
             // 各接口登录态与手机号
-            var kuro = AppServices.KuroAccounts.Current;
+            var kuro = _accounts.Current;
             var cloudPhone = AppServices.CloudGacha.SavedLoginPhone;
             var guidePhone = AppServices.Settings.Current.GuidePhone;
 

@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:McKuro.ViewModels"
+             xmlns:game="using:McKuro.Core.Services.Game"
              xmlns:ic="using:FluentIcons.Avalonia"
              xmlns:loc="clr-namespace:McKuro.Services"
              xmlns:conv="using:Avalonia.Data.Converters"
@@ -39,6 +40,21 @@
             <Setter Property="Foreground" Value="{DynamicResource SemiColorText3}" />
             <Setter Property="Margin" Value="4,0,0,0" />
         </Style>
+        <Style Selector="Button.accountGame">
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="MinWidth" Value="108" />
+            <Setter Property="Padding" Value="16,6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style Selector="Button.accountGame.selected">
+            <Setter Property="Background" Value="{DynamicResource SemiColorBg2}" />
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorPrimary}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="BorderBrush" Value="{DynamicResource McKuroGlassStroke}" />
+        </Style>
     </UserControl.Styles>
     <ScrollViewer>
         <StackPanel Margin="20,16" Spacing="12" MaxWidth="960">
@@ -47,7 +63,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ic:FluentIcon Icon="Person" IconVariant="Regular" IconSize="Size24" VerticalAlignment="Center" />
                     <TextBlock Text="{loc:Localize Key=Nav.Account}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding GameName}" FontSize="12"
+                    <TextBlock Text="{Binding GameName}" IsVisible="{Binding !BothGamesEnabled}" FontSize="12"
                                Foreground="{DynamicResource SemiColorText3}" VerticalAlignment="Center" />
                 </StackPanel>
                 <!-- 判定徽标(自动;悬停查看完整判定结果) -->
@@ -76,65 +92,17 @@
                                    MaxWidth="320" TextTrimming="CharacterEllipsis" />
                     </Border>
                 </Grid>
-                <!-- 战双账号与指挥官入口切换（库街区账号体系共用，下方战双区独立显示指挥官/本地凭证） -->
             </Grid>
 
-            <!-- 战双指挥官与本地游戏角色绑定卡 -->
-            <Border Classes="ifaceCard" IsVisible="{Binding IsPunishAccountSelected}">
-                <StackPanel Spacing="12">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="{loc:Localize Key=Punish.AccountCardTitle}" FontSize="15" FontWeight="Bold" />
-                            <TextBlock Text="{loc:Localize Key=Punish.AccountCardDesc}" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource SemiColorText2}" />
-                        </StackPanel>
-                        <Button x:Name="PunishSyncAccountBtn" Grid.Column="1" Content="{loc:Localize Key=Common.Sync}"
-                                Classes="primary" VerticalAlignment="Center" IsEnabled="{Binding !IsPunishBusy}"
-                                Command="{Binding SyncPunishCommandersCommand}" />
-                    </Grid>
-                    <TextBlock Text="{Binding PunishStatusText}" FontSize="12" TextWrapping="Wrap"
-                               IsVisible="{Binding PunishStatusText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                               Foreground="{DynamicResource SemiColorText2}" />
-                    <ComboBox x:Name="PunishAccountCommanderPicker" ItemsSource="{Binding PunishCommanderOptions}"
-                              SelectedItem="{Binding PickedPunishCommander, Mode=TwoWay}" HorizontalAlignment="Stretch"
-                              IsVisible="{Binding HasPunishCommanders}"
-                              AutomationProperties.Name="{loc:Localize Key=Punish.Commander}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:CommanderOption">
-                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <ItemsControl ItemsSource="{Binding PunishSummary}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:CommanderMetric">
-                                <Border Padding="10,7" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="0,0,0,1">
-                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                                        <TextBlock Text="{Binding Label}" FontSize="12" TextWrapping="Wrap" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" FontWeight="SemiBold"
-                                                   TextAlignment="Right" TextWrapping="Wrap" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <StackPanel Spacing="6" IsVisible="{Binding HasPunishLocalItems}">
-                        <TextBlock Text="{loc:Localize Key=Punish.LocalAccountsTitle}" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="{loc:Localize Key=Punish.LocalAccountsHint}" FontSize="11" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource SemiColorText3}" />
-                        <ItemsControl ItemsSource="{Binding PunishLocalItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:InterfaceAccountItem">
-                                    <Border Classes="acctRow" Classes.selected="{Binding IsSelected}" PointerPressed="OnPunishLocalPressed">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="{Binding Display}" FontSize="13" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding SubText}" FontSize="11" Foreground="{DynamicResource SemiColorText2}" />
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
+            <Border IsVisible="{Binding BothGamesEnabled}" Background="{DynamicResource McKuroSwitchChipFill}"
+                    CornerRadius="11" Padding="3" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="3">
+                    <Button x:Name="ManageWaves" Classes="accountGame" Classes.selected="{Binding !IsPunishAccountSelected}"
+                            Command="{Binding SelectAccountGameCommand}" CommandParameter="{x:Static game:KuroGame.Waves}"
+                            Content="{loc:Localize Key=Settings.GameAvailability.Waves}" />
+                    <Button x:Name="ManagePunish" Classes="accountGame" Classes.selected="{Binding IsPunishAccountSelected}"
+                            Command="{Binding SelectAccountGameCommand}" CommandParameter="{x:Static game:KuroGame.Punish}"
+                            Content="{loc:Localize Key=Settings.GameAvailability.Punish}" />
                 </StackPanel>
             </Border>
 
