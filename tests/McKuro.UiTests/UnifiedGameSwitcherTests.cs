@@ -141,7 +141,7 @@ public sealed class UnifiedGameSwitcherTests
     }
 
     [AvaloniaFact]
-    public async Task HomeWave_ReversesOnReselection_AndSkipsMotionWhenDisabled()
+    public async Task HomeScene_AnimatesInBothDirections_AndRespectsReducedMotion()
     {
         EnsureInit();
         var vm = new HomeViewModel();
@@ -154,88 +154,80 @@ public sealed class UnifiedGameSwitcherTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            var wave = view.FindControl<Panel>("WaveLayer")!;
-            var art = view.FindControl<Border>("PunishBackdrop")!;
-            var waves = view.FindControl<Border>("WavesTitle")!;
-            var punish = view.FindControl<Border>("PunishTitle")!;
+            var waves = view.FindControl<Border>("WavesBackdrop")!;
+            var punish = view.FindControl<Border>("PunishBackdrop")!;
+            var title = view.FindControl<Border>("PunishTitle")!;
             var status = view.FindControl<StackPanel>("GameStatus")!;
             var server = view.FindControl<TextBlock>("ServerStatus")!;
+            var previous = view.FindControl<Image>("PreviousToday")!;
+            var badge = view.FindControl<Border>("IdentityCard")!;
+            var cards = view.FindControl<ItemsControl>("DailyCards")!;
             var originalServer = vm.ServerTypeText;
-            Assert.Equal(originalServer, server.Text);
-            var offset = Assert.IsType<Avalonia.Media.TranslateTransform>(wave.RenderTransform);
-            Assert.True(offset.X > wave.Bounds.Width);
-            var front = view.FindControl<Avalonia.Controls.Shapes.Path>("WaveFront")!;
-            var wake = view.FindControl<Avalonia.Controls.Shapes.Path>("WaveWake")!;
-            var crest = view.FindControl<Avalonia.Controls.Shapes.Path>("WaveCrest")!;
-            Assert.NotSame(front.Data, wake.Data);
-            Assert.Same(wave.Clip, crest.Data);
-            Assert.Equal(0, front.Opacity);
-            Assert.Equal(0, wake.Opacity);
+            Assert.Equal(1, waves.Opacity);
+            Assert.Equal(0, punish.Opacity);
 
-            void AssertSeparateWaves()
+            async Task AdvanceUntil(Func<bool> condition)
             {
-                Assert.True(front.Opacity > 0 && wake.Opacity > 0 && crest.Opacity > 0);
-                Assert.True(front.RenderTransform!.Value.M31 < offset.X);
-                Assert.True(wake.RenderTransform!.Value.M31 > offset.X);
-                Assert.Equal(offset.X, crest.RenderTransform!.Value.M31, 3);
-                Assert.Equal(-offset.X, art.RenderTransform!.Value.M31, 3);
+                for (var i = 0; i < 60 && !condition(); i++)
+                {
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                    await Task.Delay(16);
+                }
+                Assert.True(condition());
             }
+            void CheckIncoming(Border image)
+            {
+                var matrix = image.RenderTransform!.Value;
+                Assert.True(matrix.M11 > 1);
+                Assert.Equal(matrix.M11, matrix.M22, 4);
+                Assert.NotEqual(0, matrix.M31);
+            }
+
             vm.ApplyGlobalGame(1);
-            Assert.NotNull(offset.Transitions);
+            Assert.NotNull(previous.Source);
+            Assert.Equal(0, badge.Opacity);
+            Assert.Equal(0, cards.Opacity);
             vm.ServerTypeText = "PGR";
             Assert.Equal(originalServer, server.Text);
-            for (var i = 0; i < 20 && waves.Opacity > 0.95; i++)
-            {
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-                await Task.Delay(16);
-            }
-            Assert.InRange(waves.Opacity, 0.001, 0.999);
-            Assert.True(waves.RenderTransform!.Value.M31 < 0);
-            AssertSeparateWaves();
+            await AdvanceUntil(() => punish.Opacity > 0.08);
+            CheckIncoming(punish);
+            var titleOpacity = title.Opacity;
             vm.ApplyGlobalGame(0);
+            Assert.Equal(titleOpacity, title.Opacity, 3);
             vm.ApplyGlobalGame(1);
-            for (var i = 0; i < 60 && punish.Opacity < 1; i++)
-            {
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-                await Task.Delay(16);
-            }
-            Assert.True(offset.X < 0);
-            Assert.True(offset.Y < 0);
-            Assert.Equal(-offset.X, art.RenderTransform!.Value.M31, 3);
-            Assert.Equal(-offset.Y, art.RenderTransform.Value.M32, 3);
-
-            Assert.False(waves.IsVisible);
-            Assert.Equal(1, punish.Opacity);
+            await AdvanceUntil(() => waves.Opacity == 0);
+            Assert.Null(previous.Source);
+            Assert.Equal(1, badge.Opacity);
+            Assert.Equal(1, cards.Opacity);
+            Assert.Equal(0, cards.RenderTransform!.Value.M32);
+            Assert.Equal(Avalonia.Matrix.Identity, punish.RenderTransform!.Value);
+            Assert.Equal(1, title.Opacity);
             Assert.Equal(1, status.Opacity);
             Assert.Equal(vm.ServerTypeText, server.Text);
             vm.InstallStateText = "Ready";
             Assert.Equal(vm.InstallStateText, view.FindControl<TextBlock>("InstallStatus")!.Text);
-            Assert.Equal(0, front.Opacity, 3);
-            Assert.Equal(0, wake.Opacity, 3);
+
+            vm.HasProfile = true;
+            vm.DailyItems.Add(new DailyItem { Name = "血清", Icon = default, Cur = 1, Total = 2, ValueText = "1/2" });
+            Assert.True(cards.Opacity < 1);
+            Assert.True(badge.Opacity < 1);
+            await AdvanceUntil(() => cards.Opacity == 1 && badge.Opacity == 1);
+            Assert.Equal(Avalonia.Matrix.Identity, punish.RenderTransform.Value);
             vm.ApplyGlobalGame(0);
-            for (var i = 0; i < 20 && punish.Opacity > 0.85; i++)
-            {
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-                await Task.Delay(16);
-            }
-            AssertSeparateWaves();
+            await AdvanceUntil(() => waves.Opacity > 0.08);
+            CheckIncoming(waves);
             window.Classes.Remove("motion");
             vm.ApplyGlobalGame(1);
-            Assert.Equal(0, front.Opacity, 3);
-            Assert.Equal(0, wake.Opacity, 3);
-            Assert.Equal(0, crest.Opacity, 3);
+            Assert.Equal(1, punish.Opacity);
+            Assert.Equal(0, waves.Opacity);
             vm.ApplyGlobalGame(0);
-            Assert.Null(offset.Transitions);
-            Assert.False(punish.IsVisible);
-            Assert.Equal(1, waves.Opacity, 3);
-            Assert.Equal(1, status.Opacity);
-            Assert.True(offset.X > wave.Bounds.Width);
-            Assert.True(offset.Y > 0);
-            vm.ApplyGlobalGame(1);
-            Assert.True(offset.X < 0);
+            Assert.Null(view.Transitions);
+            Assert.Null(previous.Source);
+            Assert.False(title.IsVisible);
+            Assert.Equal(1, waves.Opacity);
             window.Width = 1180;
             window.UpdateLayout();
-            Assert.Equal(-offset.X, art.RenderTransform.Value.M31, 3);
+            Assert.Equal(Avalonia.Matrix.Identity, waves.RenderTransform!.Value);
         }
         finally { window.Close(); }
     }
@@ -572,6 +564,136 @@ public sealed class UnifiedGameSwitcherTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void TokenLogin_ExistingAccountCanOpenAddAndSelectToken(int game)
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var previous = settings.SelectedGame;
+        settings.SelectedGame = game;
+        var accounts = AppServices.KuroAccounts;
+        var current = accounts.Current;
+        var saved = new KuroAccount { UserId = "710", Token = "fixture", Nickname = "已有账号" };
+        accounts.AddOrUpdate(saved);
+        var page = new AccountViewModel();
+        var view = new AccountView { DataContext = page };
+        var window = new Window { Content = view, Width = 900, Height = 509 };
+        try
+        {
+            window.Show();
+            Assert.False(page.IsKuroLoginOpen);
+            var add = view.GetVisualDescendants().OfType<Button>().Single(b => b.Command == page.ToggleKuroLoginCommand);
+            Click(add);
+            var tabs = view.FindControl<TabControl>("KuroLoginTabs")!;
+            Assert.True(tabs.IsEffectivelyVisible);
+            var tokenTab = Assert.IsType<TabItem>(tabs.Items[1]);
+            Assert.Equal(LanguageService.Get("Account.TokenLogin"), tokenTab.Header);
+            Click(tokenTab);
+            Assert.True(view.FindControl<TextBox>("TokenBox")!.IsEffectivelyVisible);
+            Assert.Same(saved, accounts.Current);
+        }
+        finally
+        {
+            window.Close();
+            accounts.Remove(saved.UserId);
+            accounts.Current = current;
+            settings.SelectedGame = previous;
+        }
+
+        void Click(Control target)
+        {
+            var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task TokenLogin_MasksAndClearsSecretsWhenChangingMethodGameOrPage()
+    {
+        EnsureInit();
+        var page = new AccountViewModel { IsKuroLoginOpen = true };
+        var view = new AccountView { DataContext = page };
+        var window = new Window { Content = view, Width = 920, Height = 610 };
+        window.Show();
+        try
+        {
+            var tabs = view.FindControl<TabControl>("KuroLoginTabs")!;
+            Assert.Equal(0, tabs.SelectedIndex);
+            tabs.SelectedIndex = 1;
+            window.UpdateLayout();
+            var token = view.FindControl<TextBox>("TokenBox")!;
+            Assert.True(token.IsEffectivelyVisible);
+            Assert.False(token.IsUndoEnabled);
+            Assert.NotEqual('\0', token.PasswordChar);
+            Assert.NotEqual('\0', view.FindControl<TextBox>("TokenDeviceBox")!.PasswordChar);
+            page.TokenUserId = "42";
+            page.TokenDeviceId = "test-device";
+            page.TokenInput = "invalid\nheader";
+            await page.LoginWithTokenCommand.ExecuteAsync(null);
+            Assert.Equal(LanguageService.Get("Account.TokenInvalid"), page.TokenStatus);
+            tabs.SelectedIndex = 0;
+            Assert.Null(page.TokenInput);
+            Assert.Null(page.TokenDeviceId);
+            tabs.SelectedIndex = 1;
+            page.TokenInput = "test-token";
+            page.ApplyGlobalGame(!page.IsPunishAccountSelected);
+            Assert.Null(page.TokenInput);
+            Assert.Equal(0, tabs.SelectedIndex);
+            page.TokenInput = "test-token";
+            page.SetPageActive(false);
+            Assert.Null(page.TokenInput);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Settings_RepairRulesFollowTheSelectedGame()
+    {
+        EnsureInit();
+        var settings = AppServices.Settings.Current;
+        var pgr = settings.ForGame(KuroGame.Punish);
+        var original = (pgr.SkipVerifyFiles, pgr.AutoSkipVerifyDelete, settings.SkipVerifyFiles, settings.AutoSkipVerifyDelete);
+        try
+        {
+            settings.SkipVerifyFiles = ["Client/waves.bin"];
+            settings.AutoSkipVerifyDelete = true;
+            pgr.SkipVerifyFiles = [];
+            pgr.AutoSkipVerifyDelete = false;
+            var page = new SettingsViewModel(new WeakReferenceMessenger());
+            page.SelectCategoryCommand.Execute(page.Categories.Single(c => c.Key == SettingsCategoryKeys.Game));
+            page.SelectSubTabCommand.Execute(SettingsCategoryKeys.GameRepair);
+            page.SkipVerifyInput = "draft";
+            page.SelectSettingsGameCommand.Execute("Punish");
+            Assert.Empty(page.SkipVerifyInput);
+            Assert.Empty(page.SkipVerifyFiles);
+            Assert.False(page.AutoSkipVerifyDelete);
+            foreach (var path in new[] { "../outside", "PGR.exe", "D:/other", ".McKuro-PGR-cache/custom" })
+            {
+                page.SkipVerifyInput = path;
+                page.AddSkipVerifyFileCommand.Execute(null);
+                Assert.Empty(pgr.SkipVerifyFiles);
+            }
+            page.SkipVerifyInput = @"PGR_Data\skip.bin";
+            page.AddSkipVerifyFileCommand.Execute(null);
+            Assert.Equal("PGR_Data/skip.bin", Assert.Single(pgr.SkipVerifyFiles));
+            page.SelectSettingsGameCommand.Execute("Waves");
+            Assert.True(page.AutoSkipVerifyDelete);
+            Assert.Equal("Client/waves.bin", Assert.Single(page.SkipVerifyFiles));
+            Assert.False(pgr.AutoSkipVerifyDelete);
+        }
+        finally
+        {
+            (pgr.SkipVerifyFiles, pgr.AutoSkipVerifyDelete, settings.SkipVerifyFiles, settings.AutoSkipVerifyDelete) = original;
+            AppServices.Settings.Save();
+        }
+    }
+
     [AvaloniaFact]
     public void AccountSwitch_ClearsSmsAndShowsOnlyTheSelectedGamesLogins()
     {
@@ -648,8 +770,8 @@ public sealed class UnifiedGameSwitcherTests
         page.SelectSubTabCommand.Execute(SettingsCategoryKeys.GameRepair);
         Assert.True(page.IsGameRepairActive);
         page.SelectSettingsGameCommand.Execute("Punish");
-        Assert.True(page.IsGameDirActive);
-        Assert.DoesNotContain(page.CurrentSubTabs, tab => tab.Key == SettingsCategoryKeys.GameRepair);
+        Assert.True(page.IsGameRepairActive);
+        Assert.Contains(page.CurrentSubTabs, tab => tab.Key == SettingsCategoryKeys.GameRepair);
         Assert.True(page.NotifActivityEnabled);
         page.StartGameArguments = "pgr";
         page.NotifLoginEnabled = false;
@@ -669,6 +791,7 @@ public sealed class UnifiedGameSwitcherTests
         page.PunishGameEnabled = true;
         page.WavesGameEnabled = false;
         Assert.True(page.IsPunishSelected);
+        Assert.Contains(page.CurrentSubTabs, tab => tab.Key == SettingsCategoryKeys.GameRepair);
         Assert.Equal("pgr", page.StartGameArguments);
         Assert.True(page.PunishNotifSerumEnabled);
         page.WavesGameEnabled = true;

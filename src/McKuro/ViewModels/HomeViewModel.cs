@@ -487,6 +487,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         if (gameIndex is not (0 or 1)) return;
         var changed = _appliedGameIndex != gameIndex;
         var switching = _homeGameIndex != gameIndex;
+        if (switching) OnPropertyChanging(nameof(HomeGameIndex));
         _appliedGameIndex = gameIndex;
         _homeGameIndex = gameIndex;
         if (switching)

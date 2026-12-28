@@ -231,6 +231,86 @@ public sealed partial class AccountViewModel : ViewModelBase
         SelectedLoginCard = 0;
     }
 
+    [ObservableProperty] private int _kuroLoginMethod;
+    [ObservableProperty] private string? _tokenUserId;
+    [ObservableProperty] private string? _tokenDeviceId;
+    [ObservableProperty] private string? _tokenInput;
+    [ObservableProperty] private string? _tokenStatus;
+
+    partial void OnKuroLoginMethodChanged(int value)
+    {
+        if (value != 1) ClearTokenLogin();
+    }
+
+    partial void OnIsKuroLoginOpenChanged(bool value)
+    {
+        if (!value) ClearTokenLogin();
+    }
+
+    private void ClearTokenLogin()
+    {
+        LoginWithTokenCommand.Cancel();
+        TokenInput = TokenDeviceId = TokenUserId = TokenStatus = null;
+    }
+
+    [RelayCommand]
+    private void OpenTokenGuide()
+    {
+        if (!SafeUrl.TryOpen("https://zpc5560.github.io/McKuro/#token-login"))
+            TokenStatus = LanguageService.Get("Status.OpenWebFailed");
+    }
+
+    [RelayCommand]
+    private async Task LoginWithTokenAsync(CancellationToken ct)
+    {
+        var uid = TokenUserId?.Trim();
+        var device = TokenDeviceId?.Trim();
+        var token = TokenInput?.Trim();
+        if (string.IsNullOrEmpty(uid) || !long.TryParse(uid, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0
+            || string.IsNullOrEmpty(device) || string.IsNullOrEmpty(token)
+            || device.Any(c => c is < '!' or > '~') || token.Any(c => c is < '!' or > '~'))
+        {
+            TokenStatus = LanguageService.Get("Account.TokenInvalid");
+            return;
+        }
+
+        var account = new KuroAccount { UserId = uid, Token = token, DeviceId = device, IsTokenLogin = true };
+        var generation = _loginGeneration;
+        TokenStatus = LanguageService.Get("Account.LoggingIn");
+        TokenInput = null;
+        bool verified;
+        try
+        {
+            verified = await _accounts.VerifyTokenAsync(AppServices.Kuro, account, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (!ct.IsCancellationRequested) TokenStatus = LanguageService.Get("Account.TokenUnavailable");
+            return;
+        }
+        if (ct.IsCancellationRequested || generation != _loginGeneration) return;
+        if (!verified)
+        {
+            TokenStatus = LanguageService.Get("Account.TokenRejected");
+            return;
+        }
+        if (_accounts.GetAccounts().FirstOrDefault(a => a.UserId == account.UserId) is { } saved)
+        {
+            account.Mobile = saved.Mobile;
+            account.Nickname = saved.Nickname;
+        }
+        _accounts.AddOrUpdate(account);
+        VerifyCodeInput = SmsStatusText = "";
+        ClearKuroSessionExpired(account.UserId);
+        RefreshAccounts();
+        StatusText = LanguageService.Format("Account.TokenSuccess", account.UserId);
+        IsKuroLoginOpen = false;
+        if (!IsPunishAccountSelected) InvalidateLocalPlayersAndReload();
+        await SyncFirstRoleAsync(account);
+        if (generation == _loginGeneration && !IsPunishAccountSelected) AdvanceToNextLoginCard(0);
+    }
+
     [ObservableProperty]
     private string _mobileInput = "";
 
@@ -429,6 +509,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     /// </summary>
     public override void SetPageActive(bool active)
     {
+        if (!active) ClearTokenLogin();
         ApplyGlobalGame(AppServices.Settings.Current.SelectedGame == 1);
     }
 
@@ -458,6 +539,8 @@ public sealed partial class AccountViewModel : ViewModelBase
             return;
         }
         _loginGeneration++;
+        ClearTokenLogin();
+        KuroLoginMethod = 0;
         _accounts = AppServices.KuroAccounts.ForManagement(punish ? KuroGame.Punish : KuroGame.Waves);
         _kuroPickedUserId = null;
         _expiredKuroUserIds.Clear();

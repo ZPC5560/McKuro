@@ -54,7 +54,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Classes.Set("motion", _motionEnabled);
-        Pages.PageTransition = _motionEnabled ? new CrossFade(TimeSpan.FromMilliseconds(180)) : null;
+        Pages.PageTransition = _motionEnabled ? new Controls.PageMotion() : null;
         NavList.SizeChanged += (_, e) => NavList.Classes.Set("compact", e.NewSize.Height < 12 * 40);
         // 窗口可缩放但保持固定比例(1180:650)
         SizeChanged += OnWindowSizeChanged;
@@ -1386,7 +1386,19 @@ public partial class MainWindow : Window
 
     private readonly bool _motionEnabled = MotionEnabled();
 
-    private static bool MotionEnabled() => OperatingSystem.IsWindows()
+    private static bool MacMotionEnabled()
+    {
+        const string lib = "/usr/lib/libobjc.A.dylib";
+        [DllImport(lib)] static extern nint objc_getClass(string name);
+        [DllImport(lib)] static extern nint sel_registerName(string name);
+        [DllImport(lib, EntryPoint = "objc_msgSend")] static extern nint Send(nint target, nint selector);
+        [DllImport(lib, EntryPoint = "objc_msgSend")] static extern byte ReadBool(nint target, nint selector);
+
+        var workspace = Send(objc_getClass("NSWorkspace"), sel_registerName("sharedWorkspace"));
+        return workspace != 0 && ReadBool(workspace, sel_registerName("accessibilityDisplayShouldReduceMotion")) == 0;
+    }
+
+    private static bool MotionEnabled() => OperatingSystem.IsMacOS() ? MacMotionEnabled() : OperatingSystem.IsWindows()
         && GetSystemAnimation(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, out var enabled, 0) != 0 && enabled != 0;
 
     private void Slide(Control target, bool show, bool animate, string transform)

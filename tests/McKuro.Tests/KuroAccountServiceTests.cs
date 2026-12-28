@@ -53,6 +53,55 @@ public class KuroAccountServiceTests : IDisposable
     private KuroAccountService CreateService()
         => new(new SettingsService(_dir, NullLogger<SettingsService>.Instance));
 
+    private sealed class TokenHandler(string mine, string roles) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Assert.Equal("api.kurobbs.com", request.RequestUri!.Host);
+            Assert.Equal("test-token", Assert.Single(request.Headers.GetValues("token")));
+            Assert.Equal("test-device", Assert.Single(request.Headers.GetValues("devCode")));
+            var json = request.RequestUri.AbsolutePath switch
+            {
+                "/user/mineV2" => mine,
+                "/gamer/role/list" => roles,
+                _ => throw new InvalidOperationException()
+            };
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent(json) });
+        }
+    }
+
+    [Theory]
+    [InlineData(KuroGame.Punish, 2, 42, 200, true)]
+    [InlineData(KuroGame.Waves, 3, 42, 200, true)]
+    [InlineData(KuroGame.Waves, 3, 43, 200, false)]
+    [InlineData(KuroGame.Waves, 2, 42, 200, false)]
+    [InlineData(KuroGame.Punish, 2, 42, 401, false)]
+    public async Task TokenLogin_RequiresCurrentGameAndMatchingIdentity(KuroGame game, int gameId, int user, int code, bool expected)
+    {
+        var account = new KuroAccount { UserId = "42", Token = "test-token", DeviceId = "test-device", IsTokenLogin = true };
+        using var http = new HttpClient(new TokenHandler(
+            $$"""{"code":{{code}},"success":true}""",
+            $$"""{"code":200,"data":[{"gameId":{{gameId}},"userId":{{user}},"roleId":"123"}]}"""));
+        var service = CreateService().ForManagement(game);
+        Assert.Equal(expected, await service.VerifyTokenAsync(new KuroClient(http), account, CancellationToken.None));
+        Assert.Empty(service.GetAccounts());
+    }
+
+    [Fact]
+    public void TokenLogin_DeviceSurvivesRestartAndSharedAccountReturnsToSms()
+    {
+        var service = CreateService();
+        service.AddOrUpdate(new KuroAccount { UserId = "42", DeviceId = "test-device", Token = "test-token", IsTokenLogin = true });
+        var punish = CreateService().ForManagement(KuroGame.Punish);
+        Assert.Equal("test-device", punish.ShareOtherAccount()!.DeviceId);
+        Assert.Equal("test-device", CreateService().ForManagement(KuroGame.Punish).Current!.DeviceId);
+        punish.AddOrUpdate(NewAccount("42"));
+        Assert.False(punish.OtherAccount!.IsTokenLogin);
+        Assert.Equal(punish.Current!.DeviceId, punish.OtherAccount.DeviceId);
+        Assert.NotEqual("test-device", punish.Current.DeviceId);
+    }
+
     [Fact]
     public void SeparateGames_KeepDifferentAccountsAndRoleBindingsAcrossRestart()
     {

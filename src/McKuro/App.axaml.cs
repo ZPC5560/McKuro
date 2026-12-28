@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using McKuro.Core.Models.Kuro;
@@ -20,6 +21,11 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        Avalonia.Controls.Window.WindowOpenedEvent.AddClassHandler<Avalonia.Controls.Window>((window, _) =>
+        {
+            if (window.Owner is Avalonia.Controls.Window owner)
+                window.Classes.Set("motion", owner.Classes.Contains("motion"));
+        });
     }
 
     /// <summary>

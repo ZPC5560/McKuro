@@ -75,10 +75,20 @@ public sealed class KuroAccountService
         var account = new KuroAccount
         {
             UserId = source.UserId, Token = source.Token, Mobile = source.Mobile,
-            Nickname = source.Nickname, DeviceId = source.DeviceId,
+            Nickname = source.Nickname, DeviceId = source.DeviceId, IsTokenLogin = source.IsTokenLogin,
         };
         AddOrUpdate(account);
         return account;
+    }
+
+    public async Task<bool> VerifyTokenAsync(IKuroClient client, KuroAccount account, CancellationToken ct)
+    {
+        if (!await client.IsLoginAsync(account, ct)) return false;
+        var game = SelectedGame == KuroGame.Punish ? KuroGameType.Punish : KuroGameType.Waves;
+        // mineV2 可以查询其他用户的主页，必须用当前登录态绑定的角色确认身份。
+        var result = await client.GetGamerAsync(account, (int)game, ct);
+        return result is { Code: 200, Success: not false, Data: { Count: > 0 } roles }
+            && roles.All(role => role.GameId == (int)game && role.UserId == account.UserId && !string.IsNullOrWhiteSpace(role.RoleId));
     }
 
     public void AddOrUpdate(KuroAccount account)
@@ -94,6 +104,8 @@ public sealed class KuroAccountService
         if (OtherAccount is { } other && other.UserId == account.UserId)
         {
             other.Token = account.Token;
+            other.DeviceId = account.DeviceId;
+            other.IsTokenLogin = account.IsTokenLogin;
             if (SelectedGame == KuroGame.Punish) _settings.Current.KujiequToken = account.Token;
         }
         Current = account;
@@ -102,6 +114,7 @@ public sealed class KuroAccountService
     /// <summary>确保账号 DeviceId 为稳定设备 ID(空/变化时统一,避免 did 不稳定触发极验风控)。</summary>
     private void EnsureStableDeviceId(KuroAccount account)
     {
+        if (account.IsTokenLogin) return;
         var stable = _settings.Current.StableDeviceId;
         if (string.IsNullOrEmpty(stable))
         {

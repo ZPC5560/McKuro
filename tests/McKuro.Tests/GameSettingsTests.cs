@@ -14,6 +14,24 @@ public sealed class GameSettingsTests : IDisposable
     public void Dispose() => _dir.Delete(recursive: true);
 
     [Fact]
+    public void RepairSettings_RetainLegacyWavesKeysAndSeparatePunishRules()
+    {
+        File.WriteAllText(SettingsPath, """{"SkipVerifyFiles":["Client/config.ini"],"AutoSkipVerifyDelete":true}""");
+        var service = Open();
+        var pgr = service.Current.ForGame(KuroGame.Punish);
+        Assert.Empty(pgr.SkipVerifyFiles);
+        Assert.False(pgr.AutoSkipVerifyDelete);
+        pgr.SkipVerifyFiles = ["PGR_Data/custom.bin"];
+        service.Save();
+
+        var saved = Open().Current;
+        Assert.Equal("Client/config.ini", Assert.Single(saved.SkipVerifyFiles));
+        Assert.True(saved.ForGame(KuroGame.Waves).AutoSkipVerifyDelete);
+        Assert.Equal("PGR_Data/custom.bin", Assert.Single(saved.ForGame(KuroGame.Punish).SkipVerifyFiles));
+        Assert.False(saved.ForGame(KuroGame.Punish).AutoSkipVerifyDelete);
+    }
+
+    [Fact]
     public void Load_LegacyFieldsApplyOnlyToWaves()
     {
         File.WriteAllText(SettingsPath, """

@@ -126,7 +126,7 @@
         <Grid Grid.Row="1" ColumnDefinitions="300,*" ColumnSpacing="16" Margin="20,0,8,16"
               IsVisible="{Binding HasRoles}">
             <!-- 角色网格 (WutheringWavesTool RoleCell 风格,支持属性筛选+排序) -->
-            <ListBox Grid.Column="0"
+            <ListBox Grid.Column="0" Classes="motionChoice"
                      ItemsSource="{Binding FilteredRoles}"
                      SelectedItem="{Binding SelectedRole, Mode=TwoWay}"
                      Background="Transparent" BorderThickness="0"
@@ -196,7 +196,7 @@
             <!-- 角色详情 (布局参照 WutheringWavesTool OwnRoleDetailView) -->
             <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="8">
                 <!-- 锚点导航:点击滚动定位到对应数据段(所有数据始终可见,不在分段里隐藏) -->
-                <ListBox x:Name="DetailNav" Grid.Row="0"
+                <ListBox x:Name="DetailNav" Grid.Row="0" Classes="motionChoice"
                          ItemsSource="{Binding DetailSections}"
                          SelectedIndex="{Binding SelectedDetailSection, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,2">

@@ -163,12 +163,12 @@
 
     <Grid>
         <Panel IsHitTestVisible="False" ClipToBounds="True">
-            <Border Background="{StaticResource WavesArt}">
-                <Image Source="{Binding Wallpaper.WavesImage}" Stretch="UniformToFill" />
-            </Border>
-            <Panel x:Name="WaveLayer">
+            <Panel x:Name="ScenePanel">
+                <Border x:Name="WavesBackdrop" Background="{StaticResource WavesArt}">
+                    <Image Source="{Binding Wallpaper.WavesImage}" Stretch="UniformToFill" />
+                </Border>
                 <Border x:Name="PunishBackdrop" Background="{StaticResource PunishArt}"
-                        Classes.active="{Binding IsPunishHomeSelected}">
+                        Opacity="0" Classes.active="{Binding IsPunishHomeSelected}">
                     <Image Source="{Binding Wallpaper.PunishImage}" Stretch="UniformToFill" />
                 </Border>
             </Panel>
@@ -183,11 +183,6 @@
                     </RadialGradientBrush>
                 </Border.OpacityMask>
             </Border>
-            <Canvas>
-                <Path x:Name="WaveFront" Fill="#529BCEFF" Stroke="#BDFFFFFF" StrokeThickness="1.5" />
-                <Path x:Name="WaveWake" Fill="{DynamicResource McKuroAccent}" Stroke="#CCFFFFFF" StrokeThickness="2" />
-                <Path x:Name="WaveCrest" Stroke="#E6FFFFFF" StrokeThickness="4" />
-            </Canvas>
         </Panel>
 
         <!-- ═══ Live2D 模型(仅 Windows x64;设置页导入/配置;壁纸上方、内容卡片下层) ═══
@@ -341,7 +336,7 @@
                                 </Panel>
                             </Border>
 
-                            <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroGlassFillStrong}"
+                            <Border x:Name="DailyEmptyState" CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroGlassFillStrong}"
                                     BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
                                     Padding="26" MaxWidth="440" HorizontalAlignment="Center"
                                     IsVisible="{Binding !DailyItems.Count}">
@@ -363,11 +358,13 @@
                                     </Button>
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
+                            <TextBlock x:Name="DailyHeading" Text="{loc:Localize Key=Home.TodayStats}" FontSize="17" FontWeight="Bold"
                                        IsVisible="{Binding !!DailyItems.Count}" Foreground="{DynamicResource McKuroTextOnWallpaper}" />
-                            <ItemsControl Classes="daily" ItemsSource="{Binding DailyItems}" IsVisible="{Binding !!DailyItems.Count}" />
+                            <ItemsControl x:Name="DailyCards" Classes="daily" ItemsSource="{Binding DailyItems}" IsVisible="{Binding !!DailyItems.Count}" />
                         </StackPanel>
                     </ScrollViewer>
+                    <Image x:Name="PreviousToday" Grid.Column="1" Stretch="Fill" Opacity="0" Margin="{Binding #TodayScroll.Margin}"
+                           IsHitTestVisible="False" />
         </Grid>
     </Grid>
 </UserControl>

@@ -24,6 +24,8 @@ public sealed class KuroAccount
     [JsonConverter(typeof(ProtectedStringConverter))]
     public string DeviceId { get; set; } = "";
 
+    public bool IsTokenLogin { get; set; }
+
     /// <summary>绑定手机号(可选)。</summary>
     [JsonConverter(typeof(ProtectedStringConverter))]
     public string Mobile { get; set; } = "";

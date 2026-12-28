@@ -220,7 +220,7 @@
                         HorizontalAlignment="Left" VerticalAlignment="Top"
                         Width="64" Height="48" CornerRadius="{StaticResource McKuroCornerRadius}"
                         RenderTransformOrigin="50%, 50%"
-                        BoxShadow="0 2 6 0 #33203D66"
+                        BoxShadow="0 2 6 0 #1B203D66"
                         IsVisible="False">
                     <Border.RenderTransform>
                         <TransformGroup>
@@ -230,15 +230,15 @@
                     </Border.RenderTransform>
                     <Panel>
                         <controls:NavGlassLens CornerRadius="{StaticResource McKuroCornerRadius}" />
-                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroAccent}" Opacity="0.12" />
+                        <Border CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource McKuroNavLensFill}" />
                         <Border CornerRadius="{StaticResource McKuroCornerRadius}" BorderThickness="1.25"
-                                BoxShadow="inset 0 2 2 0 #A6FFFFFF, inset 0 -2 3 0 #4A436C9E">
+                                BoxShadow="inset 0 2 2 0 #A6FFFFFF, inset 0 -2 3 0 #23436C9E">
                             <Border.BorderBrush>
                                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                                    <GradientStop Color="#A375A5CF" Offset="0" />
+                                    <GradientStop Color="#9B98BFE1" Offset="0" />
                                     <GradientStop Color="#FFFFFFFF" Offset="0.18" />
                                     <GradientStop Color="#AB90B4DA" Offset="0.38" />
-                                    <GradientStop Color="#804C77A3" Offset="0.68" />
+                                    <GradientStop Color="#6976AADA" Offset="0.68" />
                                     <GradientStop Color="#F2FFFFFF" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.BorderBrush>
@@ -288,7 +288,7 @@
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:NavigationItem">
-                                <StackPanel Spacing="1" VerticalAlignment="Center" ToolTip.Tip="{Binding Title}">
+                                <StackPanel Classes="navLabel" Spacing="1" VerticalAlignment="Center" ToolTip.Tip="{Binding Title}">
                                     <ic:FluentIcon Icon="{Binding Icon}" IconVariant="Regular" IconSize="Size20"
                                                    HorizontalAlignment="Center" />
                                     <Viewbox MaxWidth="54" StretchDirection="DownOnly" HorizontalAlignment="Center">

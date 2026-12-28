@@ -347,7 +347,7 @@
                                                VerticalAlignment="Center" />
                                 <TextBlock Text="{loc:Localize Key=Tower.ChallengeMode}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
                             </StackPanel>
-                            <ListBox Grid.Row="1" ItemsSource="{Binding TowerModes}"
+                            <ListBox Grid.Row="1" Classes="motionChoice" ItemsSource="{Binding TowerModes}"
                                      SelectedItem="{Binding SelectedTowerMode}"
                                      Background="Transparent" BorderThickness="0" Padding="0"
                                      MaxHeight="220">
@@ -395,7 +395,7 @@
                                                VerticalAlignment="Center" />
                                 <TextBlock Text="{loc:Localize Key=Tower.History}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
                             </StackPanel>
-                            <ListBox Grid.Row="4" ItemsSource="{Binding NewTowerHistory}"
+                            <ListBox Grid.Row="4" Classes="motionChoice" ItemsSource="{Binding NewTowerHistory}"
                                      SelectedItem="{Binding SelectedNewTowerHistory}"
                                      Background="Transparent" BorderThickness="0" Padding="0">
                                 <ListBox.ItemTemplate>
@@ -966,7 +966,7 @@
                                                    Foreground="{DynamicResource SemiColorText2}" />
                                         <!-- 难度竖向排列:每档一行(数字 + 已通关标记),
                                              行式比横排数字条更好点、也更省横向空间 -->
-                                        <ListBox Classes="holoTiers"
+                                        <ListBox Classes="holoTiers motionChoice"
                                                  ItemsSource="{Binding HologramTiers}"
                                                  SelectedItem="{Binding SelectedHologramTier}"
                                                  Background="Transparent" BorderThickness="0" Padding="0">

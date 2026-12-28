@@ -61,12 +61,16 @@ public sealed partial class PunishLauncherViewModel
             {
                 if (preload) MarkPreloaded();
                 ShowMaintenance = false;
-                Status = LanguageService.Get(preload ? "Launcher.PredownloadDone" : "Launcher.Punish.FilesIntact");
+                Status = plan.SkippedCount > 0
+                    ? LanguageService.Format("Launcher.Punish.Skipped", plan.SkippedCount)
+                    : LanguageService.Get(preload ? "Launcher.PredownloadDone" : "Launcher.Punish.FilesIntact");
                 return;
             }
             _maintenance = plan;
             InstallSummary = LanguageService.Format("Launcher.Punish.MaintenancePlan", plan.FileCount,
                 FormatSize(plan.DownloadBytes), FormatSize(plan.RequiredBytes), FormatSize(plan.AvailableBytes));
+            if (plan.DeletionPaths.Any())
+                InstallSummary += "\n" + LanguageService.Format("Launcher.Punish.DeleteSkipped", string.Join("、", plan.DeletionPaths));
             if (!plan.HasSpace) InstallSummary += "\n" + LanguageService.Get("Launcher.Punish.LowSpace");
             CanConfirmMaintenance = plan.HasSpace;
         }

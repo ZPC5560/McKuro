@@ -224,10 +224,10 @@ public sealed class AppSettings
     public bool InstallResidueCheckEnabled { get; set; } = true;
 
     /// <summary>修复游戏时跳过的文件相对路径列表(如 Client/Saved/Logs/Client.log)。</summary>
-    public List<string> SkipVerifyFiles { get; set; } = [];
+    public List<string> SkipVerifyFiles { get => _waves.SkipVerifyFiles; set => _waves.SkipVerifyFiles = value; }
 
     /// <summary>修复游戏时是否删除被跳过的文件(对齐 Haiyu verifySkilDelete;关闭则保留原文件)。</summary>
-    public bool AutoSkipVerifyDelete { get; set; } = true;
+    public bool AutoSkipVerifyDelete { get => _waves.AutoSkipVerifyDelete; set => _waves.AutoSkipVerifyDelete = value; }
 
     // ---------- 库街区登录与签到 ----------
 

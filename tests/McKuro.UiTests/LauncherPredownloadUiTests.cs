@@ -506,6 +506,7 @@ public sealed class LauncherPredownloadUiTests
     {
         await using var ui = new CopyUi();
         await WaitUntilAsync(() => ui.Page.CanCheck);
+        ui.Profile.SkipVerifyFiles = ["extra.bin"];
         ui.Handler.OfferPreload = true;
         await ui.Page.CheckCommand.ExecuteAsync(null);
         ui.Window.UpdateLayout();
@@ -541,6 +542,38 @@ public sealed class LauncherPredownloadUiTests
         await ui.Page.ConfirmCopyCommand.ExecuteAsync(null);
         Assert.Equal("hello", File.ReadAllText(Path.Combine(ui.Target, "extra.bin")));
         Assert.Equal(2, ui.Handler.AssetCount);
+    }
+
+    [AvaloniaFact]
+    public async Task PunishMaintenance_SkipsOnlyResourcesAndRequiresConfirmationToDelete()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        AddOfficialRecords(ui.Root, "7.0.0");
+        await ui.Page.CheckCommand.ExecuteAsync(null);
+        var extra = Path.Combine(ui.Root, "extra.bin");
+        File.WriteAllText(extra, "user");
+        ui.Profile.SkipVerifyFiles = ["EXTRA.bin", "retired.bin", "PGR.exe"];
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        await ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        Assert.Equal("abc", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
+        Assert.Equal("user", File.ReadAllText(extra));
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        Assert.False(ui.Page.CanConfirmMaintenance);
+        Assert.Equal(LanguageService.Format("Launcher.Punish.Skipped", 1), ui.Page.Status);
+        ui.Profile.AutoSkipVerifyDelete = true;
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        Assert.Contains("extra.bin", ui.Page.InstallSummary);
+        Assert.True(File.Exists(extra));
+        ui.Profile.AutoSkipVerifyDelete = false;
+        await ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(extra));
+        ui.Profile.AutoSkipVerifyDelete = true;
+        await ui.Launcher.RepairPunishFromMenuCommand.ExecuteAsync(null);
+        await ui.Page.ConfirmMaintenanceCommand.ExecuteAsync(null);
+        Assert.False(File.Exists(extra));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(ui.Root, "retired.bin")));
+        Assert.Equal("abc", File.ReadAllText(Path.Combine(ui.Root, "PGR.exe")));
     }
 
     [AvaloniaFact]
@@ -613,6 +646,7 @@ public sealed class LauncherPredownloadUiTests
         private readonly HttpClient _http;
         private readonly GameProcessMonitor _monitor = new(isAlive: _ => false, startTimer: false);
         internal readonly FakeUpdater Updater = new();
+        internal readonly GameSettings Profile;
         internal readonly UpdatePreviewHandler Handler;
         internal readonly PunishLauncherViewModel Page;
         internal readonly LauncherViewModel Launcher;
@@ -640,7 +674,8 @@ public sealed class LauncherPredownloadUiTests
             Parent = _temp.CreateSubdirectory("empty");
             var settings = new SettingsService(_temp.CreateSubdirectory("profile").FullName,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance);
-            settings.Current.ForGame(KuroGame.Punish).GameRootDir = Root;
+            Profile = settings.Current.ForGame(KuroGame.Punish);
+            Profile.GameRootDir = Root;
             settings.Save();
 
             // 包本身始终符合差分清单。坏包仅在解压产物与正式包比对时失败。

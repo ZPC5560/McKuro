@@ -2273,7 +2273,6 @@ public sealed partial class GameUpdater : IGameUpdater
     /// </summary>
     public string BuildLaunchCommandLine()
     {
-        var s = _settings?.Current;
         return BuildLaunchCommandLineWithPackageType();
     }
 

@@ -111,12 +111,19 @@ public sealed partial class SettingsViewModel : ViewModelBase
         NotifyGameAvailabilityBindings();
 
         if (!BothGamesEnabled) game = WavesGameEnabled ? KuroGame.Waves : KuroGame.Punish;
-        if (_selectedGame != game) StatusText = "";
+        if (_selectedGame != game)
+        {
+            StatusText = "";
+            SkipVerifyInput = "";
+        }
         _selectedGame = game;
         _syncingGameSettings = true;
         try
         {
             var settings = appSettings.ForGame(game);
+            AutoSkipVerifyDelete = settings.AutoSkipVerifyDelete;
+            SkipVerifyFiles.Clear();
+            foreach (var path in settings.SkipVerifyFiles) SkipVerifyFiles.Add(path);
             NotifActivityEnabled = IsPunishSelected ? appSettings.PunishNotifActivityEnabled : appSettings.NotifActivityEnabled;
             NotifLoginEnabled = IsPunishSelected ? appSettings.PunishNotifLoginEnabled : appSettings.NotifLoginEnabled;
             NotifLivenessEnabled = IsPunishSelected ? appSettings.PunishNotifLivenessEnabled : appSettings.NotifLivenessEnabled;
@@ -167,6 +174,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowPackageTypeOptions));
         OnPropertyChanged(nameof(GameContextTitle));
         OnPropertyChanged(nameof(ArgsPlaceholder));
+        OnPropertyChanged(nameof(RepairPlaceholder));
         OnPropertyChanged(nameof(LoginDescription));
         OnPropertyChanged(nameof(VisibleOfficialGames));
         OnPropertyChanged(nameof(ShowMinimizeLocationSetting));
@@ -1023,13 +1031,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private string _skipVerifyInput = "";
 
+    public string RepairPlaceholder => LanguageService.Get(IsPunishSelected ? "Repair.PunishPlaceholder" : "Repair.Placeholder");
+
     [ObservableProperty]
     private bool _autoSkipVerifyDelete = true;
 
     /// <summary>修复游戏时是否删除被跳过文件,即时保存(无需点保存)。</summary>
     partial void OnAutoSkipVerifyDeleteChanged(bool value)
     {
-        AppServices.Settings.Current.AutoSkipVerifyDelete = value;
+        if (_syncingGameSettings) return;
+        AppServices.Settings.Current.ForGame(_selectedGame).AutoSkipVerifyDelete = value;
         AppServices.Settings.Save();
     }
 
@@ -1608,7 +1619,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             foreach (var tab in category.SubTabs)
             {
-                if (IsPunishSelected && tab.Key == SettingsCategoryKeys.GameRepair) continue;
                 CurrentSubTabs.Add(tab);
             }
             if (category.SelectedSubTab is null || !CurrentSubTabs.Contains(category.SelectedSubTab))
@@ -1713,7 +1723,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _live2DPositionX = Math.Clamp(s.Live2DPositionX, -2f, 2f);
         _live2DPositionY = Math.Clamp(s.Live2DPositionY, -2f, 2f);
         _live2DOpacity = Math.Clamp(s.Live2DOpacity, 0f, 1f);
-        _autoSkipVerifyDelete = s.AutoSkipVerifyDelete;
         _punishNotifSerumEnabled = s.PunishNotifSerumEnabled;
         _notifEnabled = s.NotifEnabled;
         _notifActivityEnabled = s.NotifActivityEnabled;
@@ -1722,10 +1731,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _notifLivenessEnabled = s.NotifLivenessEnabled;
         _notifTowerEnabled = s.NotifTowerEnabled;
         _notifResetOnLaunch = s.NotifResetOnLaunch;
-        foreach (var p in s.SkipVerifyFiles)
-        {
-            SkipVerifyFiles.Add(p);
-        }
         _languageIndex = Math.Max(0, Languages.IndexOf(LanguageLabel(s.Language)));
         _startupPageIndex = s.StartupPage == "Launcher" ? 1 : 0;
         _autoHideNavRail = s.AutoHideNavRail;
@@ -1958,6 +1963,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
             StatusText = LanguageService.Format("Status.SkipInputRequired");
             return;
         }
+        if (IsPunishSelected && !PunishGameSettings.CanSkipRepairFile(path))
+        {
+            StatusText = LanguageService.Get("Repair.PunishInvalid");
+            return;
+        }
         if (SkipVerifyFiles.Any(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)))
         {
             StatusText = LanguageService.Format("Status.SkipExists");
@@ -1985,7 +1995,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// </summary>
     private void SaveSkipVerifyFiles()
     {
-        AppServices.Settings.Current.SkipVerifyFiles = [.. SkipVerifyFiles];
+        AppServices.Settings.Current.ForGame(_selectedGame).SkipVerifyFiles = [.. SkipVerifyFiles];
         AppServices.Settings.Save();
     }
 

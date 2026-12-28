@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              xmlns:semi="https://irihi.tech/semi"
+             xmlns:controls="using:McKuro.Controls"
              xmlns:ic="using:FluentIcons.Avalonia"
              x:Class="McKuro.App"
              RequestedThemeVariant="Default">
@@ -31,7 +32,7 @@
                     <SolidColorBrush x:Key="McKuroBackdropTint" Color="#9E050A18" />
                     <!-- 系统材质模式(Mica/Acrylic/毛玻璃):涂抹层弱化,露出 OS 原生背景 -->
                     <SolidColorBrush x:Key="McKuroBackdropTintMaterial" Color="#6E050A18" />
-                    <SolidColorBrush x:Key="McKuroNavFillMaterial" Color="#3D141D32" />
+                    <SolidColorBrush x:Key="McKuroNavFillMaterial" Color="#46587596" />
                     <SolidColorBrush x:Key="McKuroContentTintMaterial" Color="#59050A18" />
                     <SolidColorBrush x:Key="McKuroGlassFill" Color="#94141D32" />
                     <SolidColorBrush x:Key="McKuroGlassFillStrong" Color="#C611192D" />
@@ -40,7 +41,8 @@
                     <SolidColorBrush x:Key="McKuroTextOnWallpaper" Color="#F5F8FF" />
                     <SolidColorBrush x:Key="McKuroTextMuted" Color="#BFCCE2" />
                     <SolidColorBrush x:Key="McKuroAccentGlow" Color="#565A8DEE" />
-                    <SolidColorBrush x:Key="McKuroNavFill" Color="#C611192D" />
+                    <SolidColorBrush x:Key="McKuroNavFill" Color="#CC25344A" />
+                    <SolidColorBrush x:Key="McKuroNavLensFill" Color="#355F85AF" />
                     <SolidColorBrush x:Key="McKuroContentTint" Color="#9E050A18" />
                     <!-- 浮层弹窗面:不透明(半透明 ContentTint 叠在页面文字上会透出,且 Avalonia 12.1 无窗口内 backdrop 模糊 API) -->
                     <SolidColorBrush x:Key="McKuroDialogFill" Color="#FF18223A" />
@@ -139,7 +141,7 @@
                     <SolidColorBrush x:Key="McKuroBackdropTint" Color="#94F6F9FD" />
                     <!-- 系统材质模式(Mica/Acrylic/毛玻璃):涂抹层弱化,露出 OS 原生背景 -->
                     <SolidColorBrush x:Key="McKuroBackdropTintMaterial" Color="#73EEF3FA" />
-                    <SolidColorBrush x:Key="McKuroNavFillMaterial" Color="#45FFFFFF" />
+                    <SolidColorBrush x:Key="McKuroNavFillMaterial" Color="#87FFFFFF" />
                     <SolidColorBrush x:Key="McKuroContentTintMaterial" Color="#8CF6F9FD" />
                     <SolidColorBrush x:Key="McKuroGlassFill" Color="#ACFFFFFF" />
                     <SolidColorBrush x:Key="McKuroGlassFillStrong" Color="#DAFFFFFF" />
@@ -148,7 +150,8 @@
                     <SolidColorBrush x:Key="McKuroTextOnWallpaper" Color="#19202E" />
                     <SolidColorBrush x:Key="McKuroTextMuted" Color="#4E5B70" />
                     <SolidColorBrush x:Key="McKuroAccentGlow" Color="#345A8DEE" />
-                    <SolidColorBrush x:Key="McKuroNavFill" Color="#DAFFFFFF" />
+                    <SolidColorBrush x:Key="McKuroNavFill" Color="#F2FFFFFF" />
+                    <SolidColorBrush x:Key="McKuroNavLensFill" Color="#A8FFFFFF" />
                     <SolidColorBrush x:Key="McKuroContentTint" Color="#94F6F9FD" />
                     <!-- 浮层弹窗面:不透明(半透明 ContentTint 叠在页面文字上会透出,且 Avalonia 12.1 无窗口内 backdrop 模糊 API) -->
                     <SolidColorBrush x:Key="McKuroDialogFill" Color="#FFFFFFFF" />
@@ -263,7 +266,17 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource McKuroTextOnWallpaper}" />
         </Style>
-        <Style Selector="Window.motion Button">
+        <Style Selector="Window.motion TabControl">
+            <Setter Property="PageTransition">
+                <controls:PageMotion Compact="True" />
+            </Setter>
+        </Style>
+        <!-- 按钮保持中心定位。导航和长菜单仅移动内部内容，保留原有的命中区域。 -->
+        <Style Selector="Window.motion Button, Window.motion TabItem, Window.motion ComboBox,
+                         Window.motion StackPanel.navLabel, Window.motion Border.acctCard, Window.motion Border.acctRow,
+                         Window.motion ListBox.motionChoice ListBoxItem /template/ ContentPresenter#PART_ContentPresenter,
+                         Window.motion Button.menuItem /template/ ContentPresenter#PART_ContentPresenter,
+                         Window.motion Button.subTab /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
@@ -272,8 +285,37 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="Window.motion Button:pressed">
-            <Setter Property="RenderTransform" Value="scale(0.97)" />
+        <Style Selector="Window.motion Button:not(:disabled):not(.winBtn):not(.titleLogo):not(.gameCard):pointerover,
+                         Window.motion Button:not(:disabled):not(.winBtn):not(.titleLogo):not(.gameCard):focus-visible,
+                         Window.motion TabItem:not(:disabled):pointerover, Window.motion ComboBox:not(:disabled):pointerover">
+            <Setter Property="RenderTransform" Value="scale(1.015)" />
+        </Style>
+        <Style Selector="Window.motion Border.acctCard:pointerover, Window.motion Border.acctRow:pointerover">
+            <Setter Property="RenderTransform" Value="scale(1.005)" />
+        </Style>
+        <Style Selector="Window.motion Button.mcChrome:not(:disabled):pointerover, Window.motion Button.navAvatar:pointerover,
+                         Window.motion ListBoxItem:pointerover StackPanel.navLabel, Window.motion ListBoxItem:focus-visible StackPanel.navLabel">
+            <Setter Property="RenderTransform" Value="scale(1.05)" />
+        </Style>
+        <Style Selector="Window.motion Button.menuItem:pointerover, Window.motion Button.subTab:pointerover">
+            <Setter Property="RenderTransform" Value="scale(1)" />
+        </Style>
+        <Style Selector="Window.motion Button.menuItem:not(:disabled):pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         Window.motion Button.subTab:not(:disabled):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="RenderTransform" Value="translateX(2px)" />
+        </Style>
+        <Style Selector="Window.motion Button:not(:disabled):pressed, Window.motion TabItem:not(:disabled):pressed,
+                         Window.motion ListBoxItem:pressed StackPanel.navLabel">
+            <Setter Property="RenderTransform" Value="scale(0.975)" />
+        </Style>
+        <Style Selector="Window.motion Button.mcChrome:not(:disabled):pressed">
+            <Setter Property="RenderTransform" Value="scale(0.92)" />
+        </Style>
+        <Style Selector="Window.motion ListBox.motionChoice ListBoxItem:not(:disabled):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="RenderTransform" Value="scale(1.012)" />
+        </Style>
+        <Style Selector="Window.motion ListBox.motionChoice ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="RenderTransform" Value="scale(0.98)" />
         </Style>
         <Style Selector="Button.mcChrome:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource McKuroSwitchChipFillHover}" />

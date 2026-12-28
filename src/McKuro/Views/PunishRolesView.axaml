@@ -206,7 +206,7 @@
                 <TextBlock Grid.Row="2" Text="{Binding CollectionStatus}" TextWrapping="Wrap"
                            IsVisible="{Binding CollectionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <Grid Grid.Row="2" ColumnDefinitions="4*,5*" ColumnSpacing="14" IsVisible="{Binding !!Frames.Count}">
-                    <ListBox x:Name="OwnedFrames" Classes="collection" ItemsSource="{Binding Frames}"
+                    <ListBox x:Name="OwnedFrames" Classes="collection motionChoice" ItemsSource="{Binding Frames}"
                              SelectedItem="{Binding PickedFrame, Mode=TwoWay}"
                              AutomationProperties.Name="{loc:Localize Key=Punish.Frames}">
                         <ListBox.ItemTemplate>

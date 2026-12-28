@@ -40,8 +40,8 @@ public sealed class NavGlassLens : TemplatedControl
                 float shine = pow(abs(light), 4.0) * edge;
                 // 浅色底在亮边内侧压出一道窄暗带，深色底则以高光为主。
                 float rim = edge * (1.0 - edge);
-                sampleColor.rgb *= 1.0 - half3(0.54, 0.36, 0.16) * rim;
-                return mix(sampleColor, half4(1.0), shine * 0.64);
+                sampleColor.rgb *= 1.0 - half3(0.24, 0.13, 0.04) * rim;
+                return mix(sampleColor, half4(1.0), shine * 0.74);
             }
             """, out var error) ?? throw new InvalidOperationException(error);
 
