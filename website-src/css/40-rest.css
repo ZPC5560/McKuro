@@ -48,7 +48,7 @@
 #token-login li + li { margin-top: 10px; }
 #token-login li::marker { color: var(--accent-ink); font-weight: 700; }
 #token-login strong { color: var(--ink); }
-#token-login p:last-child { padding: 12px 16px; background: var(--accent-soft); border-radius: var(--r); }
+#token-login p:last-child { margin-top: 16px; padding: 12px 16px; background: var(--accent-soft); border-radius: var(--r); }
 .faq .token-guide::details-content { block-size: auto; transition: none; }
 @media (prefers-reduced-motion: no-preference) {
   .faq .token-guide::details-content { transition: opacity 180ms ease; }

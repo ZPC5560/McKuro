@@ -821,15 +821,18 @@
       </header>
       <div class="faq">
         <details class="token-guide">
-          <summary>如何用 Token 登录库街区？</summary>
+          <summary>如何获取设备 ID 和 Token，登录库街区？</summary>
           <div id="token-login">
-            <p>仅适用于已有本人库街区登录凭据的用户。没有完整凭据时，直接选「手机号登录」即可。</p>
+            <p><strong>只有 Token，没有设备 ID？</strong> McKuro 无法从 Token 推算设备 ID。直接选「手机号登录」，验证后客户端会自动保存登录信息，无需手填。</p>
             <ol>
-              <li><strong>选择游戏。</strong>在 McKuro 主页选鸣潮或战双帕弥什，打开「账号」，在库街区卡片中选「添加账号」→「Token 登录」。首次登录时面板已展开。</li>
-              <li><strong>核对三项信息。</strong>填写库街区个人主页上的数字用户 ID，不是游戏角色 ID。再粘贴同一次登录的设备 ID（devCode）和 Token 原值，不要带字段名或引号。</li>
-              <li><strong>点击「Token 登录」。</strong>校验通过后，当前游戏的库街区账号列表会显示该账号。若校验失败，请确认已在库街区绑定该游戏角色，或改用手机号重新登录。</li>
+              <li><strong>打开登录面板。</strong>在 McKuro 主页选择鸣潮或战双帕弥什，进入「账号」→「库街区账号」→「Token 登录」。已有账号时先点「添加账号」。</li>
+              <li><strong>找到本人的登录信息。</strong>以已登录库街区的 Haiyu 桌面版为例，点击「添加账号」右侧的「本地账号管理」，右键点击自己的账号卡片。以下三项都从同一张卡片复制，每复制一项就粘贴到 McKuro 对应的输入框。</li>
+              <li><strong>「复制账号Id」→「库街区用户 ID」。</strong>这是库街区个人主页上的数字 ID，不是游戏角色 ID。</li>
+              <li><strong>「复制Did」→「设备 ID（devCode）」。</strong>这是本次库街区登录使用的设备标识，不是电脑硬件编号，也不是启动器「设备信息」里的配置。</li>
+              <li><strong>「复制Token」→「Token」。</strong>只粘贴原值，不带字段名、引号或空格，然后点击「Token 登录」。</li>
             </ol>
-            <p><strong>只在本机客户端填写。</strong>Token 等同于登录凭据。本网页不收集凭据，请勿发送给他人或放进截图、日志和问题反馈。</p>
+            <p><strong>校验失败？</strong>确认库街区已绑定所选游戏的角色，且三项信息来自同一次登录。凭据不全或已失效时，请改用「手机号登录」。</p>
+            <p><strong>只在本机客户端填写。</strong>本网页不收集登录凭据。请勿分享 Token 或设备 ID，也不要把它们放进截图、日志或问题反馈。</p>
           </div>
         </details>
         <details>

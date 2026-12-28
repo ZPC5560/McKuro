@@ -60,6 +60,16 @@
     }, { passive: true });
   }
 
+  /* A reload can restore the scroll position without reopening the FAQ. */
+  function showTokenGuide() {
+    if (location.hash !== "#token-login") { return; }
+    var guide = $("#token-login");
+    guide.closest("details").open = true;
+    requestAnimationFrame(function () { guide.scrollIntoView({ behavior: "instant" }); });
+  }
+  window.addEventListener("pageshow", showTokenGuide);
+  window.addEventListener("hashchange", showTokenGuide);
+
   /* ---------- 1b. hero promotional reel (4-act product showcase) ----------
      Cycles smoothly through 4 signature workflows inside the hero window.
      Respects prefers-reduced-motion (stays on act 1, still clickable), pauses on
