@@ -637,6 +637,43 @@
                         <TextBlock Text="{loc:Localize Key=Launch.CustomLauncher.Hint}" FontSize="11"
                                    TextWrapping="Wrap" Foreground="{DynamicResource McKuroTextMuted}"
                                    IsVisible="{Binding CustomLauncherEnabled}" />
+
+                        <!-- Linux Proton 兼容层:仅在 Linux 上参与启动;Windows/macOS 忽略此配置 -->
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <TextBlock Text="{loc:Localize Key=Launch.Proton}" FontSize="13" VerticalAlignment="Center" />
+                            <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
+                                          IsChecked="{Binding ProtonEnabled, Mode=TwoWay}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
+                              IsVisible="{Binding ProtonEnabled}">
+                            <TextBlock Text="{loc:Localize Key=Launch.ProtonExecutable}" FontSize="13" VerticalAlignment="Center" />
+                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBox Grid.Column="0" Text="{Binding ProtonExecutable, Mode=TwoWay}"
+                                         PlaceholderText="{loc:Localize Key=Launch.ProtonExecutable.Placeholder}" />
+                                <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}"
+                                        Command="{Binding BrowseProtonExecutableCommand}" />
+                            </Grid>
+                        </Grid>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
+                              IsVisible="{Binding ProtonEnabled}">
+                            <TextBlock Text="{loc:Localize Key=Launch.ProtonPrefix}" FontSize="13" VerticalAlignment="Center" />
+                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBox Grid.Column="0" Text="{Binding ProtonPrefix, Mode=TwoWay}"
+                                         PlaceholderText="{loc:Localize Key=Launch.ProtonPrefix.Placeholder}" />
+                                <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}"
+                                        Command="{Binding BrowseProtonPrefixCommand}" />
+                            </Grid>
+                        </Grid>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
+                              IsVisible="{Binding ProtonEnabled}">
+                            <TextBlock Text="{loc:Localize Key=Launch.ProtonEnv}" FontSize="13" VerticalAlignment="Top" />
+                            <TextBox Grid.Column="1" Text="{Binding ProtonEnvironmentVariables, Mode=TwoWay}"
+                                     PlaceholderText="{loc:Localize Key=Launch.ProtonEnv.Placeholder}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" VerticalAlignment="Top" />
+                        </Grid>
+                        <TextBlock Text="{loc:Localize Key=Launch.Proton.Hint}" FontSize="11"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource McKuroTextMuted}"
+                                   IsVisible="{Binding ProtonEnabled}" />
                     </StackPanel>
                 </Grid>
             </Border>

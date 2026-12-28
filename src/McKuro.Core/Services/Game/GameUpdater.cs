@@ -2300,6 +2300,15 @@ public sealed partial class GameUpdater : IGameUpdater
             return LaunchCustomLauncher(s, args, out error);
         }
 
+        // Linux Proton 兼容层:仅在 Linux 且开启 Proton 时,把游戏 exe 交给 Proton 运行。
+        // Windows/macOS 即便读到该配置也不进入此分支,原生启动路径保持不变。
+        var proton = ProtonLaunchOptions.FromSettings(s);
+        if (OperatingSystem.IsLinux() && proton.Enabled)
+        {
+            var userExeName = s?.StartGameExeName;
+            return LaunchProton(proton, root, string.IsNullOrWhiteSpace(userExeName) ? null : userExeName, args, out error);
+        }
+
         // 解析启动 exe:用户指定 → Wuthering Waves.exe → Client-Win64-Shipping.exe
         var exeName = s?.StartGameExeName;
         var exe = ResolveLaunchExe(root, string.IsNullOrWhiteSpace(exeName) ? null : exeName);
@@ -2357,6 +2366,45 @@ public sealed partial class GameUpdater : IGameUpdater
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "启动自定义启动程序失败: {Path}", options.Path);
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 通过 Proton(兼容层包装脚本)在 Linux 上启动已安装的 Windows 游戏客户端。
+    /// <para>
+    /// <b>关键语义:Proton 配置或目标 exe 缺失时必须报错,绝不回退到原生启动。</b>
+    /// 否则用户会以为兼容层已生效,实际跑的是未经 Proton 的进程,排查成本极高
+    /// (与 <see cref="LaunchCustomLauncher"/> 缺失目标不回退是同一原则)。
+    /// </para>
+    /// </summary>
+    private bool LaunchProton(ProtonLaunchOptions proton, string root, string? userSpecifiedExe, string gameArguments, out string? error)
+    {
+        var invalid = proton.Validate();
+        if (invalid is not null)
+        {
+            error = invalid + "(Linux Proton 启动,请修正或关闭该开关)";
+            return false;
+        }
+
+        var exe = ResolveLaunchExe(root, userSpecifiedExe);
+        if (exe is null || !File.Exists(exe))
+        {
+            error = "未找到游戏主程序";
+            return false;
+        }
+
+        try
+        {
+            var psi = proton.CreateStartInfo(exe, gameArguments, root);
+            System.Diagnostics.Process.Start(psi);
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "通过 Proton 启动游戏失败: {Proton}", proton.Executable);
             error = ex.Message;
             return false;
         }

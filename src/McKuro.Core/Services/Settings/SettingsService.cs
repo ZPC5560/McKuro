@@ -83,6 +83,27 @@ public sealed class AppSettings
     /// <summary>自定义启动器自己的附加参数(追加在游戏参数之后)。</summary>
     public string CustomLauncherArguments { get; set; } = "";
 
+    // ---------- Linux Proton 兼容层启动(仅 Linux 生效;Windows/macOS 忽略) ----------
+
+    /// <summary>
+    /// 启用 Proton 启动:Linux 上通过用户指定的 Proton(或兼容层包装脚本)拉起已安装的 Windows 游戏客户端。
+    /// <para>仅 <see cref="OperatingSystem.IsLinux"/> 时参与启动决策;Windows/macOS 该开关不产生任何影响。
+    /// 关闭时保留已选路径与前缀,下次开启不用重选。</para>
+    /// </summary>
+    public bool ProtonEnabled { get; set; }
+
+    /// <summary>Proton 可执行文件绝对路径(如 Steam 的 <c>proton</c>、dwproton 包装脚本)。</summary>
+    public string ProtonExecutable { get; set; } = "";
+
+    /// <summary>Proton/Wine 前缀(pfx 兼容目录)绝对路径;作为 <c>WINEPREFIX</c>/<c>PROTON_PFX</c> 注入子进程环境。</summary>
+    public string ProtonPrefix { get; set; } = "";
+
+    /// <summary>
+    /// 启动 Proton 时追加的额外环境变量,每行一个 <c>KEY=VALUE</c>(空行忽略)。
+    /// 与 <see cref="ProtonPrefix"/> 注入的前缀变量合并;同名键以此处配置为准。
+    /// </summary>
+    public string ProtonEnvironmentVariables { get; set; } = "";
+
     /// <summary>启动游戏后最小化主窗口。</summary>
     public bool MinimizeOnLaunch { get; set; }
 

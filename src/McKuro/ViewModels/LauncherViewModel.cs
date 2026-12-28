@@ -522,7 +522,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 无更新时显示「启动游戏」按钮;有更新时由「安装更新」按钮占据同一位置。
     /// 预下载是后台任务，不改当前版本文件:任务进行中即便同时提示有更新，也保留启动入口。
     /// </summary>
-    public bool ShowLaunchButton => NativeGameManagementSupported && IsInstalled && (!HasUpdate || IsPredownloading);
+    public bool ShowLaunchButton => CanLaunchGame && IsInstalled && (!HasUpdate || IsPredownloading);
 
     /// <summary>启动按钮文案:启动游戏 / 启动中 / 游戏中(由 GameProcessMonitor 状态驱动,对齐 Haiyu 启动按钮状态)。</summary>
     [ObservableProperty]
@@ -739,6 +739,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private bool _isCustomVideoActive;
 
     public bool NativeGameManagementSupported => _nativeGameManagementSupported ?? AppServices.Capabilities.SupportsNativeGameManagement;
+
+    /// <summary>
+    /// 是否允许显示/触发「启动游戏」入口:原生管理可用,或 Linux 上走 Proton 兼容层启动。
+    /// 安装、更新、修复、校验入口仍只由 <see cref="NativeGameManagementSupported"/> 控制,在 Linux 保持隐藏。
+    /// </summary>
+    public bool CanLaunchGame => NativeGameManagementSupported || AppServices.Capabilities.SupportsProtonLaunch;
 
     public string PlatformGameNotice => AppServices.Capabilities.GameSupportText;
 
@@ -1193,7 +1199,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
 
     private void RefreshState()
     {
-        if (!NativeGameManagementSupported)
+        // Linux Proton 只放开启动入口:非原生管理平台中,允许走 Proton 启动的平台继续往下做安装检测,
+        // 其余平台(如 macOS)保持原有"不支持"清空逻辑。
+        if (!NativeGameManagementSupported && !AppServices.Capabilities.SupportsProtonLaunch)
         {
             IsInstalled = false;
             HasUpdate = false;
@@ -1999,7 +2007,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private void Launch()
     {
-        if (!NativeGameManagementSupported)
+        if (!CanLaunchGame)
         {
             StatusText = PlatformGameNotice;
             return;

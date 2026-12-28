@@ -18,6 +18,13 @@ public sealed class PlatformCapabilities
     /// <summary>当前版本是否可以直接管理 Windows 游戏安装、修复和启动流程。</summary>
     public bool SupportsNativeGameManagement => IsWindows;
 
+    /// <summary>
+    /// 当前平台是否允许走 Proton 兼容层启动已安装的游戏客户端(仅 Linux)。
+    /// <para>该能力只放开「启动」入口;安装、更新、校验、修复仍由
+    /// <see cref="SupportsNativeGameManagement"/> 控制,在 Linux 上保持隐藏。</para>
+    /// </summary>
+    public bool SupportsProtonLaunch => IsLinux;
+
     /// <summary>当前版本是否可以读取 Windows 游戏本地缓存。</summary>
     public bool SupportsLocalGameCache => IsWindows;
 

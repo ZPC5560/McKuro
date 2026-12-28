@@ -232,6 +232,101 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _ = AppServices.Settings.SaveAsync(); // 文本框逐键触发:合并写入
     }
 
+    // ---------- Linux Proton 兼容层启动(仅 Linux 生效) ----------
+
+    /// <summary>启用 Proton 兼容层启动(关闭时保留已选路径与前缀)。</summary>
+    [ObservableProperty]
+    private bool _protonEnabled;
+
+    partial void OnProtonEnabledChanged(bool value)
+    {
+        AppServices.Settings.Current.ProtonEnabled = value;
+        AppServices.Settings.Save();
+    }
+
+    /// <summary>Proton 可执行文件绝对路径。</summary>
+    [ObservableProperty]
+    private string _protonExecutable = "";
+
+    partial void OnProtonExecutableChanged(string value)
+    {
+        AppServices.Settings.Current.ProtonExecutable = value;
+        AppServices.Settings.Save();
+    }
+
+    /// <summary>Proton/Wine 前缀(pfx 兼容目录)绝对路径。</summary>
+    [ObservableProperty]
+    private string _protonPrefix = "";
+
+    partial void OnProtonPrefixChanged(string value)
+    {
+        AppServices.Settings.Current.ProtonPrefix = value;
+        AppServices.Settings.Save();
+    }
+
+    /// <summary>Proton 启动追加的额外环境变量(每行一个 KEY=VALUE)。</summary>
+    [ObservableProperty]
+    private string _protonEnvironmentVariables = "";
+
+    partial void OnProtonEnvironmentVariablesChanged(string value)
+    {
+        AppServices.Settings.Current.ProtonEnvironmentVariables = value;
+        _ = AppServices.Settings.SaveAsync(); // 文本框逐键触发:合并写入
+    }
+
+    /// <summary>选择 Proton 可执行文件(文件选择器);选完即时保存。</summary>
+    [RelayCommand]
+    private async Task BrowseProtonExecutableAsync()
+    {
+        var lifetime = Avalonia.Application.Current?.ApplicationLifetime
+            as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+        var topLevel = lifetime?.MainWindow;
+        if (topLevel is null)
+        {
+            return;
+        }
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(
+            new Avalonia.Platform.Storage.FilePickerOpenOptions
+            {
+                Title = LanguageService.Format("Settings.PickProtonTitle"),
+                AllowMultiple = false,
+                // Proton 在 Linux 上通常是无扩展名的脚本/可执行文件;不按扩展名过滤。
+                FileTypeFilter = null,
+            });
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        ProtonExecutable = files[0].Path.LocalPath;
+    }
+
+    /// <summary>选择 Proton/Wine 前缀目录(文件夹选择器);选完即时保存。</summary>
+    [RelayCommand]
+    private async Task BrowseProtonPrefixAsync()
+    {
+        var lifetime = Avalonia.Application.Current?.ApplicationLifetime
+            as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+        var topLevel = lifetime?.MainWindow;
+        if (topLevel is null)
+        {
+            return;
+        }
+
+        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
+        {
+            Title = LanguageService.Format("Settings.PickProtonPrefixTitle"),
+            AllowMultiple = false,
+        });
+        if (folders.Count == 0)
+        {
+            return;
+        }
+
+        ProtonPrefix = folders[0].Path.LocalPath;
+    }
+
     /// <summary>选择自定义启动程序(文件选择器);选完即时保存。</summary>
     [RelayCommand]
     private async Task BrowseCustomLauncherAsync()
@@ -1489,6 +1584,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _customLauncherEnabled = s.CustomLauncherEnabled;
         _customLauncherPath = s.CustomLauncherPath;
         _customLauncherArguments = s.CustomLauncherArguments;
+        _protonEnabled = s.ProtonEnabled;
+        _protonExecutable = s.ProtonExecutable;
+        _protonPrefix = s.ProtonPrefix;
+        _protonEnvironmentVariables = s.ProtonEnvironmentVariables;
         _resourceLevelIndex = ResourceLevelIndexFromSettings(s);
         _minimizeOnLaunch = s.MinimizeOnLaunch;
         _minimizeLocationIndex = s.MinimizeLocationOnLaunch == "Tray" ? 1 : 0;
