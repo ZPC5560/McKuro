@@ -3,7 +3,7 @@ using Avalonia.Threading;
 
 namespace McKuro.Services;
 
-/// <summary>游戏会话状态:空闲 / 启动中 / 游戏中。</summary>
+/// <summary>游戏会话状态。</summary>
 public enum GameSessionState
 {
     /// <summary>未启动(按钮显示「启动游戏」)。</summary>
@@ -14,6 +14,9 @@ public enum GameSessionState
 
     /// <summary>游戏进程启动后持续运行满 20 秒(按钮显示「游戏中」)。</summary>
     InGame,
+
+    /// <summary>鸣潮补丁已请求重启，等待标记解除且游戏进程恢复。</summary>
+    Restarting,
 }
 
 /// <summary>游戏会话结束原因(仅状态从运行中回到空闲时触发)。</summary>
@@ -24,12 +27,14 @@ public enum GameSessionEndReason
 
     /// <summary>已进入「游戏中」后进程正常退出。</summary>
     Finished,
+
+    RestartFailed,
 }
 
 /// <summary>
 /// 游戏进程监控(对齐 Haiyu gameRunTimer 3 秒轮询思路):
-/// 点击启动后每 2 秒轮询一次游戏进程,进程持续存活满 <see cref="InGameWindow"/>(默认 20 秒)进入「游戏中」;
-/// 进程消失时回到「空闲」,并按结束原因触发 <see cref="SessionEnded"/>。
+/// 点击启动后定期轮询游戏进程,进程持续存活满 <see cref="InGameWindow"/>(默认 20 秒)进入「游戏中」;
+/// 仅本轮出现官方重启标记时允许进程暂时消失，其余退出照常触发 <see cref="SessionEnded"/>。
 /// 进程探测(<c>Process.GetProcessesByName</c>,常见 10-50 ms)在计时器线程执行、不持锁;
 /// 只把探测结果投递到 UI 线程做状态判定,事件一律在 UI 线程上触发。
 /// </summary>
@@ -48,6 +53,9 @@ public sealed class GameProcessMonitor : IDisposable
     private IReadOnlyList<string> _names = [];
     private DateTime _launchedAt = DateTime.MinValue;
     private GameSessionState _state = GameSessionState.Idle;
+    private string? _restartLockPath;
+    private DateTime? _ignoredLock;
+    private DateTime _restartDeadline;
 
     /// <summary>本次会话是否探测到过进程存活(区分「从未出现」与「出现后又退出」)。</summary>
     private bool _everAlive;
@@ -58,7 +66,7 @@ public sealed class GameProcessMonitor : IDisposable
     /// <summary>计时器回调重入保护:上一拍探测还没结束时跳过本拍(1 = 探测中)。</summary>
     private int _polling;
 
-    /// <summary>状态切换(Idle/Launching/InGame),UI 线程触发。</summary>
+    /// <summary>状态切换，UI 线程触发。</summary>
     public event Action<GameSessionState>? StateChanged;
 
     /// <summary>游戏会话在一次监控周期内结束(启动失败或已玩游戏退出),UI 线程触发。</summary>
@@ -120,15 +128,21 @@ public sealed class GameProcessMonitor : IDisposable
     /// 开始一次游戏会话监控(点击「启动游戏」成功后调用)。
     /// <paramref name="processNames"/> 为候选进程名(不含扩展名,命中任意一个即视为游戏进程存活)。
     /// </summary>
-    public void BeginLaunch(IReadOnlyList<string> processNames)
+    /// <param name="wavesGameRoot">本次启动的鸣潮目录。其他游戏不启用重启检测。</param>
+    public void BeginLaunch(IReadOnlyList<string> processNames, string? wavesGameRoot = null)
     {
         var names = processNames
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        var path = string.IsNullOrWhiteSpace(wavesGameRoot) ? null
+            : Path.Combine(wavesGameRoot, "Client", "Saved", "KRLauncherGameRestarting.lock");
+        var existingLock = ReadRestartLock(path);
         lock (_gate)
         {
             _names = names;
+            _restartLockPath = path;
+            _ignoredLock = existingLock;
             _launchedAt = _now();
             _state = GameSessionState.Launching;
             _everAlive = false;
@@ -149,12 +163,7 @@ public sealed class GameProcessMonitor : IDisposable
         }
         try
         {
-            if (!TrySnapshot(out var names, out var session))
-            {
-                return;
-            }
-            var alive = _isAlive(names);
-            Dispatcher.UIThread.Post(() => Apply(alive, session));
+            Poll(dispatch: true);
         }
         catch (Exception)
         {
@@ -171,28 +180,35 @@ public sealed class GameProcessMonitor : IDisposable
     /// 启动中:进程存活且距启动满稳定窗口 → 游戏中;进程消失 → 空闲(启动失败)。
     /// 游戏中:进程消失 → 空闲(正常结束)。
     /// </summary>
-    public void Tick()
-    {
-        if (!TrySnapshot(out var names, out var session))
-        {
-            return;
-        }
-        Apply(_isAlive(names), session);
-    }
+    public void Tick() => Poll(dispatch: false);
 
-    /// <summary>取当前会话的进程名与会话代号;空闲时返回 false。</summary>
-    private bool TrySnapshot(out IReadOnlyList<string> names, out int session)
+    private void Poll(bool dispatch)
     {
+        IReadOnlyList<string> names;
+        int session;
+        string? path;
         lock (_gate)
         {
+            if (_state == GameSessionState.Idle || _names.Count == 0) return;
             names = _names;
             session = _session;
-            return _state is not GameSessionState.Idle && _names.Count > 0;
+            path = _restartLockPath;
         }
+        var alive = _isAlive(names);
+        var marker = ReadRestartLock(path);
+        if (dispatch) Dispatcher.UIThread.Post(() => Apply(alive, marker, session));
+        else Apply(alive, marker, session);
+    }
+
+    private static DateTime? ReadRestartLock(string? path)
+    {
+        if (path is null) return null;
+        var file = new FileInfo(path);
+        return file.Exists ? file.LastWriteTimeUtc : null;
     }
 
     /// <summary>按探测结果推进状态机(UI 线程);会话已切换(BeginLaunch/Reset)的过期结果直接丢弃。</summary>
-    private void Apply(bool alive, int session)
+    private void Apply(bool alive, DateTime? marker, int session)
     {
         GameSessionState next;
         GameSessionEndReason? ended = null;
@@ -203,26 +219,45 @@ public sealed class GameProcessMonitor : IDisposable
                 return;
             }
 
-            var elapsed = _now() - _launchedAt;
+            var now = _now();
+            var elapsed = now - _launchedAt;
             if (alive)
             {
                 _everAlive = true;
             }
 
-            if (_state == GameSessionState.Launching)
+            // 旧锁不属于本轮；消失或被游戏重写后才接受新的重启请求。
+            if (marker is null) _ignoredLock = null;
+            if (_state == GameSessionState.Restarting)
+            {
+                if (now < _restartDeadline && (marker is not null || !alive)) return;
+                _ignoredLock = marker;
+                if (alive)
+                {
+                    next = GameSessionState.InGame;
+                }
+                else
+                {
+                    next = GameSessionState.Idle;
+                    ended = GameSessionEndReason.RestartFailed;
+                }
+            }
+            else if (marker is not null && marker != _ignoredLock)
+            {
+                _restartDeadline = now.AddMinutes(2);
+                next = GameSessionState.Restarting;
+            }
+            else if (_state == GameSessionState.Launching)
             {
                 if (alive && elapsed >= _inGameWindow)
                 {
-                    _state = GameSessionState.InGame;
                     next = GameSessionState.InGame;
                 }
                 else if (!alive && (elapsed >= _inGameWindow || _everAlive))
                 {
                     // 启动窗口内进程消失(或从未在窗口内出现):启动失败
-                    _state = GameSessionState.Idle;
                     next = GameSessionState.Idle;
                     ended = GameSessionEndReason.Failed;
-                    _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 }
                 else
                 {
@@ -233,16 +268,16 @@ public sealed class GameProcessMonitor : IDisposable
             {
                 if (!alive)
                 {
-                    _state = GameSessionState.Idle;
                     next = GameSessionState.Idle;
                     ended = GameSessionEndReason.Finished;
-                    _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 }
                 else
                 {
                     return;
                 }
             }
+            _state = next;
+            if (ended.HasValue) _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
 
         StateChanged?.Invoke(next);

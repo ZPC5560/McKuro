@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:McKuro.Services"
+        x:Class="McKuro.Views.GameRestartWindow"
+        Title="{loc:Localize Key=Launcher.PatchRestarting}"
+        Width="324" Height="84" WindowDecorations="None"
+        WindowStartupLocation="Manual" CanResize="False" ShowInTaskbar="False"
+        ShowActivated="False" Topmost="True" Background="Transparent"
+        TransparencyLevelHint="Transparent">
+    <Border x:Name="Card" CornerRadius="{StaticResource McKuroCornerRadius}"
+            BorderThickness="1" BorderBrush="{DynamicResource McKuroGlassStroke}"
+            Background="{DynamicResource SemiColorBg1}" Padding="14,9" IsHitTestVisible="False">
+        <Grid ColumnDefinitions="44,*" ColumnSpacing="12" VerticalAlignment="Center">
+            <Border Height="44" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True">
+                <Image Source="/Assets/waves_game_icon.png" Stretch="UniformToFill" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{loc:Localize Key=Nav.Launcher}" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SemiColorText0}" />
+                <TextBlock Text="{loc:Localize Key=Launcher.PatchRestarting}" FontSize="13" TextWrapping="Wrap"
+                           Foreground="{DynamicResource SemiColorText1}" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

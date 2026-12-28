@@ -20,6 +20,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
 
     internal PunishLauncherViewModel(ISettingsService settings, PunishVersionProbe probe, PunishFullInstaller? installer = null)
     {
+        AppServices.PunishMonitor.StateChanged += OnPunishStateChanged;
         AppServices.PunishMonitor.SessionEnded += OnPunishMonitorSessionEnded;
         _settings = settings;
         _probe = probe;
@@ -59,15 +60,25 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         }
     }
 
+    private void OnPunishStateChanged(GameSessionState state)
+    {
+        IsPunishLaunching = state != GameSessionState.Idle;
+        OnPropertyChanged(nameof(LaunchButtonText));
+    }
+
+    public string LaunchButtonText => LanguageService.Get(AppServices.PunishMonitor.State switch
+    {
+        GameSessionState.Launching => "Launcher.StateLaunching",
+        GameSessionState.InGame => "Launcher.StateInGame",
+        _ => "Launcher.Launch",
+    });
+
     private void OnPunishMonitorSessionEnded(GameSessionEndReason reason)
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            _launchedGame?.Dispose();
-            _launchedGame = null;
-            IsPunishLaunching = false;
-            if (Status == LanguageService.Get("Launcher.Punish.Launching")) _ = CheckVersionAsync(interactive: false);
-        });
+        if (_launchedGame is null) return;
+        _launchedGame.Dispose();
+        _launchedGame = null;
+        if (Status.Length == 0) _ = CheckVersionAsync(interactive: false);
     }
 
     public IReadOnlyList<string> ChannelNames { get; }
@@ -155,9 +166,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 Status = LanguageService.Get("Launcher.Punish.LaunchMissing");
                 return;
             }
-            Status = LanguageService.Get("Launcher.Punish.Launching");
+            Status = "";
             AppServices.PunishMonitor.BeginLaunch(["PGR"]);
-            IsPunishLaunching = true;
             AppServices.PunishPlayTime.Start();
         }
         catch (Exception ex)
@@ -414,7 +424,7 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
                 PunishVersionStatus.Unknown => LanguageService.Get("Launcher.Punish.Unknown"),
                 PunishVersionStatus.MissingPackRecord => LanguageService.Get("Launcher.Punish.MissingPackRecord"),
                 PunishVersionStatus.OfficialInstallPending => LanguageService.Get("Launcher.Punish.OfficialInstallPending"),
-                PunishVersionStatus.Current when !interactive => "",
+                PunishVersionStatus.Current or PunishVersionStatus.UpdateAvailable when !interactive => "",
                 PunishVersionStatus.Current when VersionCard is not null => VersionCard.State,
                 PunishVersionStatus.Current => LanguageService.Get("Launcher.Latest"),
                 PunishVersionStatus.UpdateAvailable => LanguageService.Format("Launcher.NewVersion", result.ServerVersion),

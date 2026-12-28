@@ -391,7 +391,8 @@ public sealed class LauncherPredownloadUiTests
             second.SetResult();
             await oldPage;
             Assert.Empty(page.UpdatePreviewSummary);
-            Assert.Equal(LanguageService.Format("Launcher.NewVersion", "7.0.0"), page.Status);
+            Assert.Equal(LanguageService.Format("Launcher.NewVersion", "7.0.0"), page.VersionCard!.State);
+            Assert.Empty(page.Status);
             Assert.Equal(0, handler.ManifestCount);
             Assert.Equal(0, handler.AssetCount);
         }
@@ -840,13 +841,55 @@ public sealed class LauncherPredownloadUiTests
     }
 
     [AvaloniaFact]
+    public async Task PunishLaunchButton_ShowsReadableSessionStateAndVersion()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
+        var launch = ui.View.FindControl<Button>("PunishLaunchButton")!;
+        var monitor = AppServices.PunishMonitor;
+        try
+        {
+            foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                ui.Window.RequestedThemeVariant = theme;
+                foreach (var (state, key) in new[]
+                {
+                    (GameSessionState.Launching, "Launcher.StateLaunching"),
+                    (GameSessionState.InGame, "Launcher.StateInGame"),
+                    (GameSessionState.Idle, "Launcher.Launch"),
+                })
+                {
+                    monitor.RaiseStateForTesting(state);
+                    Dispatcher.UIThread.RunJobs();
+                    ui.Window.UpdateLayout();
+                    var labels = launch.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
+                    Assert.Equal(state == GameSessionState.Idle, launch.IsEffectivelyEnabled);
+                    Assert.Equal(1, launch.Opacity);
+                    Assert.Contains(labels, t => t.Text == LanguageService.Get(key));
+                    Assert.Contains(labels, t => t.Text == "v4.9.0");
+                    Assert.All(labels, label =>
+                    {
+                        var brush = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(label.Foreground);
+                        Assert.True(brush.Color is { A: 255, R: >= 210, G: >= 210, B: >= 210 }, $"{label.Text}: {brush.Color}");
+                    });
+                }
+            }
+        }
+        finally { monitor.RaiseStateForTesting(GameSessionState.Idle); }
+    }
+
+    [AvaloniaFact]
     public async Task PunishStatus_AutoHidesAndRepeatingTheSameMessageShowsItAgain()
     {
         await using var ui = new CopyUi();
         await WaitUntilAsync(() => ui.Page.CanCheck && ui.Page.ShowUpdatePreview);
         var status = ui.View.FindControl<TextBlock>("PunishStatus")!;
+        Assert.False(status.IsEffectivelyVisible);
+        Assert.NotNull(ui.Page.VersionCard);
+        await ui.Page.CheckCommand.ExecuteAsync(null);
         Assert.True(status.IsEffectivelyVisible);
         var message = ui.Page.Status;
+        Assert.Equal(LanguageService.Format("Launcher.NewVersion", "7.0.0"), message);
         await WaitUntilAsync(() => !status.IsEffectivelyVisible);
         Assert.True(ui.Page.ShowUpdatePreview);
         ui.Page.Status = message;
@@ -1824,16 +1867,40 @@ public sealed class LauncherPredownloadUiTests
             Assert.True(launch.IsEffectivelyVisible && launch.IsEnabled, "预下载期间绿色启动键必须可见且可用");
 
             // 真正进入游戏会话:立即暂停并仍可继续阅读界面。
-            monitor.RaiseStateForTesting(GameSessionState.Launching);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(engine.IsPaused);
-            Assert.True(card.IsEffectivelyVisible);
-            Assert.Equal(LanguageService.Get("Launcher.Resume"), vm.PreDownloadButtonText);
+            var idleTextColor = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(launch.Foreground).Color;
+            foreach (var (state, key) in new[]
+            {
+                (GameSessionState.Launching, "Launcher.StateLaunching"),
+                (GameSessionState.InGame, "Launcher.StateInGame"),
+                (GameSessionState.Restarting, "Launcher.StateRestarting"),
+                (GameSessionState.InGame, "Launcher.StateInGame"),
+            })
+            {
+                monitor.RaiseStateForTesting(state);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(vm.StatusText);
+                Assert.True(engine.IsPaused);
+                Assert.True(card.IsEffectivelyVisible);
+                Assert.Equal(LanguageService.Get("Launcher.Resume"), vm.PreDownloadButtonText);
+                foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+                {
+                    window.RequestedThemeVariant = theme;
+                    window.UpdateLayout();
+                    Assert.False(launch.IsEffectivelyEnabled);
+                    Assert.Equal(1, launch.Opacity);
+                    var labels = launch.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
+                    Assert.Contains(labels, t => t.Text == LanguageService.Get(key));
+                    Assert.Contains(labels, t => t.Text == "v3.8.0");
+                    Assert.All(labels, t => Assert.Equal(idleTextColor, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(t.Foreground).Color));
+                }
+            }
 
             // 退出游戏自动恢复，然后完成预下载:卡片收起、不自动安装。
             monitor.RaiseStateForTesting(GameSessionState.Idle);
             Dispatcher.UIThread.RunJobs();
             Assert.False(engine.IsPaused);
+            Assert.True(launch.IsEffectivelyEnabled);
+            Assert.Equal(LanguageService.Get("Launcher.Launch"), launch.Content);
             updater.Done.SetResult();
             await Task.Delay(200);
             Dispatcher.UIThread.RunJobs();

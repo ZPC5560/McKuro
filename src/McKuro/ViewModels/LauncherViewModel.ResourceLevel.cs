@@ -233,7 +233,7 @@ public sealed partial class LauncherViewModel
 
     /// <summary>
     /// 等级显示名(启动页用):只显示「高清」这样的纯名称,不带 (hd) 后缀 —— 与官方启动器
-    /// 的胶囊/卡片一致。设置页的下拉仍用带后缀的完整名以便区分参数取值。
+    /// 的胶囊/卡片一致。
     /// </summary>
     private static string LevelDisplayName(GameResourceLevel level) => level switch
     {

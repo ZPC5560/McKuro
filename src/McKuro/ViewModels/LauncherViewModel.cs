@@ -74,7 +74,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             _assigningTransient = false;
         }
         _isStatusTransient = true;
-        StartTransientStatusTimer();
+        if (!IsDownloading) StartTransientStatusTimer();
     }
 
     /// <summary>启动(或重置)自动清除计时器:到期后清空状态栏。</summary>
@@ -267,6 +267,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowPredownloadCompleted));
         // 下载中隐藏左下状态栏(进度卡已表达同样的信息)。
         OnPropertyChanged(nameof(ShowStatusBar));
+        // 安装后的复查可能耗时，完成提示从实际可见时开始计时。
+        if (!value && _isStatusTransient) StartTransientStatusTimer();
         // 下载/安装期间隐藏资源等级小按钮/面板/画质包面板(与进度卡同列,避免重叠)
         OnPropertyChanged(nameof(ShowResourceLevelPill));
         OnPropertyChanged(nameof(ShowResourceLevelPanel));
@@ -371,14 +373,13 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             var (success, message) = await _gameUpdater
                 .TopUpOptionalResourcesAsync(ServerType, progress);
-            StatusText = success
-                ? (message ?? LanguageService.Format("Launcher.TopUpDone", ""))
-                : (message ?? LanguageService.Format("Launcher.TopUpFailed"));
             if (success)
             {
+                SetTransientStatus(message ?? LanguageService.Get("Launcher.TopUpDone"));
                 // 补完后重新检测:齐全了就把入口收起来。
                 await RefreshTopUpStateAsync();
             }
+            else StatusText = message ?? LanguageService.Get("Launcher.TopUpFailed");
         }
         catch (Exception ex)
         {
@@ -1513,8 +1514,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // 「已是最新」/「发现新版本」都只在**用户主动检查**时才刷状态栏:
             // 自动检查(进页/切目录/装完)不打扰 —— 进页就弹一句"游戏已是最新"再消失,
             // 是用户明确反馈的扰民行为。自动检查的结论已经有常驻出口(标题卡/按钮/版本号)。
-            // 主动检查时:「发现新版本」留着提醒(需要用户处理),「已是最新」自动消失
-            // (没有后续动作;无更新时标题卡整张隐藏,消失后页面回到干净状态)。
+            // 主动检查只短暂反馈，更新入口仍在版本卡片上。
             // 自动和手动检查都必须暴露权限问题,不能被「已是最新」覆盖或提示用户重复下载。
             if (result.PredownloadSyncError is { Length: > 0 } syncError)
             {
@@ -1524,7 +1524,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             {
                 if (result.HasUpdate)
                 {
-                    StatusText = LanguageService.Format("Launcher.UpdateAvailable");
+                    SetTransientStatus(LanguageService.Get("Launcher.UpdateAvailable"));
                 }
                 else if (result.PredownloadCompleted)
                 {
@@ -1634,7 +1634,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 PredownloadCompleted = true;
                 HasPredownload = false;
                 PredownloadStateText = LanguageService.Format("Launcher.PredownloadDoneHint");
-                StatusText = LanguageService.Format("Launcher.PredownloadDone");
+                SetTransientStatus(LanguageService.Get("Launcher.PredownloadDone"));
             }
             else
             {
@@ -1781,9 +1781,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
         try
         {
             var (success, message) = await _gameUpdater.InstallAsync(ServerType, progress, ct: default, spec: spec);
-            StatusText = success ? (message ?? LanguageService.Format("Launcher.InstallDone")) : (message ?? LanguageService.Format("Launcher.InstallFailed"));
             if (success)
             {
+                SetTransientStatus(message ?? LanguageService.Get("Launcher.InstallDone"));
                 RefreshState();
                 // 装完重新评估「补全资源」入口:本次若选了精简,入口应当出现。
                 await RefreshTopUpStateAsync();
@@ -1793,6 +1793,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 // 会让目录比清单大出几十 GB,发现"明显有过大残留"时弹窗问用户是否删除。
                 await CheckResidueAfterInstallAsync();
             }
+            else StatusText = message ?? LanguageService.Get("Launcher.InstallFailed");
         }
         catch (Exception ex)
         {
@@ -1899,15 +1900,16 @@ public sealed partial class LauncherViewModel : ViewModelBase
             var skip = new HashSet<string>(s.SkipVerifyFiles, StringComparer.OrdinalIgnoreCase);
             var (success, message) = await _gameUpdater.RepairGameAsync(
                 ServerType, skip, s.AutoSkipVerifyDelete, progress);
-            StatusText = message ?? (success ? LanguageService.Format("Launcher.RepairDone") : LanguageService.Format("Launcher.RepairFailed"));
             if (success)
             {
+                SetTransientStatus(message ?? LanguageService.Get("Launcher.RepairDone"));
                 RefreshState();
                 // 同安装:IsDownloading 仍为 true,收尾复查绕过操作门
                 await CheckUpdateAfterOperationAsync();
                 // 修复同样是"反复下载"的高发场景(每次修复都会给被替换文件再留一份备份)
                 await CheckResidueAfterInstallAsync();
             }
+            else StatusText = message ?? LanguageService.Get("Launcher.RepairFailed");
         }
         catch (Exception ex)
         {
@@ -2130,9 +2132,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             return;
         }
 
-        // 进程监控:点击启动 → 「启动中」;进程持续存活满 20 秒 → 「游戏中」;进程消失回「启动游戏」
-        // (状态栏文案由 OnGameSessionStateChanged 按会话状态机驱动,无需在此写汇报)
-        GameMonitor.BeginLaunch(BuildGameProcessNames());
+        GameMonitor.BeginLaunch(BuildGameProcessNames(), AppServices.Paths.GameRootDir);
 
         // 对齐 Haiyu 的"启动后可关闭主界面":可选最小化主窗口(任务栏 / 系统托盘)
         if (AppServices.Settings.Current.MinimizeOnLaunch
@@ -2192,7 +2192,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         NotifyDownloadPausedChanged();
     }
 
-    /// <summary>游戏会话状态变化:驱动启动按钮文案与状态文本。</summary>
+    /// <summary>会话状态只在启动按钮显示，保留左下角给操作结果和错误。</summary>
     internal void OnGameSessionStateChanged(GameSessionState state)
     {
         if (state == GameSessionState.Idle)
@@ -2212,6 +2212,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             GameSessionState.Launching => LanguageService.Format("Launcher.StateLaunching"),
             GameSessionState.InGame => LanguageService.Format("Launcher.StateInGame"),
+            GameSessionState.Restarting => LanguageService.Get("Launcher.StateRestarting"),
             _ => LanguageService.Format("Launcher.Launch"),
         };
         UpdateLaunchButtonEnabled();
@@ -2219,12 +2220,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 画质包管理入口永远停在构造时的可用性(M34)
         OnPropertyChanged(nameof(CanForceExitGame));
         OnPropertyChanged(nameof(HasDeletablePacks));
-        StatusText = state switch
-        {
-            GameSessionState.Launching => LanguageService.Format("Launcher.StateLaunchingStatus"),
-            GameSessionState.InGame => LanguageService.Format("Launcher.StateInGameStatus", GameProcessMonitor.DefaultInGameWindow.TotalSeconds),
-            _ => StatusText, // 空闲文案由 SessionEnded 设置
-        };
+        if (state == GameSessionState.Launching) StatusText = "";
     }
 
     /// <summary>
@@ -2251,11 +2247,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </summary>
     private void OnGameSessionEnded(GameSessionEndReason reason)
     {
-        if (reason == GameSessionEndReason.Failed)
+        if (reason is GameSessionEndReason.Failed or GameSessionEndReason.RestartFailed)
         {
             // 启动失败要**常驻**:用户需要知道"刚才没启动起来"以及原因,
             // 自动消失就等于什么都没说(与「游戏已退出」性质不同 —— 后者是正常结束、无后续动作)。
-            StatusText = LanguageService.Format("Launcher.LaunchProcessDied");
+            StatusText = LanguageService.Get(reason == GameSessionEndReason.RestartFailed
+                ? "Launcher.RestartFailed" : "Launcher.LaunchProcessDied");
             ShowMainWindowFromHidden();
             return;
         }

@@ -170,8 +170,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         if (ServerTypes.Count > 0) UpdateServerTypeText();
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(IsWavesSelected));
-        OnPropertyChanged(nameof(ShowPackageTypeStatus));
-        OnPropertyChanged(nameof(ShowPackageTypeOptions));
         OnPropertyChanged(nameof(GameContextTitle));
         OnPropertyChanged(nameof(ArgsPlaceholder));
         OnPropertyChanged(nameof(RepairPlaceholder));
@@ -299,46 +297,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _ = AppServices.Settings.SaveAsync();
     }
 
-    /// <summary>
-    /// 资源等级选项(极致 / 高清 / 流畅,对应官方启动器「选择资源等级」)。
-    /// 顺序必须与 <see cref="ResourceLevelIndex"/> 的索引语义一致。
-    /// </summary>
-    public ObservableCollection<string> ResourceLevels { get; } =
-    [
-        LanguageService.Format("Launch.ResourceLevel.Ultra"),
-        LanguageService.Format("Launch.ResourceLevel.High"),
-        LanguageService.Format("Launch.ResourceLevel.Smooth"),
-    ];
-
-    /// <summary>资源等级:0=极致(uhd),1=高清(hd,官方默认),2=流畅(sd)。</summary>
-    [ObservableProperty]
-    private int _resourceLevelIndex = 1;
-
-    /// <summary>从配置重新同步画质下拉时为 true:此时不回写配置(只是显示跟上,不是用户改了)。</summary>
-    private bool _syncingResourceLevel;
-
-    /// <summary>
-    /// 配置里的资源等级 → 下拉索引。
-    /// 空 = 未设置(旧配置/首次运行):按游戏目录里已装的资源包探测,探测不到则官方默认 hd。
-    /// </summary>
-    private static int ResourceLevelIndexFromSettings(AppSettings s)
-    {
-        var effectiveLevel = string.IsNullOrWhiteSpace(s.ResourceLevel)
-            ? LaunchArguments.DetectInstalledResourceLevel(s.GameRootDir) ?? LaunchArguments.DefaultResourceLevel
-            : s.ResourceLevel;
-        return LaunchArguments.FromValue(effectiveLevel) switch
-        {
-            GameResourceLevel.Ultra => 0,
-            GameResourceLevel.Smooth => 2,
-            _ => 1,
-        };
-    }
-
-    /// <summary>
-    /// 导航到设置页时调用:画质可能已在启动器页/ResourceLevelService 里改过(它们直接写
-    /// <c>Settings.Current.ResourceLevel</c>),而本 VM 只在构造时读过一次 —— 进页时重新同步显示(M37)。
-    /// <para>需要由 MainWindowViewModel.NavigateTo 在切到设置页时调用。</para>
-    /// </summary>
     public override void OnNavigatedTo()
     {
         ApplyGlobalGame(_selectedGame);
@@ -347,37 +305,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         // 不必常驻轮询(单次枚举最多几百个文件 + 几次 syscall)。
         RefreshUpdateCacheInfo();
         RefreshLogInfo();
-
-        var index = ResourceLevelIndexFromSettings(AppServices.Settings.Current);
-        if (index == ResourceLevelIndex)
-        {
-            return;
-        }
-        _syncingResourceLevel = true;
-        try
-        {
-            ResourceLevelIndex = index;
-        }
-        finally
-        {
-            _syncingResourceLevel = false;
-        }
-    }
-
-    /// <summary>资源等级即时保存(改动即生效,无需点保存)。</summary>
-    partial void OnResourceLevelIndexChanged(int value)
-    {
-        if (_syncingResourceLevel)
-        {
-            return;
-        }
-        AppServices.Settings.Current.ResourceLevel = value switch
-        {
-            0 => "uhd",
-            2 => "sd",
-            _ => "hd",
-        };
-        AppServices.Settings.Save();
     }
 
     [ObservableProperty]
@@ -1702,7 +1629,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _customLauncherEnabled = s.CustomLauncherEnabled;
         _customLauncherPath = s.CustomLauncherPath;
         _customLauncherArguments = s.CustomLauncherArguments;
-        _resourceLevelIndex = ResourceLevelIndexFromSettings(s);
         _minimizeOnLaunch = s.MinimizeOnLaunch;
         _minimizeLocationIndex = s.MinimizeLocationOnLaunch == "Tray" ? 1 : 0;
         _afterGameExitIndex = s.AfterGameExitAction switch
@@ -1763,7 +1689,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         BuildCategories();
         OfficialInstalledGames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(VisibleOfficialGames));
         InitializeOfficialLauncherState();
-        InitializePackageTypeState();
         ApplyGlobalGame(_selectedGame);
     }
 
@@ -1988,7 +1913,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>
     /// 只写回跳过校验列表并保存。
     /// <para>
-    /// 旧实现调用全量 Save(),把本 VM 构造时的整份快照(含 ResourceLevelIndex)写回配置,
+    /// 旧实现调用全量 Save(),把本 VM 构造时的整份快照写回配置,
     /// 撤销启动器页之后选择的画质,下次以错误的 -krqlv 启动(M37)。
     /// 其它设置项改动时都已即时保存,这里不需要也不应该再写别的字段。
     /// </para>

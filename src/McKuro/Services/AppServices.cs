@@ -103,7 +103,7 @@ public static class AppServices
     /// 游戏进程监控(启动中 → 20 秒稳定 → 游戏中 → 退出回空闲)。
     /// 全局单例:LauncherViewModel 订阅状态驱动启动按钮文案,游戏结束动作(保持原样/显示主窗口/退出)也由该事件驱动。
     /// </summary>
-    public static GameProcessMonitor GameMonitor { get; } = new();
+    public static GameProcessMonitor GameMonitor { get; } = new(pollInterval: TimeSpan.FromSeconds(1));
     /// <summary>战双进程会话监控（PGR.exe，独立于鸣潮 GameMonitor，避免互相抢占状态）。</summary>
     public static GameProcessMonitor PunishMonitor { get; } = new();
 

@@ -100,13 +100,21 @@ public sealed class DesktopMotionTests
             Assert.True(Assert.IsType<PageMotion>(tabs.PageTransition).Compact);
             pages.Content = second;
             window.UpdateLayout();
+            Assert.False(first.IsEffectivelyVisible);
+            Assert.True(second.IsEffectivelyVisible);
             await Until(() => second.GetVisualParent() is { Opacity: > 0 and < 1 });
-            Assert.True(second.GetVisualParent()!.RenderTransform!.Value.M32 > 0);
+            Assert.False(first.IsEffectivelyVisible);
+            Assert.True(second.GetVisualParent()!.Opacity >= 0.95);
+            Assert.True(second.GetVisualParent()!.RenderTransform!.Value.M32 is > 0 and <= 4);
             Assert.False(Assert.IsAssignableFrom<InputElement>(first.GetVisualParent()).IsHitTestVisible);
             pages.Content = first;
             window.UpdateLayout();
+            Assert.False(second.IsEffectivelyVisible);
+            Assert.True(first.IsEffectivelyVisible);
             pages.Content = third;
             window.UpdateLayout();
+            Assert.False(first.IsEffectivelyVisible);
+            Assert.True(third.IsEffectivelyVisible);
             await Until(() => third.IsEffectivelyVisible && third.GetVisualParent() is { Opacity: 1 }
                 && !second.IsAttachedToVisualTree() && !first.IsAttachedToVisualTree());
             Assert.True(third.GetVisualParent()!.RenderTransform?.Value.IsIdentity != false);

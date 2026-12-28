@@ -84,7 +84,37 @@ public partial class MainWindow : Window
         ShellGrid.LayoutUpdated += OnShellLayoutProbe;
         InitImmersiveUi();
         HookGameSessionMemoryRelease();
+        AppServices.GameMonitor.StateChanged += OnGameRestartStateChanged;
+        Closed += (_, _) =>
+        {
+            AppServices.GameMonitor.StateChanged -= OnGameRestartStateChanged;
+            _restartWindow?.Close();
+            _restartWindow = null;
+        };
         HookIdleWorkingSetTrim();
+    }
+
+    private Views.GameRestartWindow? _restartWindow;
+
+    private void OnGameRestartStateChanged(GameSessionState state)
+    {
+        if (state == GameSessionState.Restarting)
+        {
+            // 主窗口可能已最小化或隐藏到托盘，通知不指定窗口所有者，也不激活主窗口。
+            if (_restartWindow is not null) return;
+            var notice = new Views.GameRestartWindow { RequestedThemeVariant = ActualThemeVariant };
+            _restartWindow = notice;
+            notice.Closed += (_, _) =>
+            {
+                if (_restartWindow == notice) _restartWindow = null;
+            };
+            notice.ShowNotification(_motionEnabled);
+        }
+        else
+        {
+            _restartWindow?.Dismiss();
+            _restartWindow = null;
+        }
     }
 
     /// <summary>

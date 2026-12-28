@@ -96,7 +96,21 @@
             <Setter Property="Opacity" Value="0.16" />
         </Style>
         <Style Selector="Button.launcherPlay:disabled">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Button#LaunchGameButton:disabled /template/ Canvas">
             <Setter Property="Opacity" Value="0.62" />
+        </Style>
+        <!-- 禁用时沿用鸣潮按钮的深色前景，避免 Semi 将金色底上的文字改为浅色。 -->
+        <Style Selector="Button#LaunchGameButton:disabled /template/ TextBlock">
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}, x:DataType=Button}" />
+        </Style>
+        <Style Selector="Button.launcherPlay.punish:disabled">
+            <Setter Property="BorderBrush" Value="#A64752" />
+        </Style>
+        <!-- Semi 的禁用文字色会覆盖模板前景色，战双深色底上保留浅色标题和版本号。 -->
+        <Style Selector="Button.launcherPlay.punish:disabled /template/ TextBlock">
+            <Setter Property="Foreground" Value="#E6EBF4" />
         </Style>
         <Style Selector="Button.launcherInstall:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.launcherInstall:pointerover">
             <Setter Property="Opacity" Value="1" />
@@ -942,7 +956,7 @@
                         <Button x:Name="PunishStopButton" Content="{loc:Localize Key=Launcher.Punish.Stop}" Classes="launcherInstall"
                                 IsVisible="{Binding Punish.ShowStop}" Command="{Binding Punish.StopInstallCommand}" />
                     </StackPanel>
-                    <Button x:Name="PunishLaunchButton" Classes="launcherPlay punish" Tag="{Binding Punish.InstalledVersion}" Content="{loc:Localize Key=Launcher.Launch}"
+                    <Button x:Name="PunishLaunchButton" Classes="launcherPlay punish" Tag="{Binding Punish.InstalledVersion}" Content="{Binding Punish.LaunchButtonText}"
                             IsEnabled="{Binding Punish.CanLaunchPunish}" Command="{Binding Punish.LaunchPunishCommand}">
                         <Button.IsVisible>
                             <MultiBinding Converter="{x:Static conv:BoolConverters.And}">

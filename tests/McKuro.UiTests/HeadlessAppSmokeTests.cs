@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
@@ -347,6 +348,43 @@ public sealed class HeadlessAppSmokeTests
         {
             (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName) = original;
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PatchRestart_OnlyShowsOneDesktopNotice_AndDismissesWhenGameReturns()
+    {
+        EnsureServicesInitialized();
+        var notices = new List<GameRestartWindow>();
+        using var opened = Window.WindowOpenedEvent.AddClassHandler<GameRestartWindow>((notice, _) => notices.Add(notice));
+        var shell = new MainWindow();
+        var monitor = AppServices.GameMonitor;
+        try
+        {
+            shell.Show();
+            shell.Hide();
+            monitor.RaiseStateForTesting(GameSessionState.InGame);
+            monitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.Empty(notices);
+            monitor.RaiseStateForTesting(GameSessionState.Restarting);
+            monitor.RaiseStateForTesting(GameSessionState.Restarting);
+            Dispatcher.UIThread.RunJobs();
+            var notice = Assert.Single(notices);
+            Assert.True(notice.IsVisible);
+            Assert.False(shell.IsVisible);
+            Assert.False(notice.ShowActivated);
+            Assert.False(notice.ShowInTaskbar);
+            Assert.True(notice.Topmost);
+            Assert.Contains(notice.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == LanguageService.Get("Launcher.PatchRestarting"));
+            monitor.RaiseStateForTesting(GameSessionState.InGame);
+            for (var i = 0; i < 30 && notice.IsVisible; i++) await Task.Delay(20);
+            Assert.False(notice.IsVisible);
+            Assert.False(shell.IsVisible);
+        }
+        finally
+        {
+            monitor.RaiseStateForTesting(GameSessionState.Idle);
+            shell.Close();
         }
     }
 

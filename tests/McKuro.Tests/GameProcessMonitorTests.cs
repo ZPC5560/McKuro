@@ -161,6 +161,73 @@ public sealed class GameProcessMonitorTests
         Assert.Equal(GameSessionState.Idle, states[^1]);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(30)]
+    public void PatchRestart_KeepsSessionUntilMarkerClearsAndProcessReturns(int seconds)
+    {
+        var (monitor, clock, probe) = Create();
+        var root = Directory.CreateTempSubdirectory("mckuro-restart-");
+        var marker = Path.Combine(root.CreateSubdirectory("Client/Saved").FullName, "KRLauncherGameRestarting.lock");
+        var reasons = new List<GameSessionEndReason>();
+        monitor.SessionEnded += reasons.Add;
+        try
+        {
+            monitor.BeginLaunch(_names, root.FullName);
+            probe.Alive = true;
+            clock.Advance(TimeSpan.FromSeconds(seconds));
+            monitor.Tick();
+            File.WriteAllText(marker, "");
+            monitor.Tick();
+            Assert.Equal(GameSessionState.Restarting, monitor.State);
+            probe.Alive = false;
+            clock.Advance(TimeSpan.FromSeconds(25));
+            monitor.Tick();
+            File.Delete(marker);
+            monitor.Tick();
+            Assert.Equal(GameSessionState.Restarting, monitor.State);
+            probe.Alive = true;
+            monitor.Tick();
+            Assert.Equal(GameSessionState.InGame, monitor.State);
+            Assert.Empty(reasons);
+            probe.Alive = false;
+            monitor.Tick();
+            monitor.Tick();
+            Assert.Equal([GameSessionEndReason.Finished], reasons);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void OldLock_IgnoredUntilRecreated_RestartTimeoutIsNotNormalExit()
+    {
+        var (monitor, clock, probe) = Create(TimeSpan.Zero);
+        var root = Directory.CreateTempSubdirectory("mckuro-restart-");
+        var marker = Path.Combine(root.CreateSubdirectory("Client/Saved").FullName, "KRLauncherGameRestarting.lock");
+        var reasons = new List<GameSessionEndReason>();
+        monitor.SessionEnded += reasons.Add;
+        try
+        {
+            File.WriteAllText(marker, "");
+            monitor.BeginLaunch(_names, root.FullName);
+            probe.Alive = true;
+            monitor.Tick();
+            Assert.Equal(GameSessionState.InGame, monitor.State);
+            File.Delete(marker);
+            monitor.Tick();
+            File.WriteAllText(marker, "");
+            probe.Alive = false;
+            monitor.Tick();
+            Assert.Equal(GameSessionState.Restarting, monitor.State);
+            clock.Advance(TimeSpan.FromMinutes(2));
+            monitor.Tick();
+            Assert.Equal(GameSessionState.Idle, monitor.State);
+            Assert.Equal([GameSessionEndReason.RestartFailed], reasons);
+            Assert.True(File.Exists(marker));
+        }
+        finally { root.Delete(true); }
+    }
+
     private sealed class ManualClock
     {
         public DateTime Now { get; private set; } = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
