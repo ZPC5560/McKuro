@@ -1,6 +1,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using McKuro.Core.Services.Game;
 
 namespace McKuro.ViewModels;
+
+/// <summary>由主窗口在选中游戏改变时统一通知。页面只负责自己的数据及在途请求。</summary>
+internal interface IGamePage
+{
+    void ApplyGlobalGame(KuroGame game);
+}
 
 /// <summary>ViewModel 基类。</summary>
 public abstract class ViewModelBase : ObservableObject

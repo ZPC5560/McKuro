@@ -103,7 +103,7 @@ public sealed record WikiLinkItem(string Name, string Url, string Description);
 ///    按游戏打开对应的库街区帖子;
 /// ③ 启动器公告组件(活动/公告/新闻三页签,gamestarter information 接口,Haiyu 同源),点击跳转 jumpUrl。
 /// </summary>
-public sealed partial class WikiViewModel : ViewModelBase
+public sealed partial class WikiViewModel : ViewModelBase, IGamePage
 {
     private KuroGame _selectedGame = KuroGame.Waves;
     private bool _pageActive;

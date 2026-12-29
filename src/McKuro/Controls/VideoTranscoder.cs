@@ -69,7 +69,7 @@ internal static class VideoTranscoder
                 try
                 {
                     // 排队期间游戏可能已启动:让出 CPU,下次会话再转
-                    if (AppServices.GameMonitor.State != GameSessionState.Idle || VideoCache.IsUsable(targetPath))
+                    if (AppServices.IsGameSessionActive || VideoCache.IsUsable(targetPath))
                     {
                         return;
                     }

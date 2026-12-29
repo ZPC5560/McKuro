@@ -166,6 +166,19 @@ public class PredownloadCompletionTests : IDisposable
         Assert.Null(FindStaging(updater, "..", GameServerType.Official, "2.0.0"));
     }
 
+    [Fact]
+    public async Task Migration_UsesRequestedRootEvenIfTheSelectionHasChanged()
+    {
+        var updater = CreateUpdater();
+        WriteLegacyMeta("2.1.0", "2.0.0", GameServerType.Official, completed: true);
+        var original = Path.Combine(_tmpDir, "original");
+
+        await updater.MigrateLegacyPredownloadAsync(original);
+
+        Assert.True(File.Exists(Path.Combine(original, GamePathResolver.DiffDataDirName, "2.1.0", "predownload.json")));
+        Assert.False(Directory.Exists(Path.Combine(_gameRoot, GamePathResolver.DiffDataDirName)));
+    }
+
     /// <summary>[过渡代码] 没有旧数据时迁移是空操作,不创建 DiffData。</summary>
     [Fact]
     public async Task Migration_Without_Legacy_Data_Is_Noop()
@@ -224,10 +237,10 @@ public class PredownloadCompletionTests : IDisposable
             JsonSerializer.Serialize(meta, GameMetaJsonContext.Default.PreDownloadMeta));
     }
 
-    private static string? FindStaging(GameUpdater updater, string version, GameServerType serverType, string? sourceVersion)
+    private string? FindStaging(GameUpdater updater, string version, GameServerType serverType, string? sourceVersion)
     {
         var method = typeof(GameUpdater).GetMethod("FindStaging",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        return method.Invoke(updater, [version, serverType, sourceVersion]) as string;
+        return method.Invoke(updater, [new GamePathResolver(() => _gameRoot), version, serverType, sourceVersion]) as string;
     }
 }

@@ -1,0 +1,146 @@
+{
+	"Version": 3,
+	"Parameters": [
+		{
+			"Id": "ParamAngleX",
+			"GroupId": "",
+			"Name": "AngleX"
+		},
+		{
+			"Id": "ParamAngleY",
+			"GroupId": "",
+			"Name": "AngleY"
+		},
+		{
+			"Id": "ParamAngleZ",
+			"GroupId": "",
+			"Name": "AngleZ"
+		},
+		{
+			"Id": "ParamBodyAngleX",
+			"GroupId": "",
+			"Name": "BodyAngleX"
+		},
+		{
+			"Id": "ParamBreath",
+			"GroupId": "",
+			"Name": "Breath"
+		},
+		{
+			"Id": "ParamHairFront",
+			"GroupId": "",
+			"Name": "HairFront"
+		},
+		{
+			"Id": "ParamEyeLOpen",
+			"GroupId": "",
+			"Name": "EyeLOpen"
+		},
+		{
+			"Id": "ParamEyeROpen",
+			"GroupId": "",
+			"Name": "EyeROpen"
+		},
+		{
+			"Id": "ParamEyeBallX",
+			"GroupId": "",
+			"Name": "EyeBallX"
+		},
+		{
+			"Id": "ParamMouthForm",
+			"GroupId": "",
+			"Name": "MouthForm"
+		},
+		{
+			"Id": "ParamPaw",
+			"GroupId": "",
+			"Name": "Paw"
+		},
+		{
+			"Id": "ParamEar",
+			"GroupId": "",
+			"Name": "Ear"
+		},
+		{
+			"Id": "ParamTail",
+			"GroupId": "",
+			"Name": "Tail"
+		}
+	],
+	"ParameterGroups": [],
+	"Parts": [],
+	"Drawables": [
+		{
+			"Id": "ArtMeshEyeR",
+			"Name": "EyeR"
+		},
+		{
+			"Id": "ArtMeshEyeL",
+			"Name": "EyeL"
+		},
+		{
+			"Id": "ArtMeshArm",
+			"Name": "Arm"
+		},
+		{
+			"Id": "ArtMeshBell",
+			"Name": "Bell"
+		},
+		{
+			"Id": "ArtMeshBelt",
+			"Name": "Belt"
+		},
+		{
+			"Id": "ArtMeshBodice",
+			"Name": "Bodice"
+		},
+		{
+			"Id": "ArtMeshBootL",
+			"Name": "BootL"
+		},
+		{
+			"Id": "ArtMeshBootR",
+			"Name": "BootR"
+		},
+		{
+			"Id": "ArtMeshEarL",
+			"Name": "EarL"
+		},
+		{
+			"Id": "ArtMeshEarR",
+			"Name": "EarR"
+		},
+		{
+			"Id": "ArtMeshHair",
+			"Name": "Hair"
+		},
+		{
+			"Id": "ArtMeshHead",
+			"Name": "Head"
+		},
+		{
+			"Id": "ArtMeshPaw",
+			"Name": "Paw"
+		},
+		{
+			"Id": "ArtMeshRibbon",
+			"Name": "Ribbon"
+		},
+		{
+			"Id": "ArtMeshSmile",
+			"Name": "Smile"
+		},
+		{
+			"Id": "ArtMeshTailArc",
+			"Name": "TailArc"
+		},
+		{
+			"Id": "ArtMeshTailRoot",
+			"Name": "TailRoot"
+		},
+		{
+			"Id": "ArtMeshTailTip",
+			"Name": "TailTip"
+		}
+	]
+}

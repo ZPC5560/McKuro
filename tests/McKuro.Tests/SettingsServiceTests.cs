@@ -1,7 +1,11 @@
+using McKuro.Core.Infrastructure;
 using McKuro.Core.Models.Roles;
 using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Roles;
 using McKuro.Core.Services.Settings;
+using McKuro.Examples;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -53,6 +57,55 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(1, loaded.Current.SelectedGame);
         Assert.Equal(@"C:\Waves", loaded.Current.ForGame(KuroGame.Waves).GameRootDir);
         Assert.Equal(@"C:\PGR", loaded.Current.ForGame(KuroGame.Punish).GameRootDir);
+    }
+
+    [Theory]
+    [InlineData("\"ModuleGames\":null", "ModuleGames")]
+    [InlineData("\"ModuleGames\":{\"42\":null}", "ModuleGames[42]")]
+    [InlineData("\"ModuleGames\":{\"42\":{\"Accounts\":null,\"CurrentUserId\":\"123\"}}", "ModuleGames[42].Accounts")]
+    [InlineData("\"ModuleGames\":{\"42\":{\"Accounts\":[null]}}", "ModuleGames[42].Accounts[0]")]
+    [InlineData("\"CloudAccounts\":null", "CloudAccounts")]
+    [InlineData("\"CloudAccounts\":[null]", "CloudAccounts[0]")]
+    public void NullAccountData_IsDiagnosedAndBackedUpWithoutResettingOtherGames(string field, string location)
+    {
+        var json = $$"""{"GameRootDir":"/waves","KuroAccounts":[{"UserId":"waves"}],{{field}}}""";
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), json);
+        var catalog = new GameCatalog([.. GameCatalog.Default.Games, new NextGameModule().Profile]);
+        using (var provider = new FileLoggerProvider(_dir))
+        using (var logs = LoggerFactory.Create(builder => builder.AddProvider(provider)))
+        {
+            var store = new SettingsService(_dir, logs.CreateLogger<SettingsService>(), catalog);
+            store.Reload();
+            var accounts = new KuroAccountService(store).ForManagement(NextGameModule.Id);
+            Assert.Null(accounts.Current);
+            Assert.Empty(accounts.GetAccounts());
+            Assert.Empty(store.Current.CloudAccounts);
+            Assert.Equal("/waves", store.Current.GameRootDir);
+            Assert.Equal("waves", Assert.Single(store.Current.KuroAccounts).UserId);
+            store.Save();
+        }
+        Assert.Equal(json, File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "settings.json.corrupt-*"))));
+        Assert.Contains(location, File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "*.log", SearchOption.AllDirectories))));
+    }
+
+    [Fact]
+    public void NullEntries_KeepValidAccountsInTheSameListAndLegacyMigration()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), """
+            {
+                "KuroAccounts": [null, {"UserId":"waves"}],
+                "CloudAccounts": [null, {"Phone":null,"Name":"cloud"}, {"Name":null,"Phone":"123"}],
+                "ModuleGames": {"17":null, "42":{"GameRootDir":"/module","Accounts":[{"UserId":"next"},null]}}
+            }
+            """);
+        var catalog = new GameCatalog([.. GameCatalog.Default.Games, new NextGameModule().Profile]);
+        var store = new SettingsService(_dir, catalog: catalog);
+        Assert.Equal("waves", Assert.Single(store.Current.KuroAccounts).UserId);
+        Assert.Equal(new[] { "cloud", "123" }, store.Current.CloudAccounts.Select(a => a.Id));
+        Assert.Equal("/module", store.Current.ForGame(NextGameModule.Id).GameRootDir);
+        var accounts = new KuroAccountService(store).ForManagement(NextGameModule.Id);
+        Assert.Equal("next", Assert.Single(accounts.GetAccounts()).UserId);
+        Assert.Single(Directory.GetFiles(_dir, "settings.json.corrupt-*"));
     }
 
     [Fact]

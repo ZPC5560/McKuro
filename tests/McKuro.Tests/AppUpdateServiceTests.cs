@@ -396,38 +396,42 @@ public class AppUpdateServiceTests
         : // Linux 无自动更新资产:给一个 Windows 资产,断言在这种平台上前提不成立,直接跳过
           $"McKuro-win-x64-{version}.zip";
 
-    /// <summary>
-    /// API 通道:Release 正文按界面语言解析成结构化的更新日志。
-    /// 中文界面拿中文条目、英文界面拿英文条目 —— 这是「更新检测自动带出对应语言更新日志」的核心回归。
-    /// </summary>
-    [Theory]
-    [InlineData("zh-Hans", "新增更新日志展示")]
-    [InlineData("en-US", "Show release notes on update")]
-    public async Task Check_Via_Api_Returns_ReleaseNotes_InInterfaceLanguage(string language, string expected)
+    [Collection(LauncherPredownloadCollection.Name)]
+    public sealed class InterfaceLanguageTests
     {
-        var previous = McKuro.Core.Services.CoreStrings.CurrentLanguage;
-        McKuro.Core.Services.CoreStrings.CurrentLanguage = language;
-        try
+        /// <summary>
+        /// API 通道:Release 正文按界面语言解析成结构化的更新日志。
+        /// 中文界面拿中文条目、英文界面拿英文条目 —— 这是「更新检测自动带出对应语言更新日志」的核心回归。
+        /// </summary>
+        [Theory]
+        [InlineData("zh-Hans", "新增更新日志展示")]
+        [InlineData("en-US", "Show release notes on update")]
+        public async Task Check_Via_Api_Returns_ReleaseNotes_InInterfaceLanguage(string language, string expected)
         {
-            var asset = PlatformAsset("9.9.9");
-            var service = new AppUpdateService(
-                new HttpClient(new StaticJsonHandler(CannedReleaseJsonWithNotes("v9.9.9", asset))));
-            var info = await service.CheckAsync("owner/repo", forceRefresh: true);
-
-            // Linux 没有自动更新资产 → 不产生更新信息,该平台只验证「不炸」
-            if (info is null)
+            var previous = McKuro.Core.Services.CoreStrings.CurrentLanguage;
+            McKuro.Core.Services.CoreStrings.CurrentLanguage = language;
+            try
             {
-                return;
+                var asset = PlatformAsset("9.9.9");
+                var service = new AppUpdateService(
+                    new HttpClient(new StaticJsonHandler(CannedReleaseJsonWithNotes("v9.9.9", asset))));
+                var info = await service.CheckAsync("owner/repo", forceRefresh: true);
+
+                // Linux 没有自动更新资产 → 不产生更新信息,该平台只验证「不炸」
+                if (info is null)
+                {
+                    return;
+                }
+                Assert.False(info.Notes.IsEmpty, "检查更新应带回发布说明");
+                Assert.Contains(expected, info.Notes.Primary!.Groups[0].Items[0].Text, StringComparison.Ordinal);
+                // 双语版本两种语言都能切
+                Assert.True(info.Notes.HasBothLanguages);
+                Assert.NotNull(info.ReleaseUrl);
             }
-            Assert.False(info.Notes.IsEmpty, "检查更新应带回发布说明");
-            Assert.Contains(expected, info.Notes.Primary!.Groups[0].Items[0].Text, StringComparison.Ordinal);
-            // 双语版本两种语言都能切
-            Assert.True(info.Notes.HasBothLanguages);
-            Assert.NotNull(info.ReleaseUrl);
-        }
-        finally
-        {
-            McKuro.Core.Services.CoreStrings.CurrentLanguage = previous;
+            finally
+            {
+                McKuro.Core.Services.CoreStrings.CurrentLanguage = previous;
+            }
         }
     }
 

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using McKuro.Core.Models.Kuro;
+using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Settings;
 using McKuro.Core.Services.User;
@@ -35,8 +36,10 @@ public sealed partial class RoleSignItem : ObservableObject
 /// 签到页:游戏签到 + 自动签到设置 + 签到奖励与统计(登录已统一迁移到「账号」页)。
 /// 参考 Haiyu 的 GamerSignPage。
 /// </summary>
-public sealed partial class SignViewModel : ViewModelBase
+public sealed partial class SignViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame(game.IsPunish());
+
     [ObservableProperty]
     private bool _isLoggedIn;
 
@@ -72,43 +75,50 @@ public sealed partial class SignViewModel : ViewModelBase
     /// <summary>签到历史统计(按物品聚合,星声置顶,参照 WutheringWavesTool signHistoryListView)。</summary>
     public ObservableCollection<McKuro.Core.Models.Kuro.SignRecordItem> SignHistory { get; } = [];
 
-    private KuroGameType _game = AppServices.Settings.Current.SelectedGame == 1 ? KuroGameType.Punish : KuroGameType.Waves;
+    private KuroAccountService _accounts;
+    private readonly IKuroClient _client;
+    private bool _pageActive;
+    private KuroGameType GameType => _accounts.SelectedGame.IsPunish() ? KuroGameType.Punish : KuroGameType.Waves;
+
+    public override void SetPageActive(bool active) => _pageActive = active;
 
     internal void ApplyGlobalGame(bool punish)
     {
-        var next = punish ? KuroGameType.Punish : KuroGameType.Waves;
-        if (_game == next) return;
-        _game = next;
+        var next = punish ? KuroGame.Punish : KuroGame.Waves;
+        if (_accounts.SelectedGame == next) return;
+        _accounts = _accounts.ForManagement(next);
+        ResetAccount();
+    }
+
+    private void ResetAccount()
+    {
         _refreshGeneration++;
-        _needsReload = true;
+        _refreshingRoles = _rerunRefreshPending = IsBusy = false;
+        _needsReload = !_pageActive;
         Roles.Clear();
         SignGoods.Clear();
         SignHistory.Clear();
         TodaySignText = SignCountText = StatusText = "";
-        RefreshAccount(triggerRemote: false);
+        RefreshAccount(triggerRemote: _pageActive);
     }
 
     private bool _hasLoadedOnce;
     private bool _needsReload;
 
-    public SignViewModel()
+    public SignViewModel() : this(AppServices.KuroAccounts, AppServices.Kuro) { }
+
+    internal SignViewModel(KuroAccountService accounts, IKuroClient client)
     {
+        _accounts = accounts.ForManagement(accounts.SelectedGame);
+        _client = client;
         _autoSignEnabled = AppServices.Settings.Current.AutoSignEnabled;
         RefreshAutoRunStatusText();
         RefreshAccount(triggerRemote: false);
 
         // 账号页登录/切号/移除后自动刷新本页(与 RolesViewModel 同一消息源)
-        WeakReferenceMessenger.Default.Register<SignViewModel, RolesRefreshRequestedMessage>(this, static (recipient, _) =>
+        WeakReferenceMessenger.Default.Register<SignViewModel, RolesRefreshRequestedMessage>(this, static (recipient, message) =>
         {
-            if (recipient._hasLoadedOnce)
-            {
-                recipient.RefreshAccount(triggerRemote: true);
-            }
-            else
-            {
-                recipient._needsReload = true;
-                recipient.RefreshAccount(triggerRemote: false);
-            }
+            if (message.Game == recipient._accounts.SelectedGame) recipient.ResetAccount();
         });
     }
 
@@ -138,7 +148,7 @@ public sealed partial class SignViewModel : ViewModelBase
 
     private void RefreshAccount(bool triggerRemote = true)
     {
-        var accounts = AppServices.KuroAccounts.GetAccounts();
+        var accounts = _accounts.GetAccounts();
         IsLoggedIn = accounts.Count > 0;
         AccountText = BuildAccountText(accounts);
         OnPropertyChanged(nameof(AccountTooltipText));
@@ -181,7 +191,7 @@ public sealed partial class SignViewModel : ViewModelBase
     /// <summary>标题栏账号文案的悬停提示(多账号时逐个一行,避免限宽省略后看不全)。</summary>
     public string AccountTooltipText
         => LocalGameAccountLabel.Join(
-            AppServices.KuroAccounts.GetAccounts().Select(DescribeAccount),
+            _accounts.GetAccounts().Select(DescribeAccount),
             Environment.NewLine);
 
     // ---- 账号 → 游戏角色显示口径(与账号页三张卡片、首页账号卡片、抽卡页 player_id 同源) ----
@@ -215,7 +225,7 @@ public sealed partial class SignViewModel : ViewModelBase
     /// </summary>
     private string DescribeAccount(KuroAccount account)
     {
-        var gameRole = _game == KuroGameType.Waves && _localPlayersLoaded
+        var gameRole = GameType == KuroGameType.Waves && _localPlayersLoaded
             ? LocalGameAccountLabel.Match(_localPlayers, account.Mobile, userName: null, kuroUid: account.UserId)
             : null;
         if (gameRole is not null && LocalGameAccountLabel.Format(gameRole.RoleName, gameRole.RoleId) is { Length: > 0 } text)
@@ -228,7 +238,7 @@ public sealed partial class SignViewModel : ViewModelBase
     /// <summary>多账号时用于区分同名角色的账号标签(同样优先显示游戏角色身份)。</summary>
     private string AccountRoleLabel(KuroAccount account)
     {
-        var gameRole = _game == KuroGameType.Waves && _localPlayersLoaded
+        var gameRole = GameType == KuroGameType.Waves && _localPlayersLoaded
             ? LocalGameAccountLabel.Match(_localPlayers, account.Mobile, userName: null, kuroUid: account.UserId)
             : null;
         return gameRole is not null
@@ -259,6 +269,8 @@ public sealed partial class SignViewModel : ViewModelBase
         IsBusy = true;
         // 本轮代次:旧一轮遗留的签到状态查询(后台)据此丢弃,不覆盖新一轮的奖励格子/历史
         var generation = ++_refreshGeneration;
+        var game = GameType;
+        var owner = _accounts;
         // 取快照:传入的是设置里的实时列表,遍历中途账号页切换/退出会改动它(枚举器抛 InvalidOperationException)
         accounts = accounts.ToList();
         // 整个方法体(含 try 之前的准备步骤)都必须包在 try 内:此前 _refreshingRoles/IsBusy
@@ -268,17 +280,17 @@ public sealed partial class SignViewModel : ViewModelBase
         try
         {
             // 本地角色先于列表枚举:列表里的账号标签要用游戏昵称 · 游戏角色 UID
-            if (_game == KuroGameType.Waves) await EnsureLocalPlayersAsync();
+            if (game == KuroGameType.Waves) await EnsureLocalPlayersAsync();
             if (generation != _refreshGeneration) return;
             // 本地枚举晚于构造时,AccountText 需按其结果重算(接口账号 → 游戏角色身份)
-            var refreshedAccounts = AppServices.KuroAccounts.GetAccounts();
+            var refreshedAccounts = owner.GetAccounts();
             AccountText = BuildAccountText(refreshedAccounts);
             OnPropertyChanged(nameof(AccountTooltipText));
             Roles.Clear();
             var issues = new List<string>();
             var seenRoleIds = new HashSet<string>();
             // 签到奖励格子与历史只为一个账号填一次:当前账号在列表中则取它,否则取第一个账号
-            var currentUserId = AppServices.KuroAccounts.Current?.UserId;
+            var currentUserId = owner.Current?.UserId;
             var summaryUserId = accounts.Any(a => a.UserId == currentUserId)
                 ? currentUserId
                 : (accounts.Count > 0 ? accounts[0].UserId : null);
@@ -290,7 +302,7 @@ public sealed partial class SignViewModel : ViewModelBase
                 var label = accounts.Count > 1 ? AccountRoleLabel(account) : "";
                 try
                 {
-                    var resp = await AppServices.Kuro.GetGamerAsync(account, (int)_game);
+                    var resp = await _client.GetGamerAsync(account, (int)game);
                     if (generation != _refreshGeneration) return;
                     switch (AccountLoginStateLogic.ProbeKuroSession(resp))
                     {
@@ -298,7 +310,7 @@ public sealed partial class SignViewModel : ViewModelBase
                         {
                             // 本账号自己的角色:签到状态只拿该账号的 token 查这些角色
                             var ownItems = new List<RoleSignItem>();
-                            var roleList = resp!.Data!.Where(role => role.GameId == (int)_game && role.UserId == account.UserId);
+                            var roleList = resp!.Data!.Where(role => role.GameId == (int)game && role.UserId == account.UserId);
                             foreach (var role in roleList)
                             {
                                 // 去重兜底:同 RoleId 只保留一份(接口重复返回或并发残留不再显示两行)
@@ -308,7 +320,7 @@ public sealed partial class SignViewModel : ViewModelBase
                                 }
                                 var item = new RoleSignItem
                                 {
-                                    GameName = LanguageService.Get(_game == KuroGameType.Punish ? "Settings.GameAvailability.Punish" : "Settings.GameAvailability.Waves"),
+                                    GameName = LanguageService.Get(game == KuroGameType.Punish ? "Settings.GameAvailability.Punish" : "Settings.GameAvailability.Waves"),
                                     RoleName = role.RoleName ?? LanguageService.Format("Sign.UnknownRole"),
                                     ServerName = role.ServerName ?? "",
                                     Level = role.GameLevel,
@@ -343,6 +355,7 @@ public sealed partial class SignViewModel : ViewModelBase
                 }
                 catch (Exception)
                 {
+                    if (generation != _refreshGeneration) return;
                     issues.Add(LanguageService.Format("Sign.NetError", DescribeAccount(account)));
                 }
             }
@@ -350,7 +363,7 @@ public sealed partial class SignViewModel : ViewModelBase
             // 同步角色 ID 到设置(角色数据页自动加载依赖):只在已配置的角色不属于当前账号时,
             // 改为当前账号的第一个有效角色(不覆盖用户在角色页选定的同账号其他角色)
             var firstRoleId = currentRoleIds.FirstOrDefault();
-            if (_game == KuroGameType.Waves && !string.IsNullOrEmpty(firstRoleId)
+            if (game == KuroGameType.Waves && owner.Current?.UserId == currentUserId && !string.IsNullOrEmpty(firstRoleId)
                 && !currentRoleIds.Contains(AppServices.Settings.Current.RoleId, StringComparer.Ordinal))
             {
                 AppServices.Settings.Current.RoleId = firstRoleId;
@@ -362,13 +375,15 @@ public sealed partial class SignViewModel : ViewModelBase
         }
         finally
         {
-            _refreshingRoles = false;
-            IsBusy = false;
-            // 刷新期间收到账号变更:按最新账号列表重跑(RefreshAccount 会同步标题文案并决定刷新或清空)
-            if (_rerunRefreshPending)
+            if (generation == _refreshGeneration)
             {
-                _rerunRefreshPending = false;
-                RefreshAccount();
+                _refreshingRoles = false;
+                IsBusy = false;
+                if (_rerunRefreshPending)
+                {
+                    _rerunRefreshPending = false;
+                    RefreshAccount();
+                }
             }
         }
     }
@@ -417,10 +432,10 @@ public sealed partial class SignViewModel : ViewModelBase
         => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Account));
 
     /// <summary>刷新角色列表(鸣潮):统一走全账号刷新,避免与消息触发的新流程并发造成重复条目。</summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task RefreshRolesAsync()
     {
-        var accounts = AppServices.KuroAccounts.GetAccounts();
+        var accounts = _accounts.GetAccounts();
         if (accounts.Count == 0)
         {
             return;
@@ -449,7 +464,8 @@ public sealed partial class SignViewModel : ViewModelBase
             {
                 try
                 {
-                    var info = await AppServices.Kuro.GetSignInDataAsync(account, item.Source);
+                    var info = await _client.GetSignInDataAsync(account, item.Source);
+                    if (generation != _refreshGeneration) return;
                     bool signed = info is { Code: 200, Data.IsSigIn: true };
                     // 主角色 = 汇总账号的第一个角色(每轮只填一次奖励格子与历史)
                     bool isFirst = fillSummary && ReferenceEquals(item, items[0]);
@@ -490,7 +506,7 @@ public sealed partial class SignViewModel : ViewModelBase
                     {
                         try
                         {
-                            var record = await AppServices.Kuro.GetSignRecordAsync(account, item.Source);
+                            var record = await _client.GetSignRecordAsync(account, item.Source);
                             var aggregated = record is { Code: 200, Data: not null }
                                 ? AggregateHistory(record.Data)
                                 : null;
@@ -548,29 +564,32 @@ public sealed partial class SignViewModel : ViewModelBase
     }
 
     /// <summary>对所有角色执行游戏签到。</summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SignAllAsync()
     {
-        var account = AppServices.KuroAccounts.Current;
+        if (IsBusy) return;
+        var account = _accounts.Current;
         if (account is null)
         {
             StatusText = LanguageService.Format("Sign.LoginFirst");
             return;
         }
 
+        var generation = _refreshGeneration;
         IsBusy = true;
         try
         {
-            await AppServices.KuroSign.SignAsync([(_game, account)]);
-            await RefreshRolesAsync();
+            await AppServices.KuroSign.SignAsync([(GameType, account)]);
+            if (generation == _refreshGeneration) await RefreshRolesAsync();
         }
         catch (Exception ex)
         {
-            StatusText = LanguageService.Format("Sign.SignFailed", ex.Message);
+            if (generation == _refreshGeneration)
+                StatusText = LanguageService.Format("Sign.SignFailed", ex.Message);
         }
         finally
         {
-            IsBusy = false;
+            if (generation == _refreshGeneration) IsBusy = false;
         }
     }
 }

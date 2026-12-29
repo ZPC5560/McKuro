@@ -19,6 +19,8 @@ public sealed record GameProfile
     public required KuroGame Game { get; init; }
     public required string DisplayName { get; init; }
     public required string GameIdentity { get; init; }
+    /// <summary>可选的库街区游戏编号，与持久化编号、资源渠道编号相互独立。</summary>
+    public int? CommunityGameId { get; init; }
     public required string ExeName { get; init; }
     public required string DefaultBundleName { get; init; }
     public required bool HasResourceLevels { get; init; }
@@ -66,15 +68,14 @@ public sealed class GameCatalog : IGameCatalog
     internal const string BilibiliResourcePackIndex = CnBase + "10004_" + BilibiliKey + "/G152/bilibili/index.json";
     internal const string GlobalResourcePackIndex = GlobalBase + "50004_" + GlobalKey + "/G153/official/index.json";
 
-    public static GameCatalog Default { get; } = new();
-
-    public IReadOnlyList<GameProfile> Games { get; } =
+    private static readonly GameProfile[] BuiltIns =
     [
         new GameProfile
         {
             Game = KuroGame.Waves,
             DisplayName = "鸣潮",
             GameIdentity = "Aki",
+            CommunityGameId = (int)Models.Kuro.KuroGameType.Waves,
             ExeName = WavesExeName,
             DefaultBundleName = "HD",
             HasResourceLevels = true,
@@ -90,6 +91,7 @@ public sealed class GameCatalog : IGameCatalog
             Game = KuroGame.Punish,
             DisplayName = "战双帕弥什",
             GameIdentity = "Haru",
+            CommunityGameId = (int)Models.Kuro.KuroGameType.Punish,
             ExeName = PunishExeName,
             DefaultBundleName = "default",
             HasResourceLevels = false,
@@ -103,9 +105,21 @@ public sealed class GameCatalog : IGameCatalog
         },
     ];
 
-    public GameProfile Get(KuroGame game) =>
-        Games.FirstOrDefault(profile => profile.Game == game)
-        ?? throw new NotSupportedException($"未注册的游戏: {game}");
+    public static GameCatalog Default { get; } = new();
+    private readonly Dictionary<KuroGame, GameProfile> _profiles;
+    public IReadOnlyList<GameProfile> Games { get; }
+
+    public GameCatalog() : this(BuiltIns) { }
+
+    public GameCatalog(IEnumerable<GameProfile> profiles)
+    {
+        // 同一持久化标识只能指向一个游戏，注册阶段即拒绝冲突。
+        Games = profiles.ToArray();
+        _profiles = Games.ToDictionary(profile => profile.Game);
+    }
+
+    public GameProfile Get(KuroGame game) => _profiles.TryGetValue(game, out var profile)
+        ? profile : throw new NotSupportedException($"未注册的游戏: {game}");
 
     public GameChannelProfile ResolveChannel(KuroGame game, GameServerType server) =>
         Get(game).FindChannel(server)

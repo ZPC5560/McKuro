@@ -32,14 +32,12 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             if (m.Game != KuroGame.Punish || r.IsInstalling) return;
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (r.IsInstalling) return;
-                if (Array.IndexOf(r._channels, m.Server) >= 0 && r.Profile.ServerType != m.Server)
-                {
-                    r.Profile.ServerType = m.Server;
-                    r._settings.Save();
-                    r.OnPropertyChanged(nameof(r.ChannelIndex));
-                }
-                r.SetDirectory(m.Value);
+                if (r.IsInstalling || !m.Matches(r._settings.Current)) return;
+                // 设置页已保存。这里只刷新当前选择，不把排队的旧消息写回配置。
+                ++r._selectionGeneration;
+                r.OnPropertyChanged(nameof(r.ChannelIndex));
+                r.NotifyDirectoryChanged();
+                if (r._active) _ = r.CheckVersionAsync(interactive: false);
             });
         });
     }

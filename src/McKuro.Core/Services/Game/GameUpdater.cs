@@ -162,6 +162,9 @@ public sealed partial class GameUpdater : IGameUpdater
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<GameUpdater>.Instance;
     }
 
+    // 安装目录可在网络请求期间切换。一次操作的查找、写入和清理必须始终使用开始时的目录。
+    private GamePathResolver PathsAt(string root) => new(_paths.Profile, () => root);
+
     /// <summary>
     /// 只登记本次实际安装且校验通过的组合和各包版本,不重新拉取可能已变化的线上版本。
     /// </summary>
@@ -183,7 +186,7 @@ public sealed partial class GameUpdater : IGameUpdater
         }
         try
         {
-            var records = new OfficialLauncherRecordService(_paths, _loader, _settings);
+            var records = new OfficialLauncherRecordService(PathsAt(root), _loader, _settings);
             var existing = records.ReadInstalledConfig(root);
             if ((existing is null && File.Exists(Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName)))
                 || (existing?.AppId is { Length: > 0 } id && id != appId))
@@ -219,10 +222,10 @@ public sealed partial class GameUpdater : IGameUpdater
     /// </summary>
     public Task<PredownloadInfo?> GetPredownloadInfoAsync(
         GameServerType serverType,
-        CancellationToken ct = default) => GetPredownloadInfoAsync(serverType, null, ct);
+        CancellationToken ct = default) => GetPredownloadInfoAsync(_paths.GameRootDir, serverType, null, ct);
 
     private async Task<PredownloadInfo?> GetPredownloadInfoAsync(
-        GameServerType serverType, LauncherRefresh? refresh, CancellationToken ct)
+        string? root, GameServerType serverType, LauncherRefresh? refresh, CancellationToken ct)
     {
         var packIndexUrl = _packIndexUrlProvider?.Invoke(serverType);
         if (string.IsNullOrWhiteSpace(packIndexUrl))
@@ -233,9 +236,8 @@ public sealed partial class GameUpdater : IGameUpdater
 
         try
         {
-            var root = _paths.GameRootDir;
             var installedVersion = string.IsNullOrEmpty(root) ? null : ReadInstalledVersion(root);
-            var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current));
+            var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current, root));
             return await _loader.LoadPredownloadInfoAsync(packIndexUrl, bundle, installedVersion, refresh, ct)
                 .ConfigureAwait(false);
         }
@@ -311,6 +313,7 @@ public sealed partial class GameUpdater : IGameUpdater
     /// </para>
     /// </summary>
     private async Task<ManifestLoadResult> LoadCurrentManifestAsync(
+        string root,
         GameServerType serverType,
         CancellationToken ct,
         LauncherRefresh? refresh = null)
@@ -318,7 +321,7 @@ public sealed partial class GameUpdater : IGameUpdater
         var packIndexUrl = _packIndexUrlProvider?.Invoke(serverType);
         if (!string.IsNullOrWhiteSpace(packIndexUrl))
         {
-            var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current));
+            var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current, root));
             var packed = await (refresh?.ManifestAsync(_loader, packIndexUrl, bundle, ct)
                 ?? _loader.LoadResourcePackManifestAsync(packIndexUrl, bundle, ct))
                 .ConfigureAwait(false);
@@ -358,7 +361,8 @@ public sealed partial class GameUpdater : IGameUpdater
         // 照常去拉清单,让界面能算出需要下载多少、并允许直接点「下载安装」。
         // 安装流程自己会 Directory.CreateDirectory,不需要在这里建目录。
 
-        var load = await LoadCurrentManifestAsync(serverType, ct, refresh).ConfigureAwait(false);
+        var paths = PathsAt(root);
+        var load = await LoadCurrentManifestAsync(root, serverType, ct, refresh).ConfigureAwait(false);
         if (!load.Success || load.Manifest is null)
         {
             return new UpdateCheckResult { Success = false, Message = load.Message ?? CoreStrings.T("Core.Updater.ManifestFailed", "获取更新清单失败") };
@@ -377,21 +381,21 @@ public sealed partial class GameUpdater : IGameUpdater
         // "已安装",于是重启后按钮变成「启动游戏」、既没有续传入口,点启动又因客户端 exe
         // 还没下完而失败(用户反馈的原症状)。标记由 InstallAsync 开头写入、写已装版本时清除。
         var incompleteInstall = ReadIncompleteInstall(root);
-        var notInstalled = !_paths.IsGameInstalled || incompleteInstall;
+        var notInstalled = !paths.IsGameInstalled || incompleteInstall;
 
         // [过渡代码 · 下个版本移除] 启动即后台把旧版数据目录里的预载包搬到游戏目录 DiffData。
         // 不 await:几十 GB 的跨盘搬迁可能要几分钟,不能卡住「检查更新」;
         // 真正要消费预载包的 PreDownloadAsync / InstallAsync 会 await 同一个任务。
-        StartLegacyPredownloadMigrationInBackground();
+        StartLegacyPredownloadMigrationInBackground(root);
 
         // 自愈:游戏已安装但本地无版本记录(用户用官方启动器装好后首次设置目录),
         // 用清单关键文件做廉价存在性校验,通过则记录版本并判定无更新(否则每次检查都误报有更新)
         var hasUpdate = notInstalled;
-        if (incompleteInstall && _paths.IsGameInstalled && !LooksLikePartialInstall(root)
+        if (incompleteInstall && paths.IsGameInstalled && !LooksLikePartialInstall(root)
             && load.BundleName is { } installedBundle && IsVersionOlder(installedVersion, manifest.Version))
         {
             // McKuro 中断后若由官方完成更新,需有相符的顶层组合与全套分包,不能仅凭旧标记解除未完成状态。
-            var config = new OfficialLauncherRecordService(_paths, _loader).ReadInstalledConfig(root);
+            var config = new OfficialLauncherRecordService(paths, _loader).ReadInstalledConfig(root);
             if (config?.AppId is { Length: > 0 } id && id == OfficialLauncherRecordService.ResolveAppId(serverType)
                 && string.IsNullOrEmpty(config.State) && config.Bundles?.TryGetValue(installedBundle, out var record) == true
                 && record?.Version == manifest.Version && string.IsNullOrEmpty(record.State)
@@ -430,7 +434,7 @@ public sealed partial class GameUpdater : IGameUpdater
         // 预载版本的判定改走新版协议(旧端点自 3.8 起不再给 predownload 节点)。
         // 额外读一次分级预载信息:既要拿目标版本号(新版协议的 predownload 节点里没有),
         // 也要把「全量/精简」的体积透给 UI。读不到就如实当作"当前无预载"。
-        var predownloadInfo = await GetPredownloadInfoAsync(serverType, refresh, ct).ConfigureAwait(false);
+        var predownloadInfo = await GetPredownloadInfoAsync(root, serverType, refresh, ct).ConfigureAwait(false);
         var predownloadVersion = predownloadInfo?.TargetVersion ?? load.PredownloadVersion;
         var hasPredownload = (predownloadInfo is not null || load.HasPredownload)
             && (string.IsNullOrEmpty(predownloadVersion) || IsVersionOlder(installedVersion, predownloadVersion));
@@ -440,7 +444,7 @@ public sealed partial class GameUpdater : IGameUpdater
         string? syncError = null;
         if (hasPredownload && !string.IsNullOrWhiteSpace(predownloadVersion))
         {
-            var flat = FindStaging(predownloadVersion, serverType, installedVersion);
+            var flat = FindStaging(paths, predownloadVersion, serverType, installedVersion);
             try
             {
                 completedSpec = predownloadInfo is { Packs.Count: > 0 }
@@ -503,13 +507,13 @@ public sealed partial class GameUpdater : IGameUpdater
     {
         var serverVersion = load.Manifest!.Version;
         // 资源等级:设置优先,否则按目录里的标记探测(与启动参数走同一判据)
-        var level = ResolveResourceLevel(_settings?.Current);
+        var level = ResolveResourceLevel(_settings?.Current, root);
         var bundle = load.BundleName ?? ResourceLevelPlanner.LevelToBundleName(level);
         var packNames = load.InstalledPacks.Count > 0
             ? load.InstalledPacks.Select(p => p.Name).ToArray() : ["common", bundle.ToLowerInvariant()];
         if (File.Exists(Path.Combine(root, OfficialLauncherRecordService.InstalledConfigFileName)))
         {
-            var config = new OfficialLauncherRecordService(_paths, _loader).ReadInstalledConfig(root);
+            var config = new OfficialLauncherRecordService(PathsAt(root), _loader).ReadInstalledConfig(root);
             if (config is null || (config.AppId is { Length: > 0 } && config.AppId != OfficialLauncherRecordService.ResolveAppId(serverType))
                 || !string.IsNullOrEmpty(config.State) || config.Bundles is null
                 || (config.Bundles.TryGetValue(bundle, out var current) && !string.IsNullOrEmpty(current?.State)))
@@ -763,7 +767,7 @@ public sealed partial class GameUpdater : IGameUpdater
         var packIndexUrl = _packIndexUrlProvider?.Invoke(serverType);
         if (!string.IsNullOrWhiteSpace(packIndexUrl))
         {
-            return await PreDownloadResourcePacksAsync(packIndexUrl, serverType, spec, progress, ct)
+            return await PreDownloadResourcePacksAsync(root, packIndexUrl, serverType, spec, progress, ct)
                 .ConfigureAwait(false);
         }
 
@@ -817,7 +821,8 @@ public sealed partial class GameUpdater : IGameUpdater
             _logger.LogWarning("服务端预载版本号不合法,拒绝使用: {Version}", targetVersion);
             return (false, null, CoreStrings.T("Core.Updater.InvalidServerVersion", "服务端返回的版本号无效"));
         }
-        var staging = _paths.PredownloadStagingDir(targetVersion);
+        var paths = PathsAt(root);
+        var staging = paths.PredownloadStagingDir(targetVersion);
         if (string.IsNullOrEmpty(staging))
         {
             return (false, null, CoreStrings.T("Launcher.NoGameDir", "未设置游戏目录"));
@@ -842,7 +847,7 @@ public sealed partial class GameUpdater : IGameUpdater
                 || existingMeta.ServerType != serverType)
         {
             // 递归删除前最后一道断言:目标必须是 DiffData 的直接子目录(防御版本号校验之外的任何漏洞)。
-            if (!GamePathResolver.IsDirectChildOf(_paths.DiffDataDir, staging))
+            if (!GamePathResolver.IsDirectChildOf(paths.DiffDataDir, staging))
             {
                 _logger.LogError("拒绝删除非 DiffData 直接子目录的暂存目录: {Path}", staging);
                 return (false, null, CoreStrings.T("Core.Updater.InvalidServerVersion", "服务端返回的版本号无效"));
@@ -914,20 +919,15 @@ public sealed partial class GameUpdater : IGameUpdater
     /// </para>
     /// </summary>
     private async Task<(bool Success, string? StagingDir, string? Message)> PreDownloadResourcePacksAsync(
+        string root,
         string packIndexUrl,
         GameServerType serverType,
         PredownloadSpec spec,
         IProgress<DownloadProgress>? progress,
         CancellationToken ct)
     {
-        var root = _paths.GameRootDir;
-        if (string.IsNullOrEmpty(root))
-        {
-            return (false, null, CoreStrings.T("Launcher.NoGameDir", "未设置游戏目录"));
-        }
-
         var installedVersion = ReadInstalledVersion(root);
-        var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current));
+        var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current, root));
         var info = await _loader.LoadPredownloadInfoAsync(packIndexUrl, bundle, installedVersion, ct).ConfigureAwait(false);
         if (info is null || !IsVersionOlder(installedVersion, info.TargetVersion))
         {
@@ -938,7 +938,8 @@ public sealed partial class GameUpdater : IGameUpdater
         {
             var cache = new OfficialPatchCache(root, serverType, bundle, info.Packs);
             var manifest = cache.BuildManifest(_loader, spec);
-            var flat = FindStaging(info.TargetVersion, serverType, installedVersion);
+            var paths = PathsAt(root);
+            var flat = FindStaging(paths, info.TargetVersion, serverType, installedVersion);
             if (flat is not null)
             {
                 await Task.Run(() => cache.ImportFlat(flat, manifest, ct), ct).ConfigureAwait(false);
@@ -946,7 +947,7 @@ public sealed partial class GameUpdater : IGameUpdater
             var error = await DownloadPreloadAsync(cache, manifest, progress, ct).ConfigureAwait(false);
             if (error is null)
             {
-                RetireFlatMarker(flat);
+                RetireFlatMarker(paths, flat);
             }
             return (error is null, cache.Root, error);
         }
@@ -974,7 +975,8 @@ public sealed partial class GameUpdater : IGameUpdater
             {
                 return completed;
             }
-            if (flat is null || !GamePathResolver.IsDirectChildOf(_paths.DiffDataDir, flat))
+            var paths = PathsAt(root);
+            if (flat is null || !GamePathResolver.IsDirectChildOf(paths.DiffDataDir, flat))
             {
                 return null;
             }
@@ -991,7 +993,7 @@ public sealed partial class GameUpdater : IGameUpdater
             ct.ThrowIfCancellationRequested();
             cache.Publish(predownload: true, complete: true);
             _logger.LogInformation("已将旧预载迁入官方缓存: {Bundle} {Version}", info.BundleName, info.TargetVersion);
-            RetireFlatMarker(flat);
+            RetireFlatMarker(paths, flat);
             return meta.Spec;
         }
         catch (Exception ex) when (ex is not UnauthorizedAccessException && IsCacheError(ex))
@@ -1008,7 +1010,7 @@ public sealed partial class GameUpdater : IGameUpdater
                 : string.Equals(p.IndexFileMd5, o.IndexFileMd5, StringComparison.OrdinalIgnoreCase))));
 
     private async Task<(PredownloadSpec? Spec, string? Flat)> FindInstallCacheAsync(
-        OfficialPatchCache cache, UpdatePatchPlan plan, GameServerType serverType, CancellationToken ct)
+        GamePathResolver paths, OfficialPatchCache cache, UpdatePatchPlan plan, GameServerType serverType, CancellationToken ct)
     {
         var shared = cache.CompletedSpec(_loader, forInstall: true);
         if (shared == PredownloadSpec.Full)
@@ -1016,7 +1018,7 @@ public sealed partial class GameUpdater : IGameUpdater
             return (shared, null);
         }
 
-        foreach (var flat in FindStagingCandidates(plan.TargetVersion, serverType, plan.SourceVersion))
+        foreach (var flat in FindStagingCandidates(paths, plan.TargetVersion, serverType, plan.SourceVersion))
         {
             ct.ThrowIfCancellationRequested();
             var meta = await ReadPreDownloadMetaAsync(flat, ct).ConfigureAwait(false);
@@ -1035,9 +1037,9 @@ public sealed partial class GameUpdater : IGameUpdater
         return (shared, null);
     }
 
-    private void RetireFlatMarker(string? flat)
+    private void RetireFlatMarker(GamePathResolver paths, string? flat)
     {
-        if (flat is null || !GamePathResolver.IsDirectChildOf(_paths.DiffDataDir, flat))
+        if (flat is null || !GamePathResolver.IsDirectChildOf(paths.DiffDataDir, flat))
         {
             return;
         }
@@ -1140,7 +1142,8 @@ public sealed partial class GameUpdater : IGameUpdater
         }
 
         // 优先新版协议端点:正式版本发布在那里,旧端点会滞后(见 LoadCurrentManifestAsync)。
-        var load = await LoadCurrentManifestAsync(serverType, ct).ConfigureAwait(false);
+        var paths = PathsAt(root);
+        var load = await LoadCurrentManifestAsync(root, serverType, ct).ConfigureAwait(false);
         if (!load.Success || load.Manifest is null)
         {
             return (false, load.Message ?? CoreStrings.T("Core.Updater.ManifestFailed", "获取更新清单失败"));
@@ -1150,7 +1153,7 @@ public sealed partial class GameUpdater : IGameUpdater
         var installedVersion = ReadInstalledVersion(root);
         // 仅缓存差分还没有动游戏。若前一次已开始应用却中断,不能再向半成品重复打同一份差分。
         var interrupted = ReadIncompleteInstall(root);
-        if (load.BundleName is not null && !interrupted && _paths.IsGameInstalled)
+        if (load.BundleName is not null && !interrupted && paths.IsGameInstalled)
         {
             installedVersion = TryReconcileInstalledVersionFromOfficialMarkers(root, serverType, installedVersion, load)
                 ?? installedVersion;
@@ -1159,7 +1162,7 @@ public sealed partial class GameUpdater : IGameUpdater
         // [过渡代码 · 下个版本移除] 等旧位置的预载包搬完再找暂存目录,
         // 否则升级后第一次点「安装更新」会在旧位置消费预载包(跨卷复制,慢)。
         await MigrateLegacyPredownloadAsync(root, progress).WaitAsync(ct).ConfigureAwait(false);
-        var stagingDir = interrupted ? null : FindStaging(manifest.Version, serverType, installedVersion);
+        var stagingDir = interrupted ? null : FindStaging(paths, manifest.Version, serverType, installedVersion);
         ManifestLoadResult? patchLoad = null;
         // 本次使用的官方补丁临时目录(按补丁固定命名);为 null 表示没走官方补丁下载。
         string? patchTempDir = null;
@@ -1179,7 +1182,7 @@ public sealed partial class GameUpdater : IGameUpdater
                 try
                 {
                     shared = new OfficialPatchCache(root, serverType, bundle, plan.Packs);
-                    var (cachedSpec, flat) = await FindInstallCacheAsync(shared, plan, serverType, ct).ConfigureAwait(false);
+                    var (cachedSpec, flat) = await FindInstallCacheAsync(paths, shared, plan, serverType, ct).ConfigureAwait(false);
                     var actualSpec = cachedSpec ?? plan.Spec;
                     var patch = shared.BuildManifest(_loader, actualSpec);
                     var patchPlan = patch.PatchPlan!;
@@ -1259,14 +1262,14 @@ public sealed partial class GameUpdater : IGameUpdater
                     var patchFiles = patchLoad.Manifest.Files;
                     // 补丁包临时目录也在游戏目录下的 DiffData:下载盘即游戏盘,装完即删。
                     // 按补丁固定命名(而不是每次新 GUID):下载中断/取消后下次安装能复用已下文件与 .part 续传。
-                    var tempDir = _paths.PatchInstallTempDir(
+                    var tempDir = paths.PatchInstallTempDir(
                         GamePathResolver.ComputePatchKey(patchConfig.IndexFile, patchConfig.IndexFileMd5, installedVersion));
                     if (string.IsNullOrEmpty(tempDir))
                     {
                         return (false, CoreStrings.T("Launcher.NoGameDir", "未设置游戏目录"));
                     }
                     // install_tmp 下其它子目录都是别的补丁(或旧版 GUID 目录)留下的,不会再被复用。
-                    CleanStaleInstallTemp(tempDir);
+                    CleanStaleInstallTemp(paths, tempDir);
                     var legacyPlan = patchLoad.Manifest.PatchPlan;
                     var peak = InstallSpace.PatchPeak(legacyPlan, InstallSpace.Batches(root, legacyPlan.DiffGroups));
                     if (legacyPlan.DiffPackages.Any(p => p.Entries.Count == 0))
@@ -1307,7 +1310,7 @@ public sealed partial class GameUpdater : IGameUpdater
                 if (shared is not null)
                 {
                     shared.Publish(predownload: false, complete: false);
-                    RetireFlatMarker(importedFlat);
+                    RetireFlatMarker(paths, importedFlat);
                 }
                 MarkIncompleteInstall(root);
                 interrupted = true;
@@ -1342,13 +1345,13 @@ public sealed partial class GameUpdater : IGameUpdater
             {
                 // 取消(或文件被占用等异常)发生在已改写游戏目录之后:清除 Completed 标记,
                 // 避免下次把同一差分盲目应用到半成品目录上。
-                InvalidateStagingAfterPartialPatch(stagingDir, patchTempDir);
+                InvalidateStagingAfterPartialPatch(paths, stagingDir, patchTempDir);
                 throw;
             }
 
             if (patchResult.StopWithoutFallback)
             {
-                if (gameTouched && shared is null) InvalidateStagingAfterPartialPatch(stagingDir, patchTempDir);
+                if (gameTouched && shared is null) InvalidateStagingAfterPartialPatch(paths, stagingDir, patchTempDir);
                 return (false, patchResult.Message);
             }
             if (patchResult.Success)
@@ -1368,7 +1371,7 @@ public sealed partial class GameUpdater : IGameUpdater
                 catch (Exception) when (shared is null)
                 {
                     // 补丁已完整应用、但最终校验被取消/异常中断:目录已是新版本形态,同样不能再应用一次。
-                    InvalidateStagingAfterPartialPatch(stagingDir, patchTempDir);
+                    InvalidateStagingAfterPartialPatch(paths, stagingDir, patchTempDir);
                     throw;
                 }
                 if (verified.Success)
@@ -1377,13 +1380,13 @@ public sealed partial class GameUpdater : IGameUpdater
                     await SyncInstalledAsync(root, serverType, load, shared, patchLoad.Manifest, omittedPaths).ConfigureAwait(false);
                     if (shared is null)
                     {
-                        TryDeleteStagingDirectory(stagingDir);
+                        TryDeleteStagingDirectory(paths, stagingDir);
                     }
-                    TryDeleteStagingDirectory(patchTempDir);
+                    TryDeleteStagingDirectory(paths, patchTempDir);
                     return (true, CoreStrings.F("Core.Updater.PatchInstalled", $"补丁安装完成,版本 {manifest.Version}", manifest.Version));
                 }
                 // 已经按完整清单检查并尝试补齐,不要再做一轮完全相同的校验和下载。
-                if (shared is null) InvalidateStagingAfterPartialPatch(stagingDir, patchTempDir);
+                if (shared is null) InvalidateStagingAfterPartialPatch(paths, stagingDir, patchTempDir);
                 return verified;
             }
             else
@@ -1397,8 +1400,8 @@ public sealed partial class GameUpdater : IGameUpdater
             if (shared is null && patchResult.GameFolderModified)
             {
                 // 补丁已写入游戏目录但未完成时,其预载包不能再复用,否则会对已变更目录重复打差分。
-                TryDeleteStagingDirectory(stagingDir);
-                TryDeleteStagingDirectory(patchTempDir);
+                TryDeleteStagingDirectory(paths, stagingDir);
+                TryDeleteStagingDirectory(paths, patchTempDir);
             }
             else if (shared is null)
             {
@@ -1415,8 +1418,8 @@ public sealed partial class GameUpdater : IGameUpdater
         }
         await SyncInstalledAsync(root, serverType, load, shared, patchLoad?.Manifest).ConfigureAwait(false);
         // 已按完整清单装到目标版本:本次的补丁临时目录与保留下来的预载包都过期了。
-        TryDeleteStagingDirectory(retainedStaging);
-        TryDeleteStagingDirectory(patchTempDir);
+        TryDeleteStagingDirectory(paths, retainedStaging);
+        TryDeleteStagingDirectory(paths, patchTempDir);
         return (true, fullResult.Message ?? CoreStrings.F("Core.Updater.Updated", $"更新完成,版本 {manifest.Version}", manifest.Version));
     }
 
@@ -1428,11 +1431,11 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 预载目录把 predownload.json 的 Completed 改回 false 并作废来源版本(FindStaging 不再命中,
     /// 再次预下载会清空重下);官方补丁临时目录直接删除(它只服务于"从原版本打这个补丁",目录已变就没用了)。
     /// </summary>
-    private void InvalidateStagingAfterPartialPatch(string stagingDir, string? patchTempDir)
+    private void InvalidateStagingAfterPartialPatch(GamePathResolver paths, string stagingDir, string? patchTempDir)
     {
         if (patchTempDir is not null && string.Equals(stagingDir, patchTempDir, StringComparison.OrdinalIgnoreCase))
         {
-            TryDeleteStagingDirectory(patchTempDir);
+            TryDeleteStagingDirectory(paths, patchTempDir);
             return;
         }
 
@@ -1461,7 +1464,7 @@ public sealed partial class GameUpdater : IGameUpdater
         {
             // 改不了标记就整目录删:宁可重新预下载,也不能对半成品目录重复应用同一份差分。
             _logger.LogWarning(ex, "清除预载完成标记失败,改为删除暂存目录: {Path}", stagingDir);
-            TryDeleteStagingDirectory(stagingDir);
+            TryDeleteStagingDirectory(paths, stagingDir);
         }
     }
 
@@ -1469,9 +1472,9 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 清掉 install_tmp 下除 <paramref name="keepDir"/> 以外的子目录:同一时刻只会有一个补丁在安装,
     /// 其余都是别的补丁(或旧版每次新建的 GUID 目录)留下的残留,不会再被复用。
     /// </summary>
-    private void CleanStaleInstallTemp(string keepDir)
+    private void CleanStaleInstallTemp(GamePathResolver paths, string keepDir)
     {
-        var installTemp = _paths.InstallTempDir;
+        var installTemp = paths.InstallTempDir;
         if (string.IsNullOrEmpty(installTemp) || !Directory.Exists(installTemp))
         {
             return;
@@ -1486,7 +1489,7 @@ public sealed partial class GameUpdater : IGameUpdater
                     continue;
                 }
                 _logger.LogInformation("清理过期的补丁临时目录: {Path}", dir);
-                TryDeleteStagingDirectory(dir);
+                TryDeleteStagingDirectory(paths, dir);
             }
         }
         catch (Exception ex)
@@ -1499,14 +1502,14 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 递归删除暂存/临时目录,但只允许删 DiffData、DiffData/install_tmp 或旧版 predownload 根目录的
     /// <b>直接</b>子目录。路径来自服务端版本号,这是 H3(版本号 ".." 让删除落到游戏根目录)的最后一道防线。
     /// </summary>
-    private void TryDeleteStagingDirectory(string? path)
+    private void TryDeleteStagingDirectory(GamePathResolver paths, string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
         }
-        if (!GamePathResolver.IsDirectChildOf(_paths.DiffDataDir, path)
-            && !GamePathResolver.IsDirectChildOf(_paths.InstallTempDir, path)
+        if (!GamePathResolver.IsDirectChildOf(paths.DiffDataDir, path)
+            && !GamePathResolver.IsDirectChildOf(paths.InstallTempDir, path)
             && !GamePathResolver.IsDirectChildOf(LegacyPredownloadRoot, path))
         {
             _logger.LogError("拒绝递归删除不在暂存区内的目录: {Path}", path);
@@ -1732,13 +1735,14 @@ public sealed partial class GameUpdater : IGameUpdater
 
         try
         {
+            var paths = PathsAt(root);
             // 清单总量只用来做"明显过大"的对比;拿不到就算 0(此时只按残留体积判断)。
             long manifestBytes = 0;
             IReadOnlySet<string>? claimed = null;
             string? currentPatchTemp = null;
             try
             {
-                var serverType = GameServerResolver.Resolve(_settings, _paths);
+                var serverType = GameServerResolver.Resolve(_settings, paths);
                 var load = await _loader.LoadKuroAsync(
                     _indexUrlProvider(serverType), preDownload: false, ct).ConfigureAwait(false);
                 if (load.Success && load.Manifest is not null)
@@ -1752,7 +1756,7 @@ public sealed partial class GameUpdater : IGameUpdater
                     var patchConfig = FindPatchConfig(load.DefaultData, installedVersion);
                     if (patchConfig is not null)
                     {
-                        currentPatchTemp = _paths.PatchInstallTempDir(GamePathResolver.ComputePatchKey(
+                        currentPatchTemp = paths.PatchInstallTempDir(GamePathResolver.ComputePatchKey(
                             patchConfig.IndexFile, patchConfig.IndexFileMd5, installedVersion));
                     }
                 }
@@ -1766,7 +1770,7 @@ public sealed partial class GameUpdater : IGameUpdater
                 _logger.LogDebug(ex, "残留自检:清单不可用,跳过体积比对");
             }
 
-            var inUse = BuildInUsePaths(claimed, currentPatchTemp);
+            var inUse = BuildInUsePaths(paths, currentPatchTemp);
 
             var (report, actual) = await Task.Run(
                 () =>
@@ -1823,10 +1827,10 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 以及<b>当前本地版本对应补丁</b>的固定临时目录 <paramref name="currentPatchTemp"/>(下载中断后待续传)。
     /// 备份目录与其它补丁的临时目录不在此列 —— 它们随时可以重建或本来就要删。
     /// </summary>
-    private HashSet<string> BuildInUsePaths(IReadOnlySet<string>? claimed, string? currentPatchTemp = null)
+    private static HashSet<string> BuildInUsePaths(GamePathResolver paths, string? currentPatchTemp = null)
     {
         var inUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (_paths.GameRootDir is { } gameRoot)
+        if (paths.GameRootDir is { } gameRoot)
         {
             inUse.Add(Path.Combine(gameRoot, OfficialPatchCache.DirectoryName));
         }
@@ -1836,7 +1840,7 @@ public sealed partial class GameUpdater : IGameUpdater
         }
         try
         {
-            var diffData = _paths.DiffDataDir;
+            var diffData = paths.DiffDataDir;
             if (diffData is null || !Directory.Exists(diffData))
             {
                 return inUse;
@@ -1904,14 +1908,14 @@ public sealed partial class GameUpdater : IGameUpdater
         string gameRoot,
         IProgress<DownloadProgress>? progress = null)
     {
-        if (string.IsNullOrEmpty(gameRoot) || string.IsNullOrEmpty(_paths.DiffDataDir) || !HasLegacyWork())
+        if (string.IsNullOrEmpty(gameRoot) || !HasLegacyWork())
         {
             return Task.CompletedTask;
         }
 
         lock (_legacyPredownloadSync)
         {
-            _legacyPredownloadTask ??= RunLegacyPredownloadMigrationAsync(progress);
+            _legacyPredownloadTask ??= RunLegacyPredownloadMigrationAsync(Path.Combine(gameRoot, GamePathResolver.DiffDataDirName), progress);
             return _legacyPredownloadTask;
         }
     }
@@ -1924,9 +1928,8 @@ public sealed partial class GameUpdater : IGameUpdater
     /// [过渡代码] 后台触发一次旧预载目录迁移(不阻塞检查更新/界面)。
     /// 与 <see cref="MigrateLegacyPredownloadAsync"/> 共享同一个任务,重复调用无副作用。
     /// </summary>
-    private void StartLegacyPredownloadMigrationInBackground()
+    private void StartLegacyPredownloadMigrationInBackground(string root)
     {
-        var root = _paths.GameRootDir;
         if (string.IsNullOrEmpty(root) || !HasLegacyWork())
         {
             return;
@@ -1944,10 +1947,9 @@ public sealed partial class GameUpdater : IGameUpdater
         });
     }
 
-    private async Task RunLegacyPredownloadMigrationAsync(IProgress<DownloadProgress>? progress)
+    private async Task RunLegacyPredownloadMigrationAsync(string destRoot, IProgress<DownloadProgress>? progress)
     {
         var legacyRoot = LegacyPredownloadRoot;
-        var destRoot = _paths.DiffDataDir!;
         var succeeded = false;
         try
         {
@@ -2173,7 +2175,7 @@ public sealed partial class GameUpdater : IGameUpdater
         }
 
         // 优先新版协议端点:正式版本发布在那里,旧端点会滞后(见 LoadCurrentManifestAsync)。
-        var load = await LoadCurrentManifestAsync(serverType, ct).ConfigureAwait(false);
+        var load = await LoadCurrentManifestAsync(root, serverType, ct).ConfigureAwait(false);
         if (!load.Success || load.Manifest is null)
         {
             return (false, load.Message ?? CoreStrings.T("Core.Updater.ManifestFailed", "获取更新清单失败"));
@@ -2277,14 +2279,16 @@ public sealed partial class GameUpdater : IGameUpdater
     }
 
     /// <summary>解析生效的资源等级:显式设置优先,其次按已装资源包探测,最后回退官方默认。</summary>
-    private string ResolveResourceLevel(AppSettings? settings)
+    private string ResolveResourceLevel(AppSettings? settings) => ResolveResourceLevel(settings, _paths.GameRootDir);
+
+    private static string ResolveResourceLevel(AppSettings? settings, string? root)
     {
         if (!string.IsNullOrWhiteSpace(settings?.ResourceLevel))
         {
             return settings!.ResourceLevel!;
         }
 
-        return LaunchArguments.DetectInstalledResourceLevel(_paths.GameRootDir)
+        return LaunchArguments.DetectInstalledResourceLevel(root)
             ?? LaunchArguments.DefaultResourceLevel;
     }
 
@@ -2677,12 +2681,13 @@ public sealed partial class GameUpdater : IGameUpdater
 
         try
         {
-            if (!_paths.IsGameInstalled || ReadIncompleteInstall(root))
+            var paths = PathsAt(root);
+            if (!paths.IsGameInstalled || ReadIncompleteInstall(root))
             {
                 return null;
             }
             var installedVersion = ReadInstalledVersion(root);
-            var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current));
+            var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current, root));
             var plan = await _loader.LoadUpdatePatchPlanAsync(packIndexUrl, bundle, installedVersion, ct)
                 .ConfigureAwait(false);
             if (plan is null || !plan.SupportsMinimal || !IsVersionOlder(installedVersion, plan.TargetVersion))
@@ -2691,7 +2696,7 @@ public sealed partial class GameUpdater : IGameUpdater
             }
             // 只判断正式版本的差分是否可复用。预载节点关闭后也用同一套安装判据。
             var cache = new OfficialPatchCache(root, serverType, bundle, plan.Packs);
-            var (cachedSpec, _) = await FindInstallCacheAsync(cache, plan, serverType, ct).ConfigureAwait(false);
+            var (cachedSpec, _) = await FindInstallCacheAsync(paths, cache, plan, serverType, ct).ConfigureAwait(false);
             if (cachedSpec is not null)
             {
                 return null;
@@ -2759,19 +2764,19 @@ public sealed partial class GameUpdater : IGameUpdater
         }
 
         SetMinimalInstallRecord(root, null);
-        await SyncPackageStateAfterInstallAsync(root, ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current)), null).ConfigureAwait(false);
+        await SyncPackageStateAfterInstallAsync(root, ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current, root)), null).ConfigureAwait(false);
         var size = FormatBytes(files.Sum(f => f.Size));
         return (true, CoreStrings.F("Launcher.TopUpDone", $"已补齐可选资源({size})", size));
     }
 
     private async Task<List<GameFileEntry>> FindMissingMinimalFilesAsync(string root, LauncherRefresh refresh, CancellationToken ct)
     {
-        if (!_paths.IsGameInstalled || ReadIncompleteInstall(root)
+        if (!PathsAt(root).IsGameInstalled || ReadIncompleteInstall(root)
             || _packIndexUrlProvider?.Invoke(refresh.ServerType) is not { Length: > 0 } packIndexUrl)
         {
             return [];
         }
-        var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current));
+        var bundle = ResourceLevelPlanner.LevelToBundleName(ResolveResourceLevel(_settings?.Current, root));
         var record = ReadMinimalInstallRecord(root);
         if (record is not { OmittedPaths.Count: > 0 } || record.ServerType != refresh.ServerType
             || record.Bundle != bundle || record.Version != ReadInstalledVersion(root))
@@ -2846,10 +2851,10 @@ public sealed partial class GameUpdater : IGameUpdater
     /// 只有精简时用精简 —— 缺少的可后补内容在首次进游戏时由客户端自己补,不会卡住更新。
     /// </para>
     /// </summary>
-    private string? FindStaging(string version, GameServerType? serverType = null, string? sourceVersion = null) =>
-        FindStagingCandidates(version, serverType, sourceVersion).FirstOrDefault();
+    private string? FindStaging(GamePathResolver paths, string version, GameServerType? serverType = null, string? sourceVersion = null) =>
+        FindStagingCandidates(paths, version, serverType, sourceVersion).FirstOrDefault();
 
-    private IEnumerable<string> FindStagingCandidates(string version, GameServerType? serverType, string? sourceVersion)
+    private IEnumerable<string> FindStagingCandidates(GamePathResolver paths, string version, GameServerType? serverType, string? sourceVersion)
     {
         // 版本号来自服务端清单:不是纯数字版本号就不拼路径(命中的目录之后会被递归删除,见 H3)。
         if (!GamePathResolver.IsSafeVersionSegment(version))
@@ -2859,7 +2864,7 @@ public sealed partial class GameUpdater : IGameUpdater
         // 按规格优先，再按位置。迁移没完成时，旧位置的全量也优先于现行位置的精简。
         foreach (var spec in new[] { PredownloadSpec.Full, PredownloadSpec.Minimal })
         {
-            if (InspectStaging(_paths.PredownloadStagingDir(version, spec), version, serverType, sourceVersion, spec) is { } current)
+            if (InspectStaging(paths.PredownloadStagingDir(version, spec), version, serverType, sourceVersion, spec) is { } current)
                 yield return current;
             if (InspectStaging(LegacyStagingDir(version, spec), version, serverType, sourceVersion, spec) is { } legacy)
                 yield return legacy;

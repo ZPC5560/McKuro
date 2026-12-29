@@ -3,6 +3,7 @@
              xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              xmlns:semi="https://irihi.tech/semi"
              xmlns:controls="using:McKuro.Controls"
+             xmlns:svc="using:McKuro.Services"
              xmlns:ic="using:FluentIcons.Avalonia"
              x:Class="McKuro.App"
              RequestedThemeVariant="Default">
@@ -238,6 +239,31 @@
             <CornerRadius x:Key="McKuroCornerRadius">8</CornerRadius>
             <CornerRadius x:Key="McKuroNewsRadius">16</CornerRadius>
 
+            <DataTemplate x:Key="ModuleBackdrop" x:DataType="svc:HomeWallpaper">
+                <Panel ClipToBounds="True" IsHitTestVisible="False">
+                    <Panel IsVisible="{Binding !HasImage}">
+                        <Panel.Background>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,80%">
+                                <GradientStop Offset="0" Color="#ABC9EE" />
+                                <GradientStop Offset="0.65" Color="#4675AF" />
+                                <GradientStop Offset="1" Color="#193962" />
+                            </LinearGradientBrush>
+                        </Panel.Background>
+                        <Viewbox Stretch="UniformToFill">
+                            <Canvas Width="1000" Height="600">
+                                <Ellipse Canvas.Left="397" Canvas.Top="-56" Width="720" Height="720" Stroke="#44FFFFFF" />
+                                <Ellipse Canvas.Left="479" Canvas.Top="26" Width="556" Height="556" Stroke="#3AFFFFFF" Fill="#08FFFFFF" />
+                                <Ellipse Canvas.Left="549" Canvas.Top="96" Width="416" Height="416" Fill="#10FFFFFF" />
+                                <Viewbox Canvas.Left="612" Canvas.Top="159" Width="290" Height="290" RenderTransform="rotate(-12deg)">
+                                    <ic:FluentIcon Icon="Games" IconSize="Size48" Foreground="#98FFFFFF" />
+                                </Viewbox>
+                            </Canvas>
+                        </Viewbox>
+                    </Panel>
+                    <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                </Panel>
+            </DataTemplate>
+
             <!-- 动效令牌（与官网 00-base.css 节奏对齐） -->
             <sys:TimeSpan x:Key="McKuroMotionPressDuration">0:0:0.12</sys:TimeSpan>
             <sys:TimeSpan x:Key="McKuroMotionHoverDuration">0:0:0.18</sys:TimeSpan>
@@ -246,6 +272,12 @@
     </Application.Resources>
     <Application.Styles>
         <semi:SemiTheme Locale="zh-CN" />
+        <Style Selector="Button.modulePrimary">
+            <Setter Property="Background" Value="{DynamicResource McKuroBadgeFill}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="MinHeight" Value="48" />
+            <Setter Property="Padding" Value="22,0" />
+        </Style>
 
         <Style Selector="Button, ComboBox, TextBox, NumericUpDown, ComboBoxItem, ListBoxItem">
             <Setter Property="CornerRadius" Value="{StaticResource McKuroCornerRadius}" />

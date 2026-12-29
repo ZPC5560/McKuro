@@ -1,24 +1,15 @@
-/* Hero backdrop: a tide of points behind the copy, drawn with three.js.
- *
- * The character standing at the right of the hero is NOT here any more — it is the
- * Live2D 心 figure from hero-figure.js (PuppetLoom runtime), which is what the project
- * actually ships as the character showcase. This module owns only the tide field.
- *
- * three.js is self-hosted (vendor/, MIT). The canvas fades in only after the first
- * frame renders, so a slow or missing asset still leaves a working hero: the CSS
- * gradient in .hero__fallback stays underneath either way. Rendering pauses when the
- * hero is off screen or the tab is hidden; reduced motion gets a single still frame.
- */
+// Decorative backdrop in the optional character viewer.
 import * as THREE from "./vendor/three.module.min.js";
 
 const canvas = document.getElementById("hero-gl");
-const hero = canvas && canvas.closest(".hero");
-const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const hero = canvas && canvas.closest("#model");
+const figure = document.getElementById("hero-figure");
+const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function supportsGL() {
   try {
     const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    return !!c.getContext("webgl2");
   } catch (e) { return false; }
 }
 
@@ -86,22 +77,22 @@ if (canvas && hero && supportsGL()) {
 
   function resize() {
     const w = hero.clientWidth, h = hero.clientHeight;
+    if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
   resize();
-  window.addEventListener("resize", resize);
+  new ResizeObserver(resize).observe(hero);
 
   /* ---- pointer tilt (eased) ---- */
   const target = { x: 0, y: 0 }, tilt = { x: 0, y: 0 };
-  if (!reduce) {
-    hero.addEventListener("pointermove", (e) => {
-      const r = hero.getBoundingClientRect();
-      target.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      target.y = ((e.clientY - r.top) / r.height - 0.5) * 2;
-    }, { passive: true });
-  }
+  hero.addEventListener("pointermove", (e) => {
+    if (!running) return;
+    const r = hero.getBoundingClientRect();
+    target.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
+    target.y = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  }, { passive: true });
 
   const clock = new THREE.Clock();
   let t = 0, running = false, raf = 0;
@@ -116,14 +107,18 @@ if (canvas && hero && supportsGL()) {
     renderer.render(scene, camera);
   }
   function loop() { if (!running) { return; } frame(); raf = requestAnimationFrame(loop); }
-  function start() { if (running || reduce) { return; } running = true; clock.getDelta(); loop(); }
-  function stop() { running = false; cancelAnimationFrame(raf); }
+  function sync() {
+    const active = figure.hasAttribute("data-playing") && !reduce.matches;
+    if (running === active) return;
+    running = active;
+    if (active) { clock.getDelta(); loop(); }
+    else cancelAnimationFrame(raf);
+  }
 
   t = 2.2;
   frame();
   canvas.classList.add("is-ready");
-  if (!reduce) {
-    new IntersectionObserver((en) => { if (en[0].isIntersecting && !document.hidden) { start(); } else { stop(); } }).observe(hero);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) { stop(); } else { start(); } });
-  }
+  new MutationObserver(sync).observe(figure, { attributes: true, attributeFilter: ["data-playing"] });
+  reduce.addEventListener("change", sync);
+  sync();
 }

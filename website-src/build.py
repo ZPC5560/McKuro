@@ -1,7 +1,7 @@
 """Build the McKuro static site from the partials in this directory.
 
 Layout (all paths relative to this file, so a fresh clone works):
-  html/*.html   concatenated in filename order -> <repo>/website/index.html
+  html/*.html   shared head and footer -> <repo>/website/{index,changelog}.html
   css/*.css     concatenated in filename order -> <repo>/website/site.css
   js/*          copied as-is to <repo>/website/
   assets/       fonts + icons live in <repo>/website/; only the generated
@@ -18,12 +18,16 @@ If a font source is missing the build stops before touching the output, so an
 incomplete checkout can never half-overwrite a working site.
 """
 import argparse
+import hashlib
 import html as _html
 import os
 import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
+from string import Template
+from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)                    # .../McKuro
@@ -73,8 +77,8 @@ def sprite():
             "<defs>" + "".join(out) + "</defs></svg>")
 
 
-def changelog_section():
-    """Render the repo CHANGELOG.md into the release-notes section markup.
+def changelog_text():
+    """Read the repo CHANGELOG.md for the release archive.
 
     Verified before anything is written: if the file is missing or its newest
     version cannot be parsed, the build stops rather than shipping an empty log.
@@ -86,26 +90,7 @@ def changelog_section():
     errs = cl.check(text)
     if errs:
         raise SystemExit("CHANGELOG.md failed validation:\n  " + "\n  ".join(errs))
-    # with_en=True: every release ships both languages in the same markup, so site.js
-    # only switches which one is visible (no extra request, and a visitor with JS off
-    # can still expand the English block of any single release).
-    return cl.to_html(text, open_recent=2, with_en=True)
-
-
-def latest_release():
-    """(version, date) of the newest CHANGELOG entry, e.g. ('1.3.6.2', '2026-10-18').
-
-    The page bakes a version into three places as the no-JS / offline fallback for
-    the live value fetched from the GitHub API. Those literals drifted two releases
-    behind because nobody remembers to edit them, so they are derived here instead:
-    CHANGELOG.md is already the single source of truth for releases, and the build
-    already refuses to run without a valid newest section.
-    """
-    sections = cl.parse(read(os.path.join(REPO, "CHANGELOG.md")))
-    version, date = sections[0][0], sections[0][1]
-    if not version or not date:
-        raise SystemExit("newest CHANGELOG section needs a version and a date")
-    return version.lstrip("v"), date
+    return text
 
 
 def stamp_release(html, version, date):
@@ -114,7 +99,7 @@ def stamp_release(html, version, date):
     Markers are explicit (`<!--VER-->` / `<!--DATE-->`) rather than a regex over any
     `vX.Y.Z`-looking string, so a version number that appears in prose (a changelog
     entry, a download filename) can never be rewritten by accident. `<!--VER-RAW-->`
-    is the same version without the leading `v` (asset file names use it).
+    is the same version without the leading `v` for the release anchor.
     """
     for marker in ("<!--VER-->", "<!--DATE-->", "<!--VER-RAW-->"):
         if marker not in html:
@@ -131,7 +116,7 @@ def _release_url(version, asset):
             f"v{version}/{asset.format(ver=version)}")
 
 
-def download_section():
+def download_section(ver):
     """Render the per-platform download cards with direct asset links.
 
     The release asset names follow the CI workflow's fixed naming (setup / zip /
@@ -140,9 +125,6 @@ def download_section():
     GitHub release download; site.js only picks which platform is *recommended*
     (badge + top CTA), it never builds URLs.
     """
-    version, _date = latest_release()
-    ver = version.lstrip("v")
-
     def btn(href, label, tag, cls="btn--primary"):
         return (f'<a class="btn {cls}" href="{href}">'
                 f'<span>{label}</span>'
@@ -156,7 +138,8 @@ def download_section():
 
     def card(os_id, arch, title, sub, primary, alts, logoSvg):
         altlinks = "".join(f"<li>{a}</li>" for a in alts)
-        return (f'<article class="dlplat" id="dl-{os_id}" data-os="{os_id}"'
+        anchor = f"dl-{os_id}" if os_id != "macos" or arch == "arm64" else "dl-macos-intel"
+        return (f'<article class="dlplat" id="{anchor}" data-os="{os_id}"'
                 + (f' data-arch="{arch}"' if arch else "") + ">"
                 + f'<header class="dlplat__head"><h3 class="dlplat__h">{logo(logoSvg)}{title}</h3>'
                 + f'<p class="dlplat__sub">{sub}</p></header>'
@@ -196,69 +179,71 @@ def download_section():
     cards = [
         card("windows", "x64", "Windows", "x64 · 安装包与绿色包都内置自动更新", win_ins, [win_zip], win_logo),
         card("macos", "arm64", "macOS · Apple 芯片", "arm64 · 内置视频播放与 Live2D", mac_dmg_a, [], mac_logo),
-        card("macos", "x64", "macOS · Intel", "x64 · 视频回退封面，Live2D 未实机验证", mac_dmg_x, [], mac_logo),
-        card("linux", "x64", "Linux", "x64 · 视频需系统 libmpv，Live2D 未实机验证", lin_deb, lin_alts, lin_logo),
+        card("macos", "x64", "macOS · Intel", "x64 · 使用静态封面", mac_dmg_x, [], mac_logo),
+        card("linux", "x64", "Linux", "x64 · 视频播放需系统 libmpv", lin_deb, lin_alts, lin_logo),
     ]
     return ('<div class="dlplat__grid" id="dl-grid">'
             + "".join(cards) + "</div>")
 
 
-def changelog_nav():
-    """Render the multi-level version nav for the 更新日志 section.
-
-    Tree: major.minor group (collapsible <details>) -> minor subheading -> patch
-    version links, each linking to the `id="rel-<ver>"` anchor that
-    tools/changelog.py to_html() emits. Every minor version gets its own level:
-    a minor that is itself a release (1.3.7) is a clickable subheading with its
-    4-part patches beneath; one that is not (1.3.8) is a plain label. The newest
-    group is expanded by default. Without JS a link is a plain in-page jump;
-    site.js opens the target entry and the group under the reading position.
-    """
-    from collections import OrderedDict
-
-    sections = cl.parse(read(os.path.join(REPO, "CHANGELOG.md")))
-    releases = {v for v, _d, _body in sections}
-    groups = OrderedDict()          # "1.3" -> OrderedDict "1.3.8" -> [versions]
-    for v, _d, _body in sections:
-        parts = v.split(".")
-        key = ".".join(parts[:2])
-        sub = ".".join(parts[:3])
-        groups.setdefault(key, OrderedDict()).setdefault(sub, []).append(v)
-
-    def link(v):
-        anchor = "rel-" + re.sub(r"[^A-Za-z0-9._-]", "-", v)
-        return (f'<a class="clnav__link" href="#{anchor}">'
-                f'<span class="mono">{_html.escape(v)}</span></a>')
-
-    def sublink(v):
-        anchor = "rel-" + re.sub(r"[^A-Za-z0-9._-]", "-", v)
-        return (f'<a class="clnav__sublink" href="#{anchor}">'
-                f'<span class="mono">{_html.escape(v)}</span></a>')
-
-    def subblock(sub, vers):
-        """One minor level: subheading (link when it is a release) + patches."""
-        if sub in releases:
-            head = sublink(sub)
-            rest = [v for v in vers if v != sub]
-        else:
-            head = f'<h4 class="clnav__sub">{_html.escape(sub)}</h4>'
-            rest = vers
-        return (f'<div class="clnav__subgrp">{head}'
-                + "".join(link(v) for v in rest) + "</div>")
+def changelog_nav(sections):
+    """Group releases by series. Links match the anchors emitted by cl.to_html()."""
+    groups = {}
+    for version, date, _body in sections:
+        version = version.removeprefix("v")
+        series = ".".join(version.split(".")[:2])
+        anchor = "rel-" + re.sub(r"[^A-Za-z0-9._-]", "-", version)
+        groups.setdefault(series, []).append(
+            f'<a class="clnav__link mono" href="#{anchor}">'
+            f'<span>v{_html.escape(version)}</span><time>{_html.escape(date)}</time></a>')
 
     out = []
-    for gi, (gkey, subs) in enumerate(groups.items()):
-        inner = "".join(subblock(s, vs) for s, vs in subs.items())
-        count = sum(len(vs) for vs in subs.values())
-        open_attr = " open" if gi == 0 else ""
+    for index, (series, links) in enumerate(groups.items()):
+        expanded = " open" if index < 2 else ""
         out.append(
-            f'<details class="clnav__grp"{open_attr} data-grp="{gkey}">'
-            f'<summary class="clnav__grphead">'
-            f'<span class="clnav__gkey mono">{_html.escape(gkey)}</span>'
-            f'<span class="clnav__gcount">{count} 个版本</span></summary>'
-            f'<div class="clnav__grpbody">{inner}</div></details>')
-    return ('<nav class="clnav" aria-label="更新日志版本目录">'
-            '<div class="clnav__scroll">' + "".join(out) + "</div></nav>")
+            f'<details class="clnav__grp"{expanded}>'
+            f'<summary><span>{_html.escape(series)} 系列</span>'
+            f'<span class="clnav__count">{len(links)}</span></summary>'
+            f'<div>{"".join(links)}</div></details>')
+    return "\n".join(out)
+
+
+def pages():
+    """Share branding, navigation and footer without putting the archive on the home page."""
+    parts = {p.name: read(p) for p in sorted(Path(HERE, "html").glob("*.html"))}
+    head = Template(parts.pop("00-head.html"))
+    footer = Template(parts.pop("60-foot.html").replace("<!--SPRITE-->", sprite()))
+    archive = parts.pop("55-changelog.html")
+    home = "".join(parts.values())
+    for ph, page in (("<!--DOWNLOADS-->", home), ("<!--CHANGELOG-->", archive),
+                     ("<!--CLNAV-->", archive), ("<!--COUNT-->", archive)):
+        if ph not in page:
+            raise SystemExit(f"html partials must keep the {ph} placeholder")
+
+    home_head = head.substitute(
+        title="McKuro · 鸣潮与战双帕弥什桌面启动器", path="", home="",
+        home_current=' aria-current="location"', log_current="",
+        description="McKuro 是面向《鸣潮》和《战双帕弥什》的开源桌面启动器。管理安装与预下载，查看角色养成、活动日程和周期挑战。提供 Windows、macOS 和 Linux 客户端，双游戏功能在开发版中提供。",
+        og_description="从波片到血清，在一个窗口切换游戏、管理更新、查看角色和挑战记录。双游戏功能现已进入开发版。")
+    description = "按版本查看 McKuro 的新增功能、变更和修复记录。"
+    log_head = head.substitute(
+        title="更新日志 · McKuro", path="changelog.html", home="index.html",
+        home_current="", log_current=' aria-current="page"',
+        description=description, og_description=description)
+
+    text = changelog_text()
+    sections = cl.parse(text)
+    version, date, _ = sections[0]
+    version = version.removeprefix("v")
+    home = stamp_release(home, version, date).replace("<!--DOWNLOADS-->", download_section(version))
+    print(f"release stamped: v{version} ({date})")
+    archive = (archive.replace("<!--CHANGELOG-->", cl.to_html(text, open_recent=1, with_en=True))
+                      .replace("<!--CLNAV-->", changelog_nav(sections))
+                      .replace("<!--COUNT-->", str(len(sections))))
+    return {
+        "index.html": home_head + home + footer.substitute(home=""),
+        "changelog.html": log_head + archive + footer.substitute(home="index.html"),
+    }
 
 
 def subset(py, src, dst, chars):
@@ -291,19 +276,26 @@ def main():
     args = ap.parse_args()
     out = os.path.abspath(args.out)
 
-    html = concat("html", ".html").replace("<!--SPRITE-->", sprite())
-    for ph in ("<!--CHANGELOG-->", "<!--DOWNLOADS-->", "<!--CLNAV-->"):
-        if ph not in html:
-            raise SystemExit(f"html partials must keep the {ph} placeholder")
-    version, date = latest_release()
-    html = stamp_release(html, version, date)
-    html = (html.replace("<!--CHANGELOG-->", changelog_section())
-                .replace("<!--DOWNLOADS-->", download_section())
-                .replace("<!--CLNAV-->", changelog_nav()))
-    print(f"release stamped: v{version} ({date})")
+    rendered = pages()
+    # Only model packs deliberately placed in the public site belong in the catalogue.
+    waves = Path(HERE, "live2d", "waves")
+    options = []
+    for path in sorted(waves.rglob("*.model3.json")):
+        label = path.relative_to(waves).as_posix().removesuffix(".model3.json")
+        label = label.removesuffix("/model")
+        url = quote(path.relative_to(HERE).as_posix())
+        options.append(f'<option value="{url}">{_html.escape(label)}</option>')
+    rendered["index.html"] = rendered["index.html"].replace("<!--WAVES_MODELS-->", "".join(options))
+    html = "".join(rendered.values())
     css = concat("css", ".css")
     js_names = sorted(n for n in os.listdir(os.path.join(HERE, "js")) if n.endswith(".js"))
     js = "".join(read(os.path.join(HERE, "js", n)) for n in js_names)
+    # Pages may cache the previous layout's JS and font subsets across a rebuild.
+    revision = hashlib.sha256((html + css + js).encode("utf-8")).hexdigest()[:12]
+    for name, page in rendered.items():
+        for path in ("site.css", "site.js", "fonts.css"):
+            page = page.replace(f'"{path}"', f'"{path}?v={revision}"')
+        rendered[name] = page
 
     used = set(re.findall(r'href="#i-([a-z0-9-]+)"', html))
     have = {n[:-4] for n in os.listdir(ICONS) if n.endswith(".svg")}
@@ -330,9 +322,8 @@ def main():
         raise SystemExit("missing font sources (output left untouched):\n  " + "\n  ".join(missing))
 
     vendored = os.path.join(HERE, "vendor")
-    # Only the bare three.js build is still needed: the hero backdrop (hero3d.js) uses
-    # core THREE only, and the character no longer goes through GLTFLoader.
-    required = ["three.module.min.js"]
+    required = ["three.module.min.js", "pixi.min.js", "cubism4.min.js",
+                "pixi.LICENSE.txt", "cubism4.LICENSE.txt"]
     missing_vendor = [os.path.join(vendored, r) for r in required
                       if not os.path.isfile(os.path.join(vendored, r))]
     if missing_vendor:
@@ -343,7 +334,7 @@ def main():
     # a missing project.json would silently render as an empty margin.
     live2d_src = os.path.join(HERE, "live2d")
     needed_l2d = [
-        "puppetloom-web.js", "manifest.json",
+        "puppetloom-web.js", "manifest.json", "idle.motion3.json",
         os.path.join("form1", "project.json"), os.path.join("form2", "project.json"),
     ]
     missing_l2d = [p for p in needed_l2d if not os.path.isfile(os.path.join(live2d_src, p))]
@@ -363,7 +354,13 @@ def main():
     if out != OUT and os.path.isdir(assets_src):
         shutil.copytree(assets_src, os.path.join(out, "assets"), dirs_exist_ok=True)
 
-    write(os.path.join(out, "index.html"), html)
+    # Share only McKuro branding. The fan art and intro live in website/assets.
+    app_assets = os.path.join(REPO, "src", "McKuro", "Assets")
+    for name in ("app-256.png", "tacet-light.png"):
+        shutil.copy2(os.path.join(app_assets, name), os.path.join(out, "assets", name))
+
+    for name, page in rendered.items():
+        write(os.path.join(out, name), page)
     write(os.path.join(out, "site.css"), css)
     for n in js_names:
         shutil.copy2(os.path.join(HERE, "js", n), os.path.join(out, n))
@@ -412,7 +409,7 @@ def main():
           "/* Generated by website-src/build.py. Self-hosted, subset to this page's glyphs. */\n"
           + "\n".join(
               f"@font-face{{font-family:'{f}';font-style:normal;font-weight:{w};font-display:swap;"
-              f"src:url(fonts/{n}) format('woff2');unicode-range:{r};}}"
+              f"src:url(fonts/{n}?v={revision}) format('woff2');unicode-range:{r};}}"
               for f, w, n, r in faces) + "\n")
 
     total = sum(os.path.getsize(os.path.join(r, f))

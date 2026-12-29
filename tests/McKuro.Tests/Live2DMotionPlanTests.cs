@@ -1,3 +1,4 @@
+using Live2DCSharpSDK.Framework;
 using Sparkle.Live2DView;
 using Xunit;
 
@@ -19,6 +20,49 @@ namespace McKuro.Tests;
 public class Live2DMotionPlanTests
 {
     private static string[] Set(params string[] ids) => ids;
+
+    [Fact]
+    public void RandomIdle_RequiresANonEmptyIdleGroupWithoutAutoplay()
+    {
+        var settings = new ModelSettingObj { FileReferences = new() };
+        Assert.False(Live2DMotionPlan.CanPlayRandomIdle(settings, 0));
+        settings.FileReferences.Motions = new() { ["TapBody"] = [new() { File = "tap.motion3.json" }] };
+        Assert.False(Live2DMotionPlan.CanPlayRandomIdle(settings, 0));
+        settings.FileReferences.Motions["Idle"] = [];
+        Assert.False(Live2DMotionPlan.CanPlayRandomIdle(settings, 0));
+        settings.FileReferences.Motions["Idle"].Add(new() { File = "idle.motion3.json" });
+        Assert.True(Live2DMotionPlan.CanPlayRandomIdle(settings, 0));
+        Assert.False(Live2DMotionPlan.CanPlayRandomIdle(settings, 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StandardIdle_RegistersOnceForMissingOrEmptyGroups(bool emptyGroup)
+    {
+        var settings = new ModelSettingObj { FileReferences = new() };
+        if (emptyGroup) settings.FileReferences.Motions = new() { ["Idle"] = [] };
+        var motion = Live2DMotionPlan.AddMissingIdle(settings, 0, ["ParamEyeLOpen"]);
+        Assert.NotNull(motion);
+        Assert.True(motion.IsLoop);
+        Assert.False(motion.IsLoopFadeIn);
+        Assert.Equal(12f, motion.GetLoopDuration());
+        Assert.True(Live2DMotionPlan.CanPlayRandomIdle(settings, 0));
+        Assert.Null(Live2DMotionPlan.AddMissingIdle(settings, 0, ["ParamAngleX"]));
+        Assert.Single(settings.FileReferences.Motions["Idle"]);
+    }
+
+    [Fact]
+    public void StandardIdle_LeavesExistingAndNonstandardModelsAlone()
+    {
+        var settings = new ModelSettingObj { FileReferences = new() };
+        Assert.Null(Live2DMotionPlan.AddMissingIdle(settings, 0, ["ParamPL_param_blink"]));
+        Assert.Null(Live2DMotionPlan.AddMissingIdle(settings, 1, ["ParamBreath"]));
+        Assert.Null(settings.FileReferences.Motions);
+        settings.FileReferences.Motions = new() { ["Idle"] = [new() { File = "own.motion3.json" }] };
+        Assert.Null(Live2DMotionPlan.AddMissingIdle(settings, 0, ["ParamAngleX"]));
+        Assert.Equal("own.motion3.json", Assert.Single(settings.FileReferences.Motions["Idle"]).File);
+    }
 
     [Fact]
     public void Disjoint_Tracks_All_Selected()

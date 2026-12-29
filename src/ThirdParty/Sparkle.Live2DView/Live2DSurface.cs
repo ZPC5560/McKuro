@@ -23,6 +23,7 @@ public sealed partial class Live2DSurface : OpenGlControlBase
     private bool _releaseModelWhenHidden;
 
     public bool IsModelLoaded => _model is not null;
+    public bool IsRenderingPaused { get; private set; }
     public float PositionX => _live2D?.X ?? 0;
     public float PositionY => _live2D?.Y ?? 0;
     public float Zoom => _live2D?.Zoom ?? 1;
@@ -67,7 +68,8 @@ public sealed partial class Live2DSurface : OpenGlControlBase
         gl.Viewport(0, 0, width, height);
 
         DateTime now = DateTime.UtcNow;
-        float elapsed = Math.Min(0.1f, (float)(now - _lastFrame).TotalSeconds);
+        // 暂停时仍可渲染首帧、拖动和缩放，但不推进模型时间。
+        float elapsed = IsRenderingPaused ? 0 : Math.Min(0.1f, (float)(now - _lastFrame).TotalSeconds);
         _lastFrame = now;
 
         lock (_modelGate)
@@ -112,31 +114,38 @@ public sealed partial class Live2DSurface : OpenGlControlBase
     public void PanBy(double deltaX, double deltaY, double viewportHeight)
     {
         _live2D?.MoveByPixels(deltaX, deltaY, viewportHeight);
-        ViewChanged?.Invoke(this, EventArgs.Empty);
+        NotifyViewChanged();
     }
 
     public void SetPosition(float x, float y)
     {
         _live2D?.SetPosition(x, y);
-        ViewChanged?.Invoke(this, EventArgs.Empty);
+        NotifyViewChanged();
     }
 
     public void ZoomBy(double wheelDelta)
     {
         _live2D?.ZoomBy(wheelDelta);
-        ViewChanged?.Invoke(this, EventArgs.Empty);
+        NotifyViewChanged();
     }
 
     public void SetZoom(float zoom)
     {
         _live2D?.SetZoom(zoom);
-        ViewChanged?.Invoke(this, EventArgs.Empty);
+        NotifyViewChanged();
     }
 
     public void ResetTransform()
     {
         _live2D?.ResetView();
+        NotifyViewChanged();
+    }
+
+    private void NotifyViewChanged()
+    {
         ViewChanged?.Invoke(this, EventArgs.Empty);
+        if (_manuallyPaused && _hostVisible && _gl is not null)
+            RequestNextFrameRendering();
     }
 
     public void SetFramesPerSecond(int framesPerSecond)
@@ -157,9 +166,7 @@ public sealed partial class Live2DSurface : OpenGlControlBase
 
         if (_model is not null)
         {
-            // 由 autoplay 并行层接管动作的模型不能再开 SDK 随机 Idle,
-            // 否则它会随机起 Idle 组里的一条、与并行层抢同一批参数。
-            _model.RandomMotion = enabled && _autoplay.LayerCount == 0;
+            _model.RandomMotion = enabled && Live2DMotionPlan.CanPlayRandomIdle(_model._modelSetting, _autoplay.LayerCount);
         }
     }
 
@@ -169,12 +176,10 @@ public sealed partial class Live2DSurface : OpenGlControlBase
         _modelOpacity = Math.Clamp(opacity, 0, 1);
         _model?.Renderer?.SetModelColor(1, 1, 1, _modelOpacity);
         if (wasTransparent != (_modelOpacity == 0))
-        {
             UpdateRenderLoopState();
-            // 停止连续绘制后仍要提交一帧透明画面，不能把上次的模型留在画布上。
-            if (_hostVisible && _gl is not null && _modelOpacity == 0)
-                RequestNextFrameRendering();
-        }
+        // 停止连续绘制后仍要提交一帧，避免保留上次的透明度。
+        if (_hostVisible && _gl is not null && IsRenderingPaused)
+            RequestNextFrameRendering();
     }
 
     internal void SetHostState(
@@ -203,6 +208,7 @@ public sealed partial class Live2DSurface : OpenGlControlBase
     private void UpdateRenderLoopState()
     {
         bool shouldPause = _manuallyPaused || _modelOpacity == 0 || (_autoPauseWhenHidden && !_hostVisible);
+        IsRenderingPaused = shouldPause;
         _renderLoop?.SetPaused(shouldPause);
     }
 }

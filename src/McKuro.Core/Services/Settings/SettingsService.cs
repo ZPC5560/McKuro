@@ -18,11 +18,47 @@ public sealed class AppSettings
     [JsonInclude]
     internal PunishGameSettings Punish { get; set => field = value ?? new(); } = new();
 
+    // 模块临时移除时仍保留数据，但只有本次注册的编号可读写。
+    [JsonInclude]
+    internal Dictionary<int, ModuleGameSettings> ModuleGames { get; set; } = [];
+    private readonly HashSet<KuroGame> _registeredModules = [];
+
+    internal void RegisterModules(IReadOnlyList<GameProfile> profiles)
+    {
+        foreach (var profile in profiles)
+        {
+            if (profile.Game is KuroGame.Waves or KuroGame.Punish) continue;
+            _registeredModules.Add(profile.Game);
+            if (!ModuleGames.TryGetValue((int)profile.Game, out var settings))
+            {
+                settings = new ModuleGameSettings();
+                ModuleGames.Add((int)profile.Game, settings);
+            }
+            if (!profile.Channels.ContainsKey(settings.ServerType))
+                settings.ServerType = profile.Channels.Count == 0 ? GameServerType.Unknown : profile.Channels.Keys.Min();
+        }
+    }
+
+    public bool IsGameEnabled(KuroGame game) => game switch
+    {
+        KuroGame.Waves => WavesGameEnabled,
+        KuroGame.Punish => PunishGameEnabled,
+        _ => _registeredModules.Contains(game) && ModuleGames[(int)game].Enabled,
+    };
+
+    public void SetGameEnabled(KuroGame game, bool enabled)
+    {
+        if (game == KuroGame.Waves) WavesGameEnabled = enabled;
+        else if (game == KuroGame.Punish) PunishGameEnabled = enabled;
+        else ((ModuleGameSettings)ForGame(game)).Enabled = enabled;
+    }
+
     /// <summary>取得指定游戏的可写设置,不改变启动器当前游戏。</summary>
     public GameSettings ForGame(KuroGame game) => game switch
     {
         KuroGame.Waves => _waves,
         KuroGame.Punish => Punish,
+        _ when _registeredModules.Contains(game) => ModuleGames[(int)game],
         _ => throw new ArgumentOutOfRangeException(nameof(game), game, null),
     };
 
@@ -266,7 +302,7 @@ public sealed class AppSettings
     /// <summary>战双在应用中的功能是否启用（关闭后隐藏全局切换入口；不删除既有设置与数据）。</summary>
     public bool PunishGameEnabled { get; set; } = true;
 
-    /// <summary>全局当前游戏（0 = 鸣潮，1 = 战双；必须指向当前启用的游戏）。</summary>
+    /// <summary>全局当前游戏的稳定编号，必须指向已注册且启用的游戏。</summary>
     public int SelectedGame { get; set; }
 
     /// <summary>稳定设备 ID(首次生成持久化,库街区 did 头需跨启动不变,否则触发极验风控)。</summary>
@@ -430,6 +466,7 @@ public sealed class AppSettings
 public sealed class SettingsService : ISettingsService
 {
     private readonly string _settingsPath;
+    private readonly IReadOnlyList<GameProfile> _games;
     private readonly ILogger<SettingsService> _logger;
     private readonly object _saveLock = new();
     private AppSettings _settings;
@@ -439,15 +476,19 @@ public sealed class SettingsService : ISettingsService
     private long _lastWrittenVersion;
     private Task? _pendingFlush;
 
-    public SettingsService(string appDataDir, ILogger<SettingsService>? logger = null)
+    public SettingsService(string appDataDir, ILogger<SettingsService>? logger = null, IGameCatalog? catalog = null)
     {
         Directory.CreateDirectory(appDataDir);
         _settingsPath = Path.Combine(appDataDir, "settings.json");
+        _games = (catalog ?? GameCatalog.Default).Games;
+        if (_games.Count == 0) throw new ArgumentException("游戏目录不能为空", nameof(catalog));
         _logger = logger ?? new LoggerFactory().CreateLogger<SettingsService>();
-        _settings = Load();
+        _settings = Migrate(Load());
     }
 
     public AppSettings Current => _settings;
+    internal GameProfile Profile(KuroGame game) => _games.FirstOrDefault(p => p.Game == game)
+        ?? throw new NotSupportedException($"未注册游戏: {game}");
 
     /// <inheritdoc/>
     public void Save()
@@ -488,7 +529,7 @@ public sealed class SettingsService : ISettingsService
     {
         lock (_saveLock)
         {
-            _settings = Load();
+            _settings = Migrate(Load());
         }
     }
 
@@ -650,7 +691,8 @@ public sealed class SettingsService : ISettingsService
             }
             if (loaded is not null)
             {
-                return Migrate(loaded);
+                RecoverNullAccountData(loaded);
+                return loaded;
             }
             BackupCorruptFile(null);
         }
@@ -666,21 +708,83 @@ public sealed class SettingsService : ISettingsService
         return new AppSettings { CurrentPunishKuroUserId = "" };
     }
 
-    /// <summary>
-    /// 解析失败:先把坏文件改名为 <c>settings.json.corrupt-&lt;时间戳&gt;</c> 再回退默认值。
-    /// 否则下一次 <see cref="Save"/> 会用默认值覆盖它,账号等全部设置无法找回。
-    /// </summary>
-    private void BackupCorruptFile(Exception? ex)
+    // 缺字段时沿用属性初始值。显式 null 只修复损坏的位置，保留同一文件内的其他账号、目录和未注册模块。
+    private void RecoverNullAccountData(AppSettings settings)
     {
-        var backup = _settingsPath + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        List<string> invalid = [];
+        List<T> CheckAccounts<T>(List<T>? accounts, string path) where T : class
+        {
+            if (accounts is null)
+            {
+                invalid.Add(path);
+                return [];
+            }
+            for (var i = accounts.Count - 1; i >= 0; i--)
+            {
+                if (accounts[i] is null)
+                {
+                    invalid.Add($"{path}[{i}]");
+                    accounts.RemoveAt(i);
+                }
+                else if (accounts[i] is CloudAccount cloud)
+                {
+                    // 旧账号缺少 Id 时，迁移需要读取 Phone 和 Name。
+                    if (cloud.Phone is null)
+                    {
+                        invalid.Add($"{path}[{i}].Phone");
+                        cloud.Phone = "";
+                    }
+                    if (cloud.Name is null)
+                    {
+                        invalid.Add($"{path}[{i}].Name");
+                        cloud.Name = "";
+                    }
+                }
+            }
+            return accounts;
+        }
+
+        settings.KuroAccounts = CheckAccounts(settings.KuroAccounts, nameof(settings.KuroAccounts));
+        settings.PunishKuroAccounts = CheckAccounts(settings.PunishKuroAccounts, nameof(settings.PunishKuroAccounts));
+        settings.CloudAccounts = CheckAccounts(settings.CloudAccounts, nameof(settings.CloudAccounts));
+        if (settings.ModuleGames is null)
+        {
+            invalid.Add(nameof(settings.ModuleGames));
+            settings.ModuleGames = [];
+        }
+        foreach (var (id, module) in settings.ModuleGames)
+        {
+            if (module is null)
+            {
+                invalid.Add($"ModuleGames[{id}]");
+                settings.ModuleGames.Remove(id);
+                continue;
+            }
+            module.Accounts = CheckAccounts(module.Accounts, $"ModuleGames[{id}].Accounts");
+        }
+        if (invalid.Count > 0)
+            BackupCorruptFile(new JsonException($"设置字段不能为 null: {string.Join(", ", invalid)}"), settings);
+    }
+
+    /// <summary>保留损坏的原文件。局部修复后原子写回，以便再次加载时仍能读取其余设置。</summary>
+    private void BackupCorruptFile(Exception? ex, AppSettings? recovered = null)
+    {
+        var backup = _settingsPath + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff", System.Globalization.CultureInfo.InvariantCulture);
         try
         {
-            File.Move(_settingsPath, backup, overwrite: true);
-            _logger.LogWarning(ex, "设置文件解析失败,已备份为 {Backup} 并使用默认值", backup);
+            if (recovered is null)
+            {
+                File.Move(_settingsPath, backup);
+                _logger.LogWarning(ex, "设置文件解析失败,已备份为 {Backup} 并使用默认值", backup);
+                return;
+            }
+            File.Copy(_settingsPath, backup);
+            AtomicFile.WriteAllText(_settingsPath, Serialize(recovered), privateMode: true);
+            _logger.LogWarning(ex, "设置文件已局部修复,原文件已备份为 {Backup}", backup);
         }
         catch (Exception moveEx)
         {
-            _logger.LogWarning(ex ?? moveEx, "设置文件解析失败,且备份失败({MoveError}),使用默认值: {Path}", moveEx.Message, _settingsPath);
+            _logger.LogWarning(ex ?? moveEx, "设置文件备份或修复失败({MoveError}): {Path}", moveEx.Message, _settingsPath);
         }
     }
 
@@ -692,17 +796,18 @@ public sealed class SettingsService : ISettingsService
     ///    避免升级后已登录会话丢失;
     /// 3) 自更新仓库空串回填(见 <see cref="MigrateAppUpdateRepo"/>)。
     /// </summary>
-    private static AppSettings Migrate(AppSettings settings)
+    private AppSettings Migrate(AppSettings settings)
     {
         MigrateResourceLevel(settings);
         MigrateCloudAccounts(settings);
         MigrateAppUpdateRepo(settings);
+        settings.RegisterModules(_games);
         MigrateEnabledGames(settings);
         if (settings.CurrentPunishKuroUserId is null)
         {
             // 旧版共用列表。仅启用战双时归给战双；双开时保留原鸣潮绑定，不自动跨游戏授权。
             settings.CurrentPunishKuroUserId = "";
-            if (!settings.WavesGameEnabled)
+            if (!settings.WavesGameEnabled && settings.PunishGameEnabled)
             {
                 settings.PunishKuroAccounts = settings.KuroAccounts;
                 settings.CurrentPunishKuroUserId = settings.CurrentKuroUserId;
@@ -718,28 +823,17 @@ public sealed class SettingsService : ISettingsService
     }
 
     /// <summary>
-    /// 为旧配置补上「两款默认启用」，并修复手改/旧配置中的非法组合。
-    /// 如果两款都被关闭，优先恢复原先选中的游戏；选择值无效时恢复鸣潮。
+    /// 修复旧配置或模块变更后的选择。没有启用项时优先恢复仍存在的原游戏。
     /// 此迁移只改开关与全局选择，不触碰任一游戏目录、渠道或账号数据。
     /// </summary>
-    private static void MigrateEnabledGames(AppSettings settings)
+    private void MigrateEnabledGames(AppSettings settings)
     {
-        if (!settings.WavesGameEnabled && !settings.PunishGameEnabled)
-        {
-            if (settings.SelectedGame == 1)
-                settings.PunishGameEnabled = true;
-            else
-                settings.WavesGameEnabled = true;
-        }
-
-        settings.SelectedGame = settings.SelectedGame switch
-        {
-            0 when settings.WavesGameEnabled => 0,
-            1 when settings.PunishGameEnabled => 1,
-            0 when settings.PunishGameEnabled => 1,
-            1 when settings.WavesGameEnabled => 0,
-            _ => settings.WavesGameEnabled ? 0 : 1,
-        };
+        var selected = _games.FirstOrDefault(p => (int)p.Game == settings.SelectedGame);
+        if (selected is not null && settings.IsGameEnabled(selected.Game)) return;
+        var available = _games.FirstOrDefault(p => settings.IsGameEnabled(p.Game));
+        var game = (available ?? selected ?? _games[0]).Game;
+        if (available is null) settings.SetGameEnabled(game, true);
+        settings.SelectedGame = (int)game;
     }
 
     /// <summary>

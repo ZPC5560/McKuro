@@ -22,10 +22,13 @@ public sealed class LocalGameDailyDataService
 
     private readonly HttpClient _http;
     private readonly ILogger<LocalGameDailyDataService> _logger;
+    private readonly string _roamingRoot;
 
-    public LocalGameDailyDataService(HttpClient http, ILogger<LocalGameDailyDataService>? logger = null)
+    public LocalGameDailyDataService(HttpClient http, ILogger<LocalGameDailyDataService>? logger = null,
+        string? roamingRoot = null)
     {
         _http = http;
+        _roamingRoot = roamingRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         _logger = logger ?? NullLogger<LocalGameDailyDataService>.Instance;
     }
 
@@ -34,8 +37,7 @@ public sealed class LocalGameDailyDataService
     {
         try
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var path = Path.Combine(appData, $"KR_{GameId}", PkgId, "KRSDKUserLauncherCache.json");
+            var path = Path.Combine(_roamingRoot, $"KR_{GameId}", PkgId, "KRSDKUserLauncherCache.json");
             if (!File.Exists(path))
             {
                 return null;

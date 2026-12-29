@@ -11,23 +11,14 @@ namespace McKuro.Tests;
 /// ③ 当前语言缺正文时如实提示;④ 检查/跳过之后不得把上一版的说明留在界面上。
 /// </para>
 /// </summary>
-public class SettingsUpdateNotesTests : IDisposable
+public class SettingsUpdateNotesTests
 {
     private readonly SettingsViewModel _vm;
-    private readonly string _originalLanguage;
 
     public SettingsUpdateNotesTests()
     {
         InitializeServices();
-        _originalLanguage = McKuro.Services.LanguageService.Current;
         _vm = new SettingsViewModel();
-    }
-
-    public void Dispose()
-    {
-        // 语言是进程级静态:不还原会让同进程内其它测试读到本次切过的语言
-        McKuro.Services.LanguageService.Load(_originalLanguage);
-        McKuro.Core.Services.CoreStrings.CurrentLanguage = McKuro.Services.LanguageService.Current;
     }
 
     private static void InitializeServices()
@@ -42,11 +33,6 @@ public class SettingsUpdateNotesTests : IDisposable
         {
             // 已被同进程内其它测试初始化:复用即可
         }
-        if (McKuro.Services.LanguageService.Get("Update.Notes.Title") == "Update.Notes.Title")
-        {
-            McKuro.Services.LanguageService.Load("zh-Hans");
-        }
-        McKuro.Core.Services.CoreStrings.CurrentLanguage = McKuro.Services.LanguageService.Current;
     }
 
     private const string Bilingual = """

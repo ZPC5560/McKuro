@@ -3,7 +3,7 @@
 
 本工具负责让三个消费端始终同源:
   * GitHub Release 正文  -- CI 在 tag 发布时用 `extract` 取本版小节并写入 Release
-  * 官网「更新日志」区块  -- website-src/build.py import 本模块的 to_html() 在构建时注入
+  * 官网「更新日志」页面  -- website-src/build.py import 本模块的 to_html() 在构建时注入
   * 仓库首页/人工阅读     -- 就是 CHANGELOG.md 本身
 
 小节契约(改格式先改这里):
@@ -250,9 +250,10 @@ def _group_items(body):
                 current = ("", [])
                 groups.append(current)
             current[1].append(st[2:].strip())
-        elif current is not None and current[0] == "" and current[1] == []:
-            # 组前说明行:作为引言条目
-            current[1].append(st)
+        elif not re.match(r"^\[[^\]]+\]:\s+", st):
+            # 独立段落不计入列表，文末的 Markdown 链接定义也不显示。
+            current = None
+            groups.append((None, [st]))
     return groups
 
 
@@ -262,6 +263,9 @@ def _render_groups(groups, lang="zh"):
     for title, items in groups:
         if not items:
             continue
+        if title is None:
+            inner.append(f'<p class="cl__paragraph">{_inline_md(items[0])}</p>')
+            continue
         if not title:
             label = ""
         elif lang == "zh":
@@ -269,7 +273,7 @@ def _render_groups(groups, lang="zh"):
         else:
             label = title
         if label:
-            inner.append(f'<h4 class="cl__group">{_html.escape(label)}</h4>')
+            inner.append(f'<h3 class="cl__group">{_html.escape(label)}</h3>')
         inner.append('<ul class="cl__list">'
                      + "".join(f"<li>{_inline_md(it)}</li>" for it in items)
                      + "</ul>")
@@ -282,13 +286,13 @@ def to_html(text, open_recent=2, lang="zh", with_en=False):
     lang="zh"(默认)渲染中文正文,lang="en" 渲染英文正文(缺失回退中文)。
     with_en=True 时额外把英文正文也渲染进同一个 <details>(包在 `.cl__zh` / `.cl__en`
     里)—— 官网用它:有 JS 时右上角切换语言,没 JS 时每个英文块自己是一个可展开的
-    `<details>`,所以两种状态下英文都读得到。with_en=False 时输出与历史版本逐字节一致。
+    `<details>`,所以两种状态下英文都读得到。with_en=False 时只生成所选语言。
 
-    每个小节带 `id="rel-<版本>"` 锚点:官网「更新日志」上方的版本导航栏
-    (build.py 生成)靠它做页内跳转;id 对版本号做最小转义,保证永远是合法锚点。
+    每个小节带 `id="rel-<版本>"` 锚点，供官网版本目录和分享链接定位。
     """
     parts = []
     for idx, (v, d, zh, en) in enumerate(parse_bilingual(text)):
+        v = v.removeprefix("v")
         anchor = "rel-" + re.sub(r"[^A-Za-z0-9._-]", "-", v)
         primary_en = lang == "en" and bool(en)
         head = (f'<summary><span class="cl__ver mono">{_html.escape(v)}</span>'
@@ -331,7 +335,7 @@ def _en_block_errors(en):
     groups = _group_items(en)
     if not any(title for title, _items in groups):
         errs.append("英文块必须用 `### Added` 这类分组标题组织")
-    items = [it for _title, its in groups for it in its]
+    items = [it for title, its in groups if title is not None for it in its]
     if not items:
         errs.append("英文块里没有任何 `- ` 条目")
     elif not re.search(r"[A-Za-z]{2,}", " ".join(items)):

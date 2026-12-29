@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:McKuro.ViewModels" xmlns:loc="clr-namespace:McKuro.Services"
+             x:Class="McKuro.Views.ModuleLauncherView" x:DataType="vm:ModuleLauncherViewModel">
+    <Grid>
+        <ContentControl Content="{Binding Wallpaper}" ContentTemplate="{StaticResource ModuleBackdrop}"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <Border Background="{DynamicResource McKuroHomeScrim}" />
+        <Border Margin="40" Padding="26" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                MaxWidth="600" Background="{DynamicResource McKuroGlassFillStrong}"
+                BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
+                CornerRadius="{StaticResource McKuroCornerRadius}">
+            <StackPanel Spacing="14">
+                <TextBlock Text="{Binding GameName}" FontSize="30" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding DirectoryText}" TextWrapping="Wrap" Opacity="0.76" />
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                <WrapPanel>
+                    <Button x:Name="ModuleLaunchButton" Classes="primary modulePrimary" MinHeight="48" Margin="0,0,10,0"
+                            Content="{loc:Localize Key=Launcher.Launch}" Command="{Binding LaunchCommand}"
+                            IsVisible="{Binding IsInstalled}" />
+                    <Button x:Name="ModuleDirectoryButton" Classes="primary modulePrimary" MinHeight="48" Margin="0,0,10,0"
+                            Content="{loc:Localize Key=Section.GameDir}" Click="OnOpenDirectory" IsVisible="{Binding !IsInstalled}" />
+                    <Button MinHeight="48" Content="{loc:Localize Key=Launcher.Menu.CreateShortcut}"
+                            Command="{Binding CreateShortcutCommand}" IsVisible="{Binding SupportsShortcut}" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

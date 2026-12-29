@@ -31,17 +31,14 @@ public static class SingleInstanceGuard
     private const string ShowSignalFileName = "McKuro_RequestShow.signal";
 
     private static Mutex? _mutex;
-    private static readonly KuroGame?[] ActivationTargets = [null, KuroGame.Waves, KuroGame.Punish];
+    private static readonly KuroGame?[] ActivationTargets =
+        [null, .. GameRegistry.Default.Modules.Select(module => (KuroGame?)module.Profile.Game)];
     private static EventWaitHandle[]? _activationEvents;
 
-    internal static KuroGame? ParseGame(string[]? args) => args switch
-    {
-        ["--game=waves"] => KuroGame.Waves,
-        ["--game=punish"] => KuroGame.Punish,
-        _ => null,
-    };
+    internal static KuroGame? ParseGame(string[]? args) => GameRegistry.Default.ParseGame(args);
 
-    private static string EventName(KuroGame? game) => game is null ? ShowEventName : $"{ShowEventName}_{game}";
+    private static string EventName(KuroGame? game) => game is null ? ShowEventName
+        : $"{ShowEventName}_{GameRegistry.Default.Get(game.Value).Key}";
 
     /// <summary>本进程是否为主实例(成功 <see cref="TryAcquire"/> 后置真)。</summary>
     public static bool IsPrimary { get; private set; }
@@ -78,12 +75,8 @@ public static class SingleInstanceGuard
                 // Unix:命名事件不可用,写标记文件由主实例轮询消费
                 var path = GetSignalFilePath();
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, game switch
-                {
-                    KuroGame.Waves => "--game=waves",
-                    KuroGame.Punish => "--game=punish",
-                    _ => DateTime.UtcNow.Ticks.ToString(),
-                });
+                File.WriteAllText(path, game is { } target
+                    ? GameRegistry.Default.Argument(target) : DateTime.UtcNow.Ticks.ToString());
             }
         }
         catch (Exception)

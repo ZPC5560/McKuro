@@ -47,6 +47,7 @@ public sealed class LauncherPredownloadUiTests
         public int PreDownloadCalls { get; private set; }
         public int LaunchCalls { get; private set; }
         public int CheckCalls { get; private set; }
+        public TaskCompletionSource<UpdateCheckResult>? PendingCheck { get; set; }
         public PredownloadSpec? LastSpec { get; private set; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -62,7 +63,7 @@ public sealed class LauncherPredownloadUiTests
         public Task<UpdateCheckResult> CheckUpdateAsync(GameServerType serverType, CancellationToken ct = default)
         {
             CheckCalls++;
-            return Task.FromResult(Next);
+            return PendingCheck?.Task ?? Task.FromResult(Next);
         }
         public async Task<(bool Success, string? StagingDir, string? Message)> PreDownloadAsync(GameServerType serverType, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default, PredownloadSpec spec = PredownloadSpec.Full)
         {
@@ -503,6 +504,52 @@ public sealed class LauncherPredownloadUiTests
     }
 
     [AvaloniaFact]
+    public async Task BackgroundPreloadAndCheck_KeepTheirOwnerWhenBrowsingTheOtherGame()
+    {
+        await using var ui = new CopyUi();
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        var vm = ui.Launcher;
+        vm.ApplyStandaloneGameForTest(0);
+        Assert.False(vm.IsPunishSelected);
+        ui.Updater.PendingCheck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = vm.CheckUpdateCommand.ExecuteAsync(null);
+        Assert.True(vm.IsBusy);
+        vm.ApplyStandaloneGameForTest(1);
+        Assert.True(vm.IsPunishSelected);
+        await WaitUntilAsync(() => ui.Page.CanCheck);
+        var version = ui.Page.LocalVersion;
+        var status = ui.Page.Status;
+        ui.Updater.PendingCheck.SetResult(ui.Updater.Next);
+        await check;
+        Assert.Equal(version, ui.Page.LocalVersion);
+        Assert.Equal(status, ui.Page.Status);
+        Assert.False(vm.IsOperationRunning);
+        Assert.False(vm.CanApplyWavesExitAction);
+
+        vm.ApplyStandaloneGameForTest(0);
+        Assert.True(vm.CanApplyWavesExitAction);
+        vm.ConfirmPredownloadSpecAsync = _ => Task.FromResult<PredownloadSpec?>(PredownloadSpec.Full);
+        var preload = vm.PreDownloadCommand.ExecuteAsync(null);
+        await ui.Updater.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(vm.IsDownloading && vm.IsPredownloading);
+        vm.ApplyStandaloneGameForTest(1);
+        Assert.True(vm.IsPunishSelected);
+        Assert.True(vm.IsDownloading);
+        Assert.False(vm.IsOperationRunning);
+        vm.ApplyStandaloneGameForTest(0);
+        Assert.True(vm.IsOperationRunning);
+        Assert.False(vm.CanStartOperation);
+        vm.ApplyStandaloneGameForTest(1);
+        ui.Updater.Done.SetResult();
+        await preload;
+        Assert.True(vm.IsPunishSelected);
+        Assert.False(vm.IsOperationRunning);
+        Assert.Equal(ui.Root, ui.Page.GameRootDir);
+        Assert.Equal(1, ui.Updater.PreDownloadCalls);
+        Assert.True(vm.PredownloadCompleted);
+    }
+
+    [AvaloniaFact]
     public async Task PunishMaintenance_PreloadCanPauseAndFeedsReleasedCopyWithoutTouchingOldGame()
     {
         await using var ui = new CopyUi();
@@ -522,6 +569,14 @@ public sealed class LauncherPredownloadUiTests
         await WaitUntilAsync(() => ui.Handler.ExtraCount == 1 && ui.Page.CanPauseMaintenance);
         Assert.True(ui.Page.CanLaunchPunish);
         ui.Page.PauseMaintenanceCommand.Execute(null);
+        Assert.True(ui.Page.MaintenancePaused);
+        ui.Launcher.ApplyStandaloneGameForTest(0);
+        Assert.False(ui.Launcher.IsPunishSelected);
+        Assert.True(ui.Page.IsInstalling && ui.Page.MaintenancePaused);
+        Assert.False(ui.Launcher.IsOperationRunning);
+        Assert.False(ui.Launcher.CanApplyWavesExitAction);
+        ui.Launcher.ApplyStandaloneGameForTest(1);
+        Assert.True(ui.Launcher.IsPunishSelected && ui.Launcher.IsOperationRunning);
         Assert.True(ui.Page.MaintenancePaused);
         ui.Page.PauseMaintenanceCommand.Execute(null);
         Assert.False(ui.Page.MaintenancePaused);

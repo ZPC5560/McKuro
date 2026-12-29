@@ -1,88 +1,60 @@
 
-  <!-- ============ PLATFORMS + UPDATE CHAIN ============ -->
-  <section class="sec" id="platforms">
-    <div class="wrap">
-      <header class="sec__head">
-        <h2 class="sec__h2">三个平台，一份代码</h2>
-      </header>
-      <div class="plat">
-        <div class="ptable-wrap">
-          <table class="ptable">
-            <caption class="sr">各平台支持情况</caption>
-            <thead>
-              <tr><th scope="col">平台</th><th scope="col">下载</th><th scope="col">视频与壁纸</th><th scope="col">Live2D</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Windows x64</th><td>安装包 / 绿色包</td><td class="yes">内置 libmpv</td><td class="yes">支持</td></tr>
-              <tr><th scope="row">macOS arm64 / x64</th><td>dmg</td><td class="part">arm64 内置，x64 回退首帧</td><td class="yes">支持 <span class="muted">（arm64 实测，x64 未实机验证）</span></td></tr>
-              <tr><th scope="row">Linux x64</th><td>deb / rpm</td><td class="part">需系统 libmpv</td><td class="part">已随包内置，未实机验证</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="chain">
-          <h3>更新链路会自己找路</h3>
-          <p>检查更新按四级依次降级，任一级能通就能更新。下载支持断点续传和卡死重试。</p>
-          <ol class="chain__list">
-            <li><span class="chain__k mono">1</span>GitHub API</li>
-            <li><span class="chain__k mono">2</span>GitHub HTML 回退</li>
-            <li><span class="chain__k mono">3</span>自定义加速模板</li>
-            <li><span class="chain__k mono">4</span>IP 域前置直连</li>
-          </ol>
-          <p class="chain__note">发布方提供 sha256 时会校验完整性，不符自动重下；未提供则不阻断更新。</p>
-        </div>
+  <section class="section wrap" id="download" aria-labelledby="download-title">
+    <header class="section__head">
+      <div>
+        <p class="eyebrow">稳定版 <!--VER--> · <!--DATE--></p>
+        <h2 id="download-title">下载 McKuro</h2>
       </div>
-      <dl class="facts">
-        <div><dt>单元测试</dt><dd class="mono" data-count="2217">2217</dd></div>
-        <div><dt>语言键</dt><dd class="mono" data-count="1108">1108</dd></div>
-        <div><dt>功能模块</dt><dd class="mono" data-count="11">11</dd></div>
-        <div><dt>提醒类别</dt><dd class="mono" data-count="5">5</dd></div>
-        <div><dt>发布平台</dt><dd class="mono" data-count="3">3</dd></div>
-      </dl>
+      <a class="textlink" href="https://github.com/ZPC5560/McKuro/releases">所有发行版 <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg></a>
+    </header>
+    <p class="availability">稳定版支持《鸣潮》。要体验《战双帕弥什》和双游戏切换，请按 <a href="https://github.com/ZPC5560/McKuro/tree/feature/game-registry-ui#快速开始">开发分支说明</a> 从源码构建。</p>
+    <div id="platforms">
+<!--DOWNLOADS-->
     </div>
+    <p class="note">以上是启动器的安装包。游戏安装、修复和启动面向 Windows PC 客户端，macOS 和 Linux 可使用账号、数据与资讯等功能。</p>
   </section>
 
-  <!-- ============ FAQ ============ -->
-  <section class="sec" id="faq">
-    <div class="wrap wrap--narrow">
-      <header class="sec__head">
-        <h2 class="sec__h2">常见问题</h2>
-      </header>
-      <div class="faq">
-        <details class="token-guide">
-          <summary>如何获取设备 ID 和 Token，登录库街区？</summary>
-          <div id="token-login">
-            <p><strong>只有 Token，没有设备 ID？</strong> McKuro 无法从 Token 推算设备 ID。直接选「手机号登录」，验证后客户端会自动保存登录信息，无需手填。</p>
-            <ol>
-              <li><strong>打开登录面板。</strong>在 McKuro 主页选择鸣潮或战双帕弥什，进入「账号」→「库街区账号」→「Token 登录」。已有账号时先点「添加账号」。</li>
-              <li><strong>找到本人的登录信息。</strong>以已登录库街区的 Haiyu 桌面版为例，点击「添加账号」右侧的「本地账号管理」，右键点击自己的账号卡片。以下三项都从同一张卡片复制，每复制一项就粘贴到 McKuro 对应的输入框。</li>
-              <li><strong>「复制账号Id」→「库街区用户 ID」。</strong>这是库街区个人主页上的数字 ID，不是游戏角色 ID。</li>
-              <li><strong>「复制Did」→「设备 ID（devCode）」。</strong>这是本次库街区登录使用的设备标识，不是电脑硬件编号，也不是启动器「设备信息」里的配置。</li>
-              <li><strong>「复制Token」→「Token」。</strong>只粘贴原值，不带字段名、引号或空格，然后点击「Token 登录」。</li>
-            </ol>
-            <p><strong>校验失败？</strong>确认库街区已绑定所选游戏的角色，且三项信息来自同一次登录。凭据不全或已失效时，请改用「手机号登录」。</p>
-            <p><strong>只在本机客户端填写。</strong>本网页不收集登录凭据。请勿分享 Token 或设备 ID，也不要把它们放进截图、日志或问题反馈。</p>
-          </div>
-        </details>
-        <details>
-          <summary>我的账号和抽卡数据会上传吗？</summary>
-          <p>不会。抽卡记录、角色数据和登录凭据只保存在本机，McKuro 没有自己的服务器。它只直连库街区、云鸣潮等官方接口，以及 GitHub 检查更新。</p>
-        </details>
-        <details>
-          <summary>macOS 打开时提示“无法验证开发者”？</summary>
-          <p>macOS 版本没有签名。第一次请在 Finder 里右键应用选“打开”，之后就能正常双击启动。</p>
-        </details>
-        <details>
-          <summary>Live2D 模型从哪里来？</summary>
-          <p>McKuro 已内置 Cubism Core 运行时，不内置角色模型。请将模型文件放入 <code>live2d</code> 目录，或通过设置页导入外部 Cubism 模型；请确保你有权使用该模型。</p>
-        </details>
-        <details>
-          <summary>会影响游戏本身吗？</summary>
-          <p>McKuro 只读取游戏目录和日志，按官方启动器的参数启动游戏，不注入、不修改游戏进程。</p>
-        </details>
-        <details>
-          <summary>遇到问题去哪里反馈？</summary>
-          <p>请到 GitHub Issues 提交，附上设置页导出的日志会更快定位。</p>
-        </details>
-      </div>
+  <section class="section wrap help" id="faq">
+    <div>
+      <p class="eyebrow">使用帮助</p>
+      <h2>常见问题</h2>
+      <a class="textlink" href="https://github.com/ZPC5560/McKuro/issues">反馈问题 <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg></a>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>如何启用战双？可以只保留一款游戏吗？</summary>
+        <p>在双游戏开发版中，打开「设置 → 启用的游戏」，至少保留一款。两款都启用时可在主页点选游戏卡片；只启用一款时会隐藏切换入口。</p>
+      </details>
+      <details>
+        <summary>已经装了游戏，还要重新下载吗？</summary>
+        <p>在 Windows 上先尝试识别官方启动器的安装记录，或指定实际的游戏目录。战双请选择包含 PGR.exe 的目录，核对渠道后再检查版本。</p>
+      </details>
+      <details class="token-guide">
+        <summary>如何获取库街区设备 ID 和 Token？</summary>
+        <div id="token-login">
+          <p><strong>只有 Token，没有设备 ID？</strong> McKuro 无法从 Token 推算设备 ID。直接选「手机号登录」，验证后客户端会自动保存登录信息，无需手填。</p>
+          <ol>
+            <li><strong>打开登录面板。</strong>在 McKuro 主页选择鸣潮或战双帕弥什，进入「账号」→「库街区账号」→「Token 登录」。已有账号时先点「添加账号」。</li>
+            <li><strong>找到本人的登录信息。</strong>以已登录库街区的 Haiyu 桌面版为例，点击「添加账号」右侧的「本地账号管理」，右键点击自己的账号卡片。以下三项都从同一张卡片复制，每复制一项就粘贴到 McKuro 对应的输入框。</li>
+            <li><strong>「复制账号Id」→「库街区用户 ID」。</strong>这是库街区个人主页上的数字 ID，不是游戏角色 ID。</li>
+            <li><strong>「复制Did」→「设备 ID（devCode）」。</strong>这是本次库街区登录使用的设备标识，不是电脑硬件编号，也不是启动器「设备信息」里的配置。</li>
+            <li><strong>「复制Token」→「Token」。</strong>只粘贴原值，不带字段名、引号或空格，然后点击「Token 登录」。</li>
+          </ol>
+          <p><strong>校验失败？</strong>确认库街区已绑定所选游戏的角色，且三项信息来自同一次登录。凭据不全或已失效时，请改用「手机号登录」。</p>
+          <p><strong>只在本机客户端填写。</strong>本网页不收集登录凭据。请勿分享 Token 或设备 ID，也不要把它们放进截图、日志或问题反馈。</p>
+        </div>
+      </details>
+      <details>
+        <summary>为什么切换到战双后看不到抽卡分析和兑换码？</summary>
+        <p>这两个入口目前只适用于鸣潮。切回鸣潮后就会重新显示，原有记录仍会保留。</p>
+      </details>
+      <details>
+        <summary>登录后，哪些数据需要联网？</summary>
+        <p>登录、签到、同步角色和活动时，客户端会请求相应平台的接口。设置、账号凭据和本地记录保存在设备上。反馈问题前，请移除日志或截图里的个人信息。</p>
+      </details>
+      <details>
+        <summary>macOS 和 Linux 上如何使用视频和 Live2D？</summary>
+        <p>Apple 芯片版内置 libmpv，Linux 需安装系统 libmpv，无法播放时显示静态封面。客户端内置 Cubism Core，请在设置里导入有权使用的模型文件夹。Intel Mac 和 Linux 上的模型渲染尚未实机验证，网页演示模型不随安装包分发。</p>
+      </details>
     </div>
   </section>

@@ -18,6 +18,7 @@ public sealed partial class PunishLauncherViewModel
 
     private PunishMaintenancePlan? _maintenance;
     private bool _preloading;
+    internal bool IsWritingGameFiles => IsInstalling && !_preloading;
     private bool _confirmedCurrent;
     [ObservableProperty] private bool _showPreload;
     [ObservableProperty] private string _preloadLabel = LanguageService.Get("Launcher.Predownload");
@@ -116,6 +117,7 @@ public sealed partial class PunishLauncherViewModel
         using var request = new CancellationTokenSource();
         _operation = request;
         CanConfirmMaintenance = false;
+        bool IsCurrentTarget() => plan.Root == GameRootDir && plan.Server == Profile.ServerType;
         _preloading = plan.Preload;
         IsInstalling = true;
         InstallPercent = 0;
@@ -123,6 +125,7 @@ public sealed partial class PunishLauncherViewModel
         try
         {
             await _installer.RunMaintenanceAsync(plan, ProgressFor(request), GameRunning, request.Token);
+            if (!IsCurrentTarget()) return;
             if (plan.Preload) MarkPreloaded();
             Status = LanguageService.Get(plan.Preload ? "Launcher.PredownloadDone" : "Launcher.RepairDone");
             ShowMaintenance = false;
@@ -130,17 +133,19 @@ public sealed partial class PunishLauncherViewModel
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
             ShowMaintenance = false;
-            Status = LanguageService.Get("Launcher.Punish.CacheKept");
+            if (IsCurrentTarget()) Status = LanguageService.Get("Launcher.Punish.CacheKept");
         }
         catch (Exception ex)
         {
-            InstallSummary = LanguageService.Format(plan.Preload ? "Launcher.PredownloadFailedWith" : "Launcher.RepairFailedWith", ex.Message);
+            if (IsCurrentTarget())
+                InstallSummary = LanguageService.Format(plan.Preload ? "Launcher.PredownloadFailedWith" : "Launcher.RepairFailedWith", ex.Message);
         }
         finally
         {
             _installer.SetMaintenancePaused(false);
             _operation = null;
             _maintenance = null;
+            if (!IsCurrentTarget()) ShowMaintenance = false;
             CanPauseMaintenance = MaintenancePaused = _preloading = false;
             IsInstalling = false;
         }

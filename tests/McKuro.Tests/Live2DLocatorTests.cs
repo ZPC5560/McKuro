@@ -72,6 +72,19 @@ public class Live2DLocatorTests : IDisposable
     }
 
     [Fact]
+    public void ResolveModelDir_RelativeSelectionTargetsOnlyTheChosenFolder()
+    {
+        var first = MakeModel("安娜", "model");
+        var second = MakeModel(Path.Combine("合集", "露西尔"), "model");
+
+        Assert.Equal(first, Live2DLocator.ResolveModelDir(_root, "安娜/model"));
+        Assert.Equal(second, Live2DLocator.ResolveModelDir(_root, "合集/露西尔/model.model3.json"));
+        Assert.Null(Live2DLocator.ResolveModelDir(_root, "露西尔/model"));
+        Assert.Null(Live2DLocator.ResolveModelDir(first, "../合集/露西尔/model"));
+        Assert.Null(Live2DLocator.ResolveModelDir(first, Path.Combine(second, "model")));
+    }
+
+    [Fact]
     public void ResolveModelDir_PrefersRoot_OverSameNamedSubdirectoryModel()
     {
         // 根目录同名模型优先(与 Sparkle.Live2DView 的「目录 + 模型名」加载约定一致)

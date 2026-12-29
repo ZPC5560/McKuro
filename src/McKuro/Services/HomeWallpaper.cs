@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -17,6 +18,10 @@ namespace McKuro.Services;
 
 public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, IDisposable
 {
+    private readonly GameRegistry _registry = GameRegistry.Default;
+    private readonly Dictionary<KuroGame, Bitmap> _covers = [];
+    internal HomeWallpaper(string dataDir, GameRegistry registry) : this(dataDir) => _registry = registry;
+
     // 鸣潮沿用原路径，保留升级前设置的壁纸。
     private string _path = Path.Combine(dataDir, "home-wallpaper.img");
     private int _selection;
@@ -30,7 +35,18 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     private bool _disposed;
     public Bitmap? WavesImage => _wallpapers.GetValueOrDefault(KuroGame.Waves).Image;
     public Bitmap? PunishImage => _wallpapers.GetValueOrDefault(KuroGame.Punish).Image;
-    public Bitmap? Image => _wallpapers.GetValueOrDefault(_game).Image;
+    public Bitmap? Image => ForGame(_game);
+    internal Bitmap? ForGame(KuroGame game)
+    {
+        if (_disposed) return null;
+        if (_wallpapers.GetValueOrDefault(game).Image is { } image) return image;
+        if (_covers.TryGetValue(game, out var cover)) return cover;
+        var module = _registry.Get(game);
+        if (module is BuiltInGameModule || module.Artwork is not { } uri) return null;
+        using var stream = AssetLoader.Open(new Uri(uri));
+        return _covers[game] = new Bitmap(stream);
+    }
+    internal event Action<KuroGame>? ImageChanged;
 
     [ObservableProperty]
     private bool _busy;
@@ -55,18 +71,22 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         {
             KuroGame.Waves => "home-wallpaper.img",
             KuroGame.Punish => "home-wallpaper-punish.img",
-            _ => throw new ArgumentOutOfRangeException(nameof(game)),
+            _ => $"home-wallpaper-{(int)game}.img",
         });
 
     internal void RefreshEnabledGames()
     {
+        // 无头测试通过 RefreshOfficialAsync 注入响应，不在切换时启动真实的 CDN 下载。
+        if (App.HeadlessTestMode) return;
         var settings = AppServices.Settings.Current;
-        if (settings.WavesGameEnabled)
-            _ = RefreshOfficialAsync(KuroGame.Waves, GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths),
-                AppServices.LauncherInfo.GetLauncherBackgroundAsync, AppServices.IconCache);
-        if (settings.PunishGameEnabled)
-            _ = RefreshOfficialAsync(KuroGame.Punish, settings.ForGame(KuroGame.Punish).ServerType,
-                AppServices.LauncherInfo.GetLauncherBackgroundAsync, AppServices.IconCache);
+        foreach (var module in _registry.Enabled(settings))
+        {
+            if (module is not BuiltInGameModule) continue;
+            var game = module.Profile.Game;
+            var server = game == KuroGame.Waves ? GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths)
+                : module.GetSettings(settings).ServerType;
+            _ = RefreshOfficialAsync(game, server, AppServices.LauncherInfo.GetLauncherBackgroundAsync, AppServices.IconCache);
+        }
     }
 
     internal Task RefreshOfficialAsync(KuroGame game, GameServerType server,
@@ -249,7 +269,9 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     {
         var previous = _wallpapers.GetValueOrDefault(game).Image;
         _wallpapers[game] = (bitmap, accent, custom);
-        OnPropertyChanged(game == KuroGame.Punish ? nameof(PunishImage) : nameof(WavesImage));
+        if (game == KuroGame.Punish) OnPropertyChanged(nameof(PunishImage));
+        if (game == KuroGame.Waves) OnPropertyChanged(nameof(WavesImage));
+        ImageChanged?.Invoke(game);
         if (_game == game) ApplySelection(accent);
         previous?.Dispose();
     }
@@ -296,6 +318,8 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
     {
         _disposed = true;
         _reload.Clear();
+        foreach (var cover in _covers.Values) cover.Dispose();
+        _covers.Clear();
         _selection++;
         foreach (var entry in _wallpapers.Values) entry.Image?.Dispose();
         _wallpapers.Clear();

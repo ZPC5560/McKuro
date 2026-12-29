@@ -87,6 +87,7 @@ public partial class WikiView : UserControl
             _watchedWindow.PropertyChanged += OnWatchedWindowPropertyChanged;
         }
         AppServices.GameMonitor.StateChanged += OnGameStateChanged;
+        AppServices.PunishMonitor.StateChanged += OnGameStateChanged;
         UpdateEmbedSuspendState();
         // 挂载后补一次覆盖层维护:DataContext 通常在 attach 之前就已设置,而那时
         // UpdateVideoOverlay 因「未挂载不注入」的闸门直接返回了 —— 不补这一句,
@@ -102,6 +103,7 @@ public partial class WikiView : UserControl
             _watchedWindow = null;
         }
         AppServices.GameMonitor.StateChanged -= OnGameStateChanged;
+        AppServices.PunishMonitor.StateChanged -= OnGameStateChanged;
     }
 
     private void OnWatchedWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -119,7 +121,7 @@ public partial class WikiView : UserControl
     {
         var suspended = _watchedWindow?.WindowState == WindowState.Minimized
             || _watchedWindow is { IsVisible: false }
-            || AppServices.GameMonitor.State != GameSessionState.Idle;
+            || AppServices.IsGameSessionActive;
         if (suspended == _embedSuspended)
         {
             return;

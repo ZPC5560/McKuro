@@ -231,7 +231,6 @@ public sealed partial class Live2DSurface
                 live2D.ConfigureTailSway(model, bodyIds);
             }
 
-            model.RandomMotion = _automaticIdle;
             model.Renderer?.SetModelColor(1, 1, 1, _modelOpacity);
 
             return new LoadedModel(live2D, model, HitAreaReader.Read(modelJson));
@@ -394,6 +393,15 @@ public sealed partial class Live2DSurface
 
         try
         {
+            var model = loaded.Model;
+            if (_automaticIdle && Live2DMotionPlan.AddMissingIdle(model._modelSetting, _autoplay.LayerCount,
+                    model.Model.ParameterIds) is { } idle)
+            {
+                idle.SetEffectIds(model._eyeBlinkIds, model._lipSyncIds);
+                model._motions.Add("Idle_0", idle);
+                // 共用待机已包含呼吸和头身曲线，不再叠加 SDK 的同名参数。
+                model._breath.Parameters.Clear();
+            }
             _parameters.Attach(loaded.Model, loaded.Live2D.ApplyPointerParameters);
         }
         catch
@@ -411,13 +419,9 @@ public sealed partial class Live2DSurface
             throw;
         }
 
-        // 已由 autoplay 并行层接管动作的模型(第三方导出),关掉 SDK 的随机 Idle:
-        // 否则 LAppModel.Update() 在动作队列为空时会随机起 Idle 组里的一条,
-        // 和我们并行驱动的层抢同一批参数。
-        loaded.Model.RandomMotion = _automaticIdle && _autoplay.LayerCount == 0;
-
         _live2D = loaded.Live2D;
         _model = loaded.Model;
+        SetAutomaticIdle(_automaticIdle);
         _hitAreas = loaded.HitAreas;
         _currentExpression = null;
         _nextMotion = 0;

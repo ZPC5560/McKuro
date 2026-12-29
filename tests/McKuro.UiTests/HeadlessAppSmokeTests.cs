@@ -46,6 +46,146 @@ public sealed class HeadlessAppSmokeTests
     }
 
     [AvaloniaFact]
+    public void Live2D_OnlyRestoresAfterBothGameSessionsEnd()
+    {
+        EnsureServicesInitialized();
+        if (!Live2DLocator.IsSupported || !Live2DLocator.IsCoreAvailable) return;
+        var window = new Window { Width = 320, Height = 480 };
+        try
+        {
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Launching);
+            var host = new McKuro.Controls.Live2DModelHost
+            {
+                ModelDirectory = AppContext.BaseDirectory,
+                ModelName = "HeadlessProbe",
+                Show = true,
+            };
+            Assert.Empty(host.Children);
+            window.Content = host;
+            window.Show();
+            Assert.Empty(host.Children);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Launching);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.Empty(host.Children);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.Single(host.Children);
+
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.InGame);
+            Assert.Empty(host.Children);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Launching);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.Empty(host.Children);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.Single(host.Children);
+            Assert.True(host.Show);
+        }
+        finally
+        {
+            window.Close();
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+        }
+    }
+
+    [AvaloniaFact]
+    public void VideoAndWiki_SuspendForEitherGameAndUnsubscribeOnDetach()
+    {
+        EnsureServicesInitialized();
+        // 保持视频开关关闭，验证实际挂起状态而不启动 mpv 或 WebView。
+        var video = new McKuro.Controls.VideoBackgroundControl { VideoUrl = "probe.mp4" };
+        var wiki = new WikiView();
+        var window = new Window { Content = new Grid { Children = { video, wiki } } };
+        void AssertSuspended(bool expected)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            Assert.Equal(expected, video.GetType().GetField("_suspended", flags)!.GetValue(video));
+            Assert.Equal(expected, wiki.GetType().GetField("_embedSuspended", flags)!.GetValue(wiki));
+        }
+        try
+        {
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Launching);
+            window.Show();
+            AssertSuspended(true);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.InGame);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            AssertSuspended(true);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            AssertSuspended(false);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.InGame);
+            AssertSuspended(true);
+            window.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            AssertSuspended(true);
+        }
+        finally
+        {
+            window.Close();
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+        }
+    }
+
+    [AvaloniaFact]
+    public void HiddenWindow_ReleasesContentUntilBothGameSessionsEnd()
+    {
+        EnsureServicesInitialized();
+        var shell = new MainWindow();
+        try
+        {
+            var content = Assert.IsType<Border>(shell.FindControl<Border>("ContentHost"));
+            shell.Show();
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Launching);
+            Assert.True(content.IsVisible);
+            shell.Hide();
+            Assert.False(content.IsVisible);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.InGame);
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.False(content.IsVisible);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            Assert.True(content.IsVisible);
+        }
+        finally
+        {
+            shell.Close();
+            AppServices.GameMonitor.RaiseStateForTesting(GameSessionState.Idle);
+            AppServices.PunishMonitor.RaiseStateForTesting(GameSessionState.Idle);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Live2D_ReducedMotionPausesWithoutRemovingThePreview()
+    {
+        EnsureServicesInitialized();
+        if (!Live2DLocator.IsSupported || !Live2DLocator.IsCoreAvailable) return;
+        var host = new McKuro.Controls.Live2DModelHost
+        {
+            ModelDirectory = AppContext.BaseDirectory,
+            ModelName = "HeadlessProbe",
+            Show = true,
+        };
+        var window = new Window { Width = 320, Height = 480, Content = host };
+        try
+        {
+            window.Show();
+            var surface = host.GetVisualDescendants().OfType<Sparkle.Live2DView.Live2DSurface>().Single();
+            Assert.Equal(!OperatingSystem.IsLinux(), surface.IsRenderingPaused);
+            window.Classes.Add("motion");
+            Assert.False(surface.IsRenderingPaused);
+            window.Classes.Remove("motion");
+            Assert.Equal(!OperatingSystem.IsLinux(), surface.IsRenderingPaused);
+            host.PositionX = 0.25f;
+            host.Zoom = 1.5f;
+            var view = Assert.IsType<Sparkle.Live2DView.Live2DView>(Assert.Single(host.Children));
+            Assert.Equal(0.25f, view.PositionX);
+            Assert.Equal(1.5f, view.Zoom);
+            window.Classes.Add("motion");
+            Assert.False(surface.IsRenderingPaused);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task HomeWallpaper_LoadsOfficialStillsPerGame_WithoutOverwritingCustomOrDownloadingVideo()
     {
         EnsureServicesInitialized();
@@ -311,6 +451,71 @@ public sealed class HeadlessAppSmokeTests
         {
             host.Close();
             Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Live2D_SameFileNamesKeepPreviewAndHomeOnSelectedFolder()
+    {
+        EnsureServicesInitialized();
+        var s = AppServices.Settings.Current;
+        var original = (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName);
+        var root = Directory.CreateTempSubdirectory("McKuro-Models-");
+        try
+        {
+            var first = root.CreateSubdirectory("安娜").FullName;
+            var second = root.CreateSubdirectory("露西尔").FullName;
+            foreach (var folder in new[] { first, second })
+            {
+                File.WriteAllText(Path.Combine(folder, "model.model3.json"), "{}");
+            }
+            (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName) = (true, root.FullName, "model.model3");
+            var home = new HomeViewModel();
+            var settings = new SettingsViewModel();
+            await settings.ScanLive2DModelsAsync();
+            Assert.Equal(["安娜/model", "露西尔/model"], settings.Live2DModelOptions);
+            settings.SelectedLive2DModelIndex = 1;
+            Assert.Equal("露西尔/model", s.Live2DModelName);
+            AssertSelection(second);
+
+            settings = new SettingsViewModel();
+            await settings.ScanLive2DModelsAsync();
+            Assert.Equal(1, settings.SelectedLive2DModelIndex);
+            AssertSelection(second);
+
+            // 两次分别导入只有一个模型的目录，索引都为 0，首页也必须切换。
+            foreach (var folder in new[] { first, second })
+            {
+                settings.Live2DModelDir = s.Live2DModelDir = folder;
+                await settings.ScanLive2DModelsAsync();
+                Assert.Equal(["model"], settings.Live2DModelOptions);
+                Assert.Equal("model", s.Live2DModelName);
+                AssertSelection(folder);
+            }
+
+            settings.Live2DModelDir = s.Live2DModelDir = root.CreateSubdirectory("empty").FullName;
+            await settings.ScanLive2DModelsAsync();
+            Assert.Empty(settings.Live2DModelOptions);
+            Assert.Empty(settings.SelectedLive2DModelName);
+            Assert.Empty(home.Live2DModelName);
+            Assert.Empty(home.Live2DModelDir);
+
+            void AssertSelection(string folder)
+            {
+                Assert.Equal("model", settings.SelectedLive2DModelName);
+                Assert.Equal(folder, settings.EffectiveLive2DModelDir);
+                if (home.IsLive2DSupported)
+                {
+                    Assert.Equal("model", home.Live2DModelName);
+                    Assert.Equal(folder, home.Live2DModelDir);
+                }
+            }
+        }
+        finally
+        {
+            (s.Live2DEnabled, s.Live2DModelDir, s.Live2DModelName) = original;
+            AppServices.Settings.Save();
+            root.Delete(recursive: true);
         }
     }
 

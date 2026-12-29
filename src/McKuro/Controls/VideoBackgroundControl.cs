@@ -754,6 +754,7 @@ public sealed class VideoBackgroundControl : Grid
         }
         // 挂起源②:游戏会话进行中(启动中/游戏中),让出 CPU 与磁盘给游戏本体
         AppServices.GameMonitor.StateChanged += OnGameStateChanged;
+        AppServices.PunishMonitor.StateChanged += OnGameStateChanged;
         UpdateSuspendState();
 
         TryStartVideo();
@@ -768,6 +769,7 @@ public sealed class VideoBackgroundControl : Grid
             _watchedWindow = null;
         }
         AppServices.GameMonitor.StateChanged -= OnGameStateChanged;
+        AppServices.PunishMonitor.StateChanged -= OnGameStateChanged;
         CancelSuspendRelease();
         _releasedForSuspend = false;
         DisposePlayer();
@@ -792,7 +794,7 @@ public sealed class VideoBackgroundControl : Grid
     {
         var minimized = _watchedWindow?.WindowState == WindowState.Minimized;
         var hidden = _watchedWindow is { IsVisible: false };
-        var gameActive = AppServices.GameMonitor.State != GameSessionState.Idle;
+        var gameActive = AppServices.IsGameSessionActive;
         _suspended = minimized || hidden || gameActive;
         // 诊断:释放不生效时必须能一眼看出是哪一路判据没成立(Release 下 Debug.WriteLine 被编译掉)。
         // 默认静默,避免每次最小化/游戏启动都往日志里刷一行;排查时设环境变量开启。
@@ -800,7 +802,8 @@ public sealed class VideoBackgroundControl : Grid
         {
             System.Console.Error.WriteLine(
                 $"MCKURO-VIDEO 挂起判定 minimized={minimized} hidden={hidden} game={gameActive} " +
-                $"state={AppServices.GameMonitor.State} suspended={_suspended} mpv={_mpv is not null} attached={_attached}");
+                $"state={AppServices.GameMonitor.State} punish={AppServices.PunishMonitor.State} " +
+                $"suspended={_suspended} mpv={_mpv is not null} attached={_attached}");
         }
 
         if (_glRenderer is not null)
@@ -898,7 +901,7 @@ public sealed class VideoBackgroundControl : Grid
         // 旧实现在这些路径上会重新建起 mpv+GL,表现为「释放过一次、过一会儿内存又涨回原样」
         // —— 用户报的「启动游戏后没有释放内存」。这里直接露出静态封面,
         // 等游戏结束(状态回 Idle → UpdateSuspendState)再按视频开关正常重建。
-        if (AppServices.GameMonitor.State != GameSessionState.Idle)
+        if (AppServices.IsGameSessionActive)
         {
             Interlocked.Increment(ref _imageGeneration);
             DisposePlayer();
@@ -1028,7 +1031,7 @@ public sealed class VideoBackgroundControl : Grid
             // 在挂起状态下开播(如游戏运行中打开启动页):同样计时释放
             if (_suspended)
             {
-                var gameNow = AppServices.GameMonitor.State != GameSessionState.Idle;
+                var gameNow = AppServices.IsGameSessionActive;
                 ScheduleSuspendRelease(gameNow ? SuspendReleaseDelayGame : SuspendReleaseDelay, gameNow);
             }
         }

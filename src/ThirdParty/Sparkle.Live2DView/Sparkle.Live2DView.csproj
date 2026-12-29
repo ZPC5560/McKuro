@@ -18,5 +18,6 @@
     <PackageReference Include="Live2DCSharpSDK.Framework" />
     <PackageReference Include="Live2DCSharpSDK.App" />
     <PackageReference Include="Live2DCSharpSDK.OpenGL" />
+    <None Include="..\..\..\website-src\live2d\idle.motion3.json" Link="live2d\idle.motion3.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

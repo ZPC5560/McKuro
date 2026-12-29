@@ -1,7 +1,9 @@
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
+using McKuro.Examples;
 using McKuro.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace McKuro.Tests;
 
@@ -10,6 +12,37 @@ public sealed class GameInstanceSetTests : IDisposable
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("McKuro-runtimes-");
 
     public void Dispose() => _dir.Delete(recursive: true);
+
+    private sealed record OtherModule(string Key, GameProfile Profile) : IGameModule;
+
+    [Fact]
+    public void SameExecutableName_RequiresDistinctInstallDirectories()
+    {
+        var services = new ServiceCollection();
+        AppServices.RegisterCore(services, _dir.FullName, NullLoggerFactory.Instance, _dir.FullName);
+        var first = new NextGameModule();
+        var second = new OtherModule("Other", first.Profile with { Game = (KuroGame)52, GameIdentity = "Other" });
+        services.AddSingleton<IGameModule>(first);
+        services.AddSingleton<IGameModule>(second);
+        using var provider = services.BuildServiceProvider();
+        var games = provider.GetRequiredService<GameInstanceSet>();
+        var a = games.Get(first.Profile.Game);
+        var b = games.Get(second.Profile.Game);
+        foreach (var runtime in new[] { a, b })
+        {
+            var root = _dir.CreateSubdirectory(runtime.Module.Key).FullName;
+            runtime.ProfileSettings.GameRootDir = root;
+            File.WriteAllText(Path.Combine(root, runtime.Paths.GameExeName), "fixture");
+        }
+        Assert.True(a.Paths.IsGameInstalled);
+        Assert.True(b.Paths.IsGameInstalled);
+
+        b.ProfileSettings.GameRootDir = Path.Combine(a.ProfileSettings.GameRootDir, ".");
+        Assert.Null(a.Paths.GameRootDir);
+        Assert.Null(b.Paths.GameRootDir);
+        b.ProfileSettings.GameRootDir = "";
+        Assert.True(a.Paths.IsGameInstalled);
+    }
 
     [Fact]
     public void ProductionContainer_IsolatesPathsAndPauseStateAcrossReloads()

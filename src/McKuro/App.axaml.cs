@@ -3,7 +3,9 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using McKuro.Core.Models.Kuro;
+using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Kuro;
 using McKuro.Services;
 using McKuro.ViewModels;
 using McKuro.Views;
@@ -17,6 +19,9 @@ public partial class App : Application
 
     /// <summary>无头 UI 单元测试模式:保留完整的 App.axaml 资源与样式加载,跳过后台调度与网络初始化。</summary>
     internal static bool HeadlessTestMode { get; set; }
+
+    private static void OnPunishSessionFinished() => Dispatcher.UIThread.Post(static () =>
+        WeakReferenceMessenger.Default.Send(new GameSessionEndedMessage(KuroGame.Punish, GameSessionEndReason.Finished)));
 
     public override void Initialize()
     {
@@ -43,31 +48,35 @@ public partial class App : Application
     /// <summary>启动期预热校验等待出口 IP 探测完成的上限(避免缺 IP 头触发风控误判)。</summary>
     private static readonly TimeSpan PrewarmNetworkInitTimeout = TimeSpan.FromSeconds(5);
 
-    private static async Task PrewarmWhenKuroSessionExpiredAsync(Task? networkInit)
+    internal static async Task PrewarmWhenKuroSessionExpiredAsync(Task? networkInit, IKuroClient client)
     {
         try
         {
-            var game = AppServices.Settings.Current.SelectedGame == 1 ? KuroGameType.Punish : KuroGameType.Waves;
-            var account = AppServices.KuroAccounts.Current;
+            var selected = (KuroGame)AppServices.Settings.Current.SelectedGame;
+            if (AppServices.Games.Get(selected).Module.Profile.CommunityGameId is not { } game) return;
+            var account = AppServices.KuroAccounts.ForGame(selected);
             if (account is null)
             {
                 // 无当前账号:不在启动阶段预热,首次打开极验窗口时按需冷创建
                 return;
             }
 
+            var token = account.Token;
+            bool StillCurrent() => AppServices.Settings.Current.SelectedGame == (int)selected
+                && ReferenceEquals(account, AppServices.KuroAccounts.ForGame(selected)) && account.Token == token;
+
             if (networkInit is not null)
             {
                 using var timeoutCts = new CancellationTokenSource();
-                var completed = await Task.WhenAny(networkInit, Task.Delay(PrewarmNetworkInitTimeout, timeoutCts.Token)).ConfigureAwait(false);
+                var completed = await Task.WhenAny(networkInit, Task.Delay(PrewarmNetworkInitTimeout, timeoutCts.Token));
                 if (completed == networkInit)
                 {
-                    await timeoutCts.CancelAsync().ConfigureAwait(false);
+                    await timeoutCts.CancelAsync();
                 }
             }
 
-            var gamer = await AppServices.Kuro
-                .GetGamerAsync(account, (int)game)
-                .ConfigureAwait(false);
+            if (!StillCurrent()) return;
+            var gamer = await client.GetGamerAsync(account, game);
 
             var probe = AccountLoginStateLogic.ProbeKuroSession(gamer);
             System.Console.Error.WriteLine($"MCKURO-WV2 启动登录态校验 probe={probe}");
@@ -78,7 +87,10 @@ public partial class App : Application
             }
 
             // 必须在 UI(平台)线程预热:WebView2 环境绑定创建它的线程套间
-            await Dispatcher.UIThread.InvokeAsync(Controls.WebView2Control.PrewarmEnvironment);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (StillCurrent()) Controls.WebView2Control.PrewarmEnvironment();
+            });
         }
         catch (Exception ex)
         {
@@ -140,13 +152,6 @@ public partial class App : Application
         // 预热校验与提醒首轮会等它完成(带上限),确保库街区接口的 ip 头不为空
         var networkInit = AppServices.Kuro.InitAsync();
 
-        // WebView2 环境预热:启动阶段不做无条件预热,仅在库街区会话校验被服务端明确拒绝(Rejected)后
-        // 才在 UI 线程预热;无账号或网络异常/超时(无法判定)均不预热,首次打开极验窗口时按需冷创建。
-        if (AppServices.KuroAccounts.Current is not null)
-        {
-            _ = PrewarmWhenKuroSessionExpiredAsync(networkInit);
-        }
-
         // 界面语言(重启后生效;首次启动默认 zh-Hans)
         LanguageService.Load(AppServices.Settings.Current.Language);
         // Core 层展示文案网关:Core 项目不引用应用层,统一委托给 LanguageService 解析
@@ -176,6 +181,7 @@ public partial class App : Application
         // 战双游玩时长统计（进程会话计时，非冒烟模式下常驻；鸣潮仍走自己的日志解析链路）
         if (Environment.GetEnvironmentVariable("McKuro_SMOKE") != "1")
         {
+            AppServices.PunishPlayTime.SessionFinished += OnPunishSessionFinished;
             AppServices.PunishPlayTime.Start();
         }
 
@@ -199,6 +205,8 @@ public partial class App : Application
         {
             var vm = new MainWindowViewModel(CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default,
                 SingleInstanceGuard.ParseGame(desktop.Args));
+            // 首先应用快捷方式的目标游戏，避免拿上次选中的账号做会话校验。
+            _ = PrewarmWhenKuroSessionExpiredAsync(networkInit, AppServices.Kuro);
             var window = new MainWindow
             {
                 DataContext = vm,
@@ -228,6 +236,7 @@ public partial class App : Application
                 {
                     // 退出阶段忽略释放异常
                 }
+                AppServices.PunishPlayTime.SessionFinished -= OnPunishSessionFinished;
                 AppServices.Shutdown();
             };
 
@@ -264,9 +273,9 @@ public partial class App : Application
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    var target = Environment.GetEnvironmentVariable("McKuro_SMOKE_NAV") is { Length: > 0 } navKey
-                        ? vm.NavigationItems.FirstOrDefault(n => n.Key == navKey) ?? vm.NavigationItems[2]
-                        : vm.NavigationItems[2];
+                    var navKey = Environment.GetEnvironmentVariable("McKuro_SMOKE_NAV") ?? NavigationKeys.Gacha;
+                    var target = vm.NavigationItems.FirstOrDefault(n => n.Key == navKey)
+                        ?? vm.NavigationItems.Single(n => n.Key == NavigationKeys.Home);
                     vm.NavigateTo(target);
 
                     // 战双数据页冒烟（McKuro_SMOKE_PGR=<Home|Account|PlayTime|Activity|Launcher>）：

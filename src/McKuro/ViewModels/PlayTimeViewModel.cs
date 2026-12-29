@@ -37,8 +37,10 @@ public sealed class PlayHourCell
 /// 游玩统计页:只统计游玩时长与时间区间(不统计操作数量)。
 /// 解析游戏日志 → 本地库 → 展示总/今日时长、最近 7 天每日时长与 7×24 时段分布。
 /// </summary>
-public sealed partial class PlayTimeViewModel : ViewModelBase
+public sealed partial class PlayTimeViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame(game.IsPunish());
+
     [ObservableProperty]
     private string _statusText = "";
 
@@ -69,33 +71,37 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
     private bool _hasLoadedOnce;
     private bool _needsReload;
     private bool _pageActive;
+    private int _generation;
+    private readonly Func<KuroGame, Task> _analyze = AnalyzeGameAsync;
+    private readonly Dictionary<KuroGame, Task> _pending = [];
+    private KuroGame Game => IsPunishSelected ? KuroGame.Punish : KuroGame.Waves;
     public bool IsPunishSelected { get; private set; }
 
     public override void SetPageActive(bool active)
     {
+        if (active) ApplyGlobalGame(GlobalGameIndex == 1);
         _pageActive = active;
-        ApplyGlobalGame(GlobalGameIndex == 1);
     }
 
-    private static int GlobalGameIndex
-    {
-        get
-        {
-            try { return AppServices.Services is not null ? AppServices.Settings.Current.SelectedGame : 0; }
-            catch { return 0; }
-        }
-    }
+    private static int GlobalGameIndex => AppServices.Services is null ? 0 : AppServices.Settings.Current.SelectedGame;
 
     internal void ApplyGlobalGame(bool punish)
     {
         if (IsPunishSelected == punish) return;
+        _generation++;
+        IsBusy = false;
+        StatusText = "";
         IsPunishSelected = punish;
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(SourceNoteText));
-        if (_pageActive) _ = ReloadForGameAsync();
+        _needsReload = true;
+        if (_pageActive) ReloadForGame();
+        else if (_hasLoadedOnce) ApplyAnalysis(new PlayTimeAnalysis());
     }
 
     public string SourceNoteText => LanguageService.Get(IsPunishSelected ? "PT.Punish.SourceNote" : "PT.Waves.SourceNote");
+
+    internal PlayTimeViewModel(Func<KuroGame, Task> analyze) : this() => _analyze = analyze;
 
     public PlayTimeViewModel()
     {
@@ -106,9 +112,9 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
         WeakReferenceMessenger.Default.Register<PlayTimeViewModel, GameSessionEndedMessage>(this,
             static (recipient, message) =>
             {
-                if (message.Value == GameSessionEndReason.Finished)
+                if (message.Value == GameSessionEndReason.Finished && message.Game == recipient.Game)
                 {
-                    if (recipient._hasLoadedOnce)
+                    if (recipient._pageActive && recipient._hasLoadedOnce)
                     {
                         _ = recipient.AnalyzeAsync();
                     }
@@ -123,38 +129,26 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
     public override void OnNavigatedTo()
     {
         ApplyGlobalGame(GlobalGameIndex == 1);
-        if (IsPunishSelected) AppServices.PunishPlayTime.Start();
-        if (!_hasLoadedOnce)
-        {
-            _hasLoadedOnce = true;
-            _needsReload = false;
-            RefreshFromDb();
-            _ = AnalyzeAsync();
-        }
-        else if (_needsReload)
-        {
-            _needsReload = false;
-            _ = AnalyzeAsync();
-        }
-        else
-        {
-            RefreshFromDb();
-        }
+        if (!_hasLoadedOnce || _needsReload) ReloadForGame();
+        else RefreshFromDb();
     }
 
-    private async Task ReloadForGameAsync()
+    private void ReloadForGame()
     {
-        StatusText = "";
-        if (!_hasLoadedOnce)
-        {
-            _hasLoadedOnce = true;
-        }
+        _needsReload = false;
         RefreshFromDb();
-        await AnalyzeAsync();
+        _ = AnalyzeAsync();
+    }
+
+    private static Task AnalyzeGameAsync(KuroGame game)
+    {
+        if (game == KuroGame.Waves) return AppServices.PlayTime.AnalyzeLogAsync();
+        AppServices.PunishPlayTime.Start();
+        return Task.Run(() => AppServices.PunishPlayTime.ImportHistoricalLogs());
     }
 
     /// <summary>重新解析游戏日志并刷新统计。</summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task AnalyzeAsync()
     {
         if (IsBusy)
@@ -162,30 +156,31 @@ public sealed partial class PlayTimeViewModel : ViewModelBase
             return;
         }
         _hasLoadedOnce = true;
+        var game = Game;
+        var generation = _generation;
+        StatusText = "";
         IsBusy = true;
+        _pending.TryGetValue(game, out var task);
         try
         {
-            if (IsPunishSelected)
+            // 快速折返可复用同一游戏尚未结束的导入，但只有当前这一轮能更新页面。
+            if (task is null)
             {
-                AppServices.PunishPlayTime.Start();
-                await Task.Run(() => AppServices.PunishPlayTime.ImportHistoricalLogs());
-                StatusText = "";
-                RefreshFromDb();
+                task = _analyze(game);
+                _pending.Add(game, task);
             }
-            else
-            {
-                StatusText = "";
-                await AppServices.PlayTime.AnalyzeLogAsync();
-                RefreshFromDb();
-            }
+            await task;
+            if (generation == _generation) RefreshFromDb();
         }
         catch (Exception ex)
         {
-            StatusText = LanguageService.Format("Status.ParseFailedWith", ex.Message);
+            if (generation == _generation)
+                StatusText = LanguageService.Format("Status.ParseFailedWith", ex.Message);
         }
         finally
         {
-            IsBusy = false;
+            if (task is not null && _pending.GetValueOrDefault(game) == task) _pending.Remove(game);
+            if (generation == _generation) IsBusy = false;
         }
     }
 

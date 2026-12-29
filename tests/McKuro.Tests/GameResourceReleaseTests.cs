@@ -37,6 +37,29 @@ public sealed class GameResourceReleaseTests
     }
 
     [Fact]
+    public void 媒体挂起与后台转码都应检查两款游戏()
+    {
+        var services = Source("src/McKuro/Services/AppServices.cs");
+        Assert.Contains("GameMonitor.State != GameSessionState.Idle || PunishMonitor.State != GameSessionState.Idle", services);
+        var video = Source("src/McKuro/Controls/VideoBackgroundControl.cs");
+        var wiki = Source("src/McKuro/Views/WikiView.axaml.cs");
+        var live = Source("src/McKuro/Controls/Live2DModelHost.cs");
+        foreach (var source in new[] { video, wiki, live })
+        {
+            foreach (var monitor in new[] { "GameMonitor", "PunishMonitor" })
+            {
+                Assert.Contains($"AppServices.{monitor}.StateChanged += OnGameStateChanged;", source);
+                Assert.Contains($"AppServices.{monitor}.StateChanged -= OnGameStateChanged;", source);
+            }
+        }
+        Assert.Contains("AppServices.IsGameSessionActive", MethodBody(video, "private void UpdateSuspendState()"));
+        Assert.Contains("AppServices.IsGameSessionActive", MethodBody(wiki, "private void UpdateEmbedSuspendState()"));
+        var enqueue = MethodBody(Source("src/McKuro/Controls/VideoTranscoder.cs"), "public static void Enqueue(");
+        var guard = enqueue.IndexOf("if (AppServices.IsGameSessionActive", StringComparison.Ordinal);
+        Assert.True(guard >= 0 && guard < enqueue.IndexOf("await TranscodeAsync(", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void 游戏启动必须缩短既有最小化释放计时器()
     {
         var source = Source("src/McKuro/Controls/VideoBackgroundControl.cs");
@@ -81,11 +104,12 @@ public sealed class GameResourceReleaseTests
         var update = MethodBody(source, "private void Update()");
         var detach = MethodBody(source, "protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)");
 
-        Assert.Contains("state != GameSessionState.Idle", handler);
+        Assert.Contains("AppServices.IsGameSessionActive", handler);
         Assert.Contains("Update();", handler);
         Assert.Contains("&& !_gameActive", update);
         Assert.Contains("Teardown();", update);
         Assert.Contains("AppServices.GameMonitor.StateChanged -= OnGameStateChanged;", detach);
+        Assert.Contains("AppServices.PunishMonitor.StateChanged -= OnGameStateChanged;", detach);
         Assert.DoesNotContain("Show =", handler);
     }
 
@@ -97,7 +121,7 @@ public sealed class GameResourceReleaseTests
 
         // 释放后仍有多条路径回到 TryStartVideo（首帧重试/属性变化/重新挂载）。
         // 不封住这里，内存会「先降后涨回原样」—— 实测基线在游戏运行中又弹回 1.5 GB。
-        var guard = body.IndexOf("AppServices.GameMonitor.State != GameSessionState.Idle", StringComparison.Ordinal);
+        var guard = body.IndexOf("if (AppServices.IsGameSessionActive)", StringComparison.Ordinal);
         var createMpv = body.IndexOf("new LoopingMpvContext()", StringComparison.Ordinal);
         Assert.True(guard >= 0, "TryStartVideo 必须在游戏会话期间短路，否则释放后会被重新拉起。");
         Assert.True(createMpv < 0 || guard < createMpv, "游戏会话守卫必须早于 mpv 上下文创建。");
@@ -124,7 +148,7 @@ public sealed class GameResourceReleaseTests
     {
         var source = Source("src/McKuro/Controls/VideoBackgroundControl.cs");
         var body = MethodBody(source, "private void TryStartVideo()");
-        var suspended = MethodBody(body, "if (AppServices.GameMonitor.State != GameSessionState.Idle)");
+        var suspended = MethodBody(body, "if (AppServices.IsGameSessionActive)");
         Assert.Contains("_releasedForSuspend = CanResumeAfterSuspend;", suspended);
         Assert.Contains("_attached && IsVideoEnabled && !string.IsNullOrWhiteSpace(VideoUrl)", source);
         Assert.Contains("&& !_userPaused && !_reachedEnd", source);
@@ -173,11 +197,16 @@ public sealed class GameResourceReleaseTests
         var window = Source("src/McKuro/MainWindow.axaml.cs");
         var hook = MethodBody(window, "private void OnGameSessionStateChangedForMemory(GameSessionState state)");
         Assert.Contains("UpdateContentVisibilityForGameSession();", hook);
-        Assert.Contains("_idleTrimmer?.SetGameActive(state != GameSessionState.Idle)", hook);
+        Assert.Contains("_idleTrimmer?.SetGameActive(AppServices.IsGameSessionActive)", hook);
+        Assert.Contains("_idleTrimmer.SetGameActive(AppServices.IsGameSessionActive)", window);
         Assert.Contains("_idleTrimmer?.OnMediaReleased();", window);
         Assert.Contains("WorkingSetTrimmer.QueueTrim(", Source("src/McKuro/Services/IdleWorkingSetTrimmer.cs"));
-        var closed = window.IndexOf("StateChanged -= OnGameSessionStateChangedForMemory", StringComparison.Ordinal);
-        Assert.True(closed >= 0, "窗口关闭时必须解绑游戏状态订阅，否则 MainWindow 被静态事件钉住。");
+        var subscriptions = MethodBody(window, "private void HookGameSessionMemoryRelease()");
+        foreach (var monitor in new[] { "GameMonitor", "PunishMonitor" })
+        {
+            Assert.Contains($"AppServices.{monitor}.StateChanged += OnGameSessionStateChangedForMemory;", subscriptions);
+            Assert.Contains($"AppServices.{monitor}.StateChanged -= OnGameSessionStateChangedForMemory;", subscriptions);
+        }
         Assert.Contains("PropertyChanged -= OnWindowStateChangedForMemory", window);
     }
 

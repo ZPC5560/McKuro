@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Messaging.Messages;
 using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Settings;
 using McKuro.Services;
 
 namespace McKuro.ViewModels;
@@ -65,34 +66,27 @@ public static class NavigationKeys
     }
 }
 
-/// <summary>
-/// 游戏安装目录变更消息(设置页选择/修改目录后发送,启动器页接收并自动识别加载)。
-/// 携带新目录路径。
-/// </summary>
-public sealed class GameDirectoryChangedMessage : ValueChangedMessage<string>
-{
-    public GameDirectoryChangedMessage(string gameRootDir) : base(gameRootDir)
-    {
-    }
-}
-
 /// <summary>指定游戏与渠道的安装目录关联变更（不与其他游戏共用）。</summary>
 public sealed class GameDirectoryLinkedMessage(KuroGame game, GameServerType server, string gameRootDir)
     : ValueChangedMessage<string>(gameRootDir)
 {
     public KuroGame Game { get; } = game;
     public GameServerType Server { get; } = server;
+
+    internal bool Matches(AppSettings settings)
+    {
+        var profile = settings.ForGame(Game);
+        return profile.ServerType == Server && profile.GameRootDir == Value;
+    }
 }
 
 /// <summary>
 /// 角色数据页刷新请求消息(登录成功/切换账号后发送,RolesViewModel 接收并自动同步库街区角色养成数据)。
 /// 携带账号 UserId。
 /// </summary>
-public sealed class RolesRefreshRequestedMessage : ValueChangedMessage<string>
+public sealed class RolesRefreshRequestedMessage(KuroGame game, string userId) : ValueChangedMessage<string>(userId)
 {
-    public RolesRefreshRequestedMessage(string userId) : base(userId)
-    {
-    }
+    public KuroGame Game { get; } = game;
 }
 
 /// <summary>
@@ -100,11 +94,10 @@ public sealed class RolesRefreshRequestedMessage : ValueChangedMessage<string>
 /// 主页接收后重拉今日数据、游玩统计页接收后重新解析日志刷新今日游玩时间)。
 /// 携带结束原因(仅 Finished 时各页面才需要刷新,Failed 表示游戏从未真正运行)。
 /// </summary>
-public sealed class GameSessionEndedMessage : ValueChangedMessage<GameSessionEndReason>
+public sealed class GameSessionEndedMessage(KuroGame game, GameSessionEndReason reason)
+    : ValueChangedMessage<GameSessionEndReason>(reason)
 {
-    public GameSessionEndedMessage(GameSessionEndReason reason) : base(reason)
-    {
-    }
+    public KuroGame Game { get; } = game;
 }
 /// <summary>
 /// Live2D 设置变更消息(设置页开关/导入/参数调整后发送,主页接收并即时更新/卸载模型)。
@@ -116,12 +109,12 @@ public sealed class CurrentGameChangedMessage : ValueChangedMessage<KuroGame>
 }
 
 /// <summary>设置页启用/停用游戏后，通知主窗口刷新入口并校正全局选择。</summary>
-public sealed record GameAvailabilitySnapshot(bool WavesGameEnabled, bool PunishGameEnabled);
+public sealed record GameAvailabilitySnapshot(KuroGame Game, bool Enabled);
 
 public sealed class GameAvailabilityChangedMessage : ValueChangedMessage<GameAvailabilitySnapshot>
 {
-    public GameAvailabilityChangedMessage(bool wavesGameEnabled, bool punishGameEnabled)
-        : base(new GameAvailabilitySnapshot(wavesGameEnabled, punishGameEnabled)) { }
+    public GameAvailabilityChangedMessage(KuroGame game, bool enabled)
+        : base(new GameAvailabilitySnapshot(game, enabled)) { }
 }
 
 public sealed class Live2DSettingsChangedMessage : ValueChangedMessage<bool>
@@ -160,11 +153,9 @@ public sealed class WikiBannerVideoSettingsChangedMessage : ValueChangedMessage<
 /// 主页拉取每日数据后把头像落盘缓存(icon_cache/avatar,按 userId),
 /// 导航栏左上角账号头像订阅此消息即时切换为真实头像。
 /// </summary>
-public sealed class AvatarResolvedMessage : ValueChangedMessage<string>
+public sealed class AvatarResolvedMessage(KuroGame game, string localPath) : ValueChangedMessage<string>(localPath)
 {
-    public AvatarResolvedMessage(string localPath) : base(localPath)
-    {
-    }
+    public KuroGame Game { get; } = game;
 }
 
 /// <summary>

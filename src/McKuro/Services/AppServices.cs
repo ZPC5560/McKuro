@@ -53,6 +53,7 @@ public static class AppServices
     /// <summary>大文件下载客户端(无总超时、不解压;挂死保护由调用方的空闲超时负责)。</summary>
     public static HttpClient DownloadHttp => Services.GetRequiredService<GameDownloadHttpClient>().Client;
     public static GamePathResolver Paths => Services.GetRequiredService<GamePathResolver>();
+    internal static GameInstanceSet Games => Services.GetRequiredService<GameInstanceSet>();
     public static GameManifestLoader ManifestLoader => Services.GetRequiredService<GameManifestLoader>();
     public static DownloadEngine Downloader => Services.GetRequiredService<DownloadEngine>();
     public static UpdateInstaller Installer => Services.GetRequiredService<UpdateInstaller>();
@@ -106,6 +107,9 @@ public static class AppServices
     public static GameProcessMonitor GameMonitor { get; } = new(pollInterval: TimeSpan.FromSeconds(1));
     /// <summary>战双进程会话监控（PGR.exe，独立于鸣潮 GameMonitor，避免互相抢占状态）。</summary>
     public static GameProcessMonitor PunishMonitor { get; } = new();
+
+    internal static bool IsGameSessionActive =>
+        GameMonitor.State != GameSessionState.Idle || PunishMonitor.State != GameSessionState.Idle;
 
     /// <summary>
     /// 稳定的设备 ID(持久化到 device-id.txt,跨启动不变)。
@@ -215,7 +219,8 @@ public static class AppServices
         var services = new ServiceCollection();
         // 传入真实 LoggerFactory:否则容器内 ILoggerFactory 默认为 NullLogger,
         // 所有 DI 注入的 ILogger<T>(如 GeetVerifyService)不会写任何日志
-        RegisterCore(services, AppDataDir, LoggerFactory);
+        var isolated = App.HeadlessTestMode || Environment.GetEnvironmentVariable("McKuro_SMOKE") == "1";
+        RegisterCore(services, AppDataDir, LoggerFactory, isolated ? AppDataDir : null);
         Services = services.BuildServiceProvider();
         // Wiki 攻略权重抓取是静态类:注入共享客户端,走系统代理与连接池(未注入时用其内置短超时客户端)
         WikiGuideService.UseHttpClient(Services.GetRequiredService<HttpClient>());
@@ -276,15 +281,23 @@ public static class AppServices
     public static IServiceProvider BuildForTesting(string dataDir, ILoggerFactory? loggerFactory = null)
     {
         var services = new ServiceCollection();
-        RegisterCore(services, dataDir, loggerFactory ?? NullLoggerFactory.Instance);
+        RegisterCore(services, dataDir, loggerFactory ?? NullLoggerFactory.Instance, dataDir);
         return services.BuildServiceProvider();
     }
 
-    private static void RegisterCore(IServiceCollection services, string dataDir, ILoggerFactory? loggerFactory = null)
+    // 既有页面通过静态入口取服务。无头测试可在独立目录临时挂载包含额外模块的完整容器。
+    internal static async Task RunHeadlessAsync(string dataDir, IServiceProvider services, Func<Task> action)
     {
-        var lf = loggerFactory ?? NullLoggerFactory.Instance;
+        if (!App.HeadlessTestMode) throw new InvalidOperationException("仅适用于无头测试");
+        var previous = (AppDataDir, Services);
+        (AppDataDir, Services) = (dataDir, services);
+        try { await action(); }
+        finally { (AppDataDir, Services) = previous; }
+    }
 
-        services.AddSingleton(lf);
+    internal static void RegisterCore(IServiceCollection services, string dataDir, ILoggerFactory loggerFactory, string? roamingRoot)
+    {
+        services.AddSingleton(loggerFactory);
         services.AddSingleton(typeof(ILogger<>), typeof(LoggerFactoryLogger<>));
 
         // ---- 基础 ----
@@ -350,13 +363,16 @@ public static class AppServices
             return new GameDownloadHttpClient(client);
         });
         services.AddSingleton(sp => new SettingsService(dataDir,
-            sp.GetRequiredService<ILoggerFactory>().CreateLogger<SettingsService>()));
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<SettingsService>(), sp.GetRequiredService<IGameCatalog>()));
         services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SettingsService>());
         services.AddSingleton<PlatformCapabilities>();
-        services.AddSingleton(_ => new HomeWallpaper(dataDir));
+        services.AddSingleton(sp => new HomeWallpaper(dataDir, sp.GetRequiredService<GameRegistry>()));
         // AppDatabase 构造函数需要 dataDir(不可由容器解析),必须工厂注册
         services.AddSingleton(sp => new AppDatabase(dataDir));
-        services.AddSingleton(sp => new OfficialLauncherGameCatalog(GameCatalog.Default));
+        foreach (var module in GameRegistry.Default.Modules) services.AddSingleton(module);
+        services.AddSingleton<GameRegistry>();
+        services.AddSingleton(sp => new OfficialLauncherGameCatalog(
+            new GameCatalog(sp.GetRequiredService<GameRegistry>().Modules.Select(module => module.Profile))));
         services.AddSingleton<IGameCatalog>(sp => sp.GetRequiredService<OfficialLauncherGameCatalog>());
         services.AddSingleton<OfficialLauncherConfigReader>(sp => new OfficialLauncherConfigReader(
             sp.GetRequiredService<ILogger<OfficialLauncherConfigReader>>()));
@@ -397,11 +413,11 @@ public static class AppServices
             settings: sp.GetRequiredService<ISettingsService>()));
         services.AddSingleton<LocalGameDailyDataService>(sp => new LocalGameDailyDataService(
             sp.GetRequiredService<HttpClient>(),
-            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalGameDailyDataService>()));
+            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalGameDailyDataService>(), roamingRoot: roamingRoot));
         services.AddSingleton<LocalPunishDailyService>(sp => new LocalPunishDailyService(
             sp.GetRequiredService<HttpClient>(),
             sp.GetRequiredService<ISettingsService>(),
-            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalPunishDailyService>()));
+            logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<LocalPunishDailyService>(), roamingRoot: roamingRoot));
         services.AddSingleton<PunishCommanderService>();
         services.AddSingleton<PunishPlayTimeService>(sp => new PunishPlayTimeService(
             sp.GetRequiredService<AppDatabase>(),

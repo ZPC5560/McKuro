@@ -14,8 +14,10 @@ using McKuro.Services;
 namespace McKuro.ViewModels;
 
 /// <summary>角色养成页:原生显示当前账号的角色养成数据。</summary>
-public sealed partial class RolesViewModel : ViewModelBase
+public sealed partial class RolesViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame(game.IsPunish());
+
     private readonly IMessenger _messenger;
 
     /// <summary>
@@ -711,9 +713,14 @@ public sealed partial class RolesViewModel : ViewModelBase
         // 登录/切号后自动同步 → 仅读缓存:在线列表获取依赖用户点击「同步」,详情按选择角色时拉取
         _messenger.Register<RolesViewModel, RolesRefreshRequestedMessage>(this, static (recipient, message) =>
         {
+            if (message.Game == KuroGame.Punish)
+            {
+                recipient.Punish.ResetAccount();
+                return;
+            }
+            if (message.Game != KuroGame.Waves) return;
             // 账号可能已切换:作废在途的角色列表同步(其结果属于旧账号,M31)
             recipient.CancelRoleSync();
-            recipient.Punish.ResetAccount();
             recipient._detailFetchCts?.Cancel();
             recipient.TokenText = AppServices.Settings.Current.KujiequToken;
             recipient.RoleIdText = AppServices.Settings.Current.RoleId;
@@ -2163,9 +2170,9 @@ public sealed partial class RolesViewModel : ViewModelBase
             if (ReferenceEquals(_roleSyncCts, cts))
             {
                 _roleSyncCts = null;
+                IsBusy = false;
             }
             cts.Dispose();
-            IsBusy = false;
         }
     }
 
@@ -2175,6 +2182,7 @@ public sealed partial class RolesViewModel : ViewModelBase
         _roleSyncGeneration++;
         _roleSyncCts?.Cancel();
         _roleSyncCts = null;
+        IsBusy = false;
     }
 
     /// <summary>

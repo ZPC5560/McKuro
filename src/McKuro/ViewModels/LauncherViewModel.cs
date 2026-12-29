@@ -282,16 +282,16 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 是否有长操作在进行:检查更新(IsBusy)/ 安装·预下载·修复(IsDownloading)/
     /// 画质切换 / 删除画质包。
     /// <para>
-    /// <b>所有长操作共用这一道门</b>(M36):旧实现里检查更新只看 IsBusy、下载类只看 IsDownloading、
+    /// <b>当前游戏的长操作共用这一道门</b>(M36):旧实现里检查更新只看 IsBusy、下载类只看 IsDownloading、
     /// 选择版本完全不看,于是下载中回到本页会触发静默检查改写 HasUpdate/PredownloadCompleted,
     /// 选择版本也可能在安装中途写版本记录。新操作入口统一判 <c>IsOperationRunning</c>。
     /// </para>
     /// </summary>
-    public bool IsOperationRunning =>
-        IsBusy || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack || Punish.IsInstalling;
+    public bool IsOperationRunning => IsPunishSelected ? Punish.IsInstalling
+        : IsBusy || IsDownloading || IsSwitchingResourceLevel || IsDeletingResourcePack;
 
     /// <summary>能否发起新的长操作(菜单项「检查更新」与安装按钮的 IsEnabled)。</summary>
-    public bool CanStartOperation => !IsPunishSelected && !IsOperationRunning;
+    public bool CanStartOperation => !_suspended && !IsPunishSelected && !IsOperationRunning;
 
     /// <summary>已安装且没有长操作在进行(菜单项「选择版本/修复/检查重复文件」的 IsEnabled)。</summary>
     public bool CanStartInstalledOperation => IsInstalled && CanStartOperation;
@@ -563,7 +563,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <summary>启动按钮可用性:已安装、无正在进行的游戏会话、且没有操作在改写游戏文件。</summary>
     private void UpdateLaunchButtonEnabled()
     {
-        LaunchButtonEnabled = !IsPunishSelected && IsInstalled
+        LaunchButtonEnabled = !_suspended && !IsPunishSelected && IsInstalled
             && !IsModifyingGameFiles
             && GameMonitor.State == GameSessionState.Idle;
     }
@@ -862,20 +862,20 @@ public sealed partial class LauncherViewModel : ViewModelBase
         UpdateLaunchButtonEnabled();
 
         // 订阅游戏目录变更(设置页选择目录后) → 自动识别加载
-        WeakReferenceMessenger.Default.Register<LauncherViewModel, GameDirectoryChangedMessage>(this, static (r, m) =>
-        {
-            Dispatcher.UIThread.Post(() => r.OnGameDirectoryChanged(m.Value));
-        });
         WeakReferenceMessenger.Default.Register<LauncherViewModel, GameDirectoryLinkedMessage>(this, static (r, m) =>
         {
-            if (m.Game == KuroGame.Waves) Dispatcher.UIThread.Post(() => r.OnGameDirectoryChanged(m.Value));
+            if (m.Game != KuroGame.Waves) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (m.Matches(AppServices.Settings.Current)) r.OnGameDirectoryChanged(m.Value);
+            });
         });
     }
 
     /// <summary>游戏目录变更处理:重新识别并自动加载(对齐 Haiyu 选目录后的自动识别)。</summary>
     private void OnGameDirectoryChanged(string gameRoot)
     {
-        if (IsPunishSelected)
+        if (_suspended || IsPunishSelected)
         {
             _needsReload = true;
             return;
@@ -908,7 +908,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     {
         if (_pageVisible)
         {
-            var desired = AppServices.Settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+            var desired = (KuroGame)AppServices.Settings.Current.SelectedGame;
             if (desired != _selectedGame)
             {
                 ApplyGlobalGame(desired);
@@ -1396,6 +1396,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private Task CheckUpdateAsync() => CheckUpdateCoreAsync(interactive: true);
 
+    private bool _checkingWavesVersion;
+
     /// <summary>
     /// 安装/修复/选择版本收尾时的复查:调用方自己就是那个"正在进行的长操作"(IsDownloading 仍为 true),
     /// 必须绕过操作门,否则这一步会被自己挡掉。
@@ -1436,6 +1438,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
             return;
         }
 
+        var root = AppServices.Settings.Current.GameRootDir;
+        _checkingWavesVersion = !insideOperation;
         IsBusy = true;
         if (interactive)
         {
@@ -1445,7 +1449,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         {
             refresh ??= new LauncherRefresh(ServerType);
             var result = await _gameUpdater.CheckUpdateAsync(refresh);
-            if (refresh.ServerType != ServerType) return;
+            if (root != AppServices.Settings.Current.GameRootDir || refresh.ServerType != ServerType) return;
             var previousSyncError = _lastCheck?.PredownloadSyncError;
             _lastCheck = result;
             if (!result.Success)
@@ -1542,13 +1546,14 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            if (interactive)
+            if (interactive && root == AppServices.Settings.Current.GameRootDir && refresh?.ServerType == ServerType)
             {
                 StatusText = LanguageService.Format("Launcher.CheckFailedWith", ex.Message);
             }
         }
         finally
         {
+            _checkingWavesVersion = false;
             IsBusy = false;
         }
     }
@@ -1595,6 +1600,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
             SelectedPredownloadSpec = chosen.Value;
         }
 
+        var root = AppServices.Settings.Current.GameRootDir;
+        var server = ServerType;
+        var spec = SelectedPredownloadSpec;
+        bool IsCurrentTarget() => root == AppServices.Settings.Current.GameRootDir && server == ServerType;
         // 显式复位暂停门:取消选择/上一轮被游戏暂停/旧任务遗留都不能让新选定的预下载一启动就停住。
         DownloadEngine.Resume();
         _predownloadPausedByGame = false;
@@ -1624,13 +1633,15 @@ public sealed partial class LauncherViewModel : ViewModelBase
         try
         {
             var (success, _, message) = await _gameUpdater.PreDownloadAsync(
-                ServerType, progress, ct: default, spec: SelectedPredownloadSpec);
+                server, progress, ct: default, spec: spec);
+            if (!IsCurrentTarget()) return;
             if (success)
             {
-                if (!IsPunishSelected) await _gameUpdater.ApplyPackageTypePreferenceAsync(SelectedPredownloadSpec, default);
+                await _gameUpdater.ApplyPackageTypePreferenceAsync(spec, default);
+                if (!IsCurrentTarget()) return;
                 // 预下载只暂存差分包；新版本正式发布后由用户点「安装更新」再安装。
                 // 不能在后台替用户改写当前版本文件(旧行为会在下载完成后立即自动安装并让入口消失)。
-                PredownloadInstalledBytes = _predownloadInfo?.InstalledSize.For(SelectedPredownloadSpec);
+                PredownloadInstalledBytes = _predownloadInfo?.InstalledSize.For(spec);
                 PredownloadCompleted = true;
                 HasPredownload = false;
                 PredownloadStateText = LanguageService.Format("Launcher.PredownloadDoneHint");
@@ -1643,7 +1654,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusText = LanguageService.Format("Launcher.PredownloadFailedWith", ex.Message);
+            if (IsCurrentTarget()) StatusText = LanguageService.Format("Launcher.PredownloadFailedWith", ex.Message);
         }
         finally
         {
@@ -2113,7 +2124,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private void Launch()
     {
-        if (IsPunishSelected) return;
+        if (_suspended || IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -2241,6 +2252,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
         NotifyDownloadPausedChanged();
     }
 
+    // 鸣潮结束时仍结算本游戏数据。窗口已切给战双或战双仍有任务时，不能抢焦点或退出应用。
+    internal bool CanApplyWavesExitAction => AppServices.Settings.Current.SelectedGame == (int)KuroGame.Waves
+        && !IsPunishSelected && !Punish.IsPunishLaunching && !Punish.IsInstalling;
+
     /// <summary>
     /// 游戏会话结束:提前退出视为启动失败(恢复主窗口便于查看原因);
     /// 正常结束按「游戏结束后软件窗口状态」设置处理(保持原样/显示主窗口/自动退出)。
@@ -2253,7 +2268,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
             // 自动消失就等于什么都没说(与「游戏已退出」性质不同 —— 后者是正常结束、无后续动作)。
             StatusText = LanguageService.Get(reason == GameSessionEndReason.RestartFailed
                 ? "Launcher.RestartFailed" : "Launcher.LaunchProcessDied");
-            ShowMainWindowFromHidden();
+            if (CanApplyWavesExitAction) ShowMainWindowFromHidden();
             return;
         }
 
@@ -2261,7 +2276,8 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 原先一直挂在状态栏,回到启动页总看到一句过期的"游戏已退出"(2026-10 用户反馈)。
         SetTransientStatus(LanguageService.Format("Launcher.GameExited"));
         // 广播会话结束(主页重拉今日数据、游玩统计页重新解析日志刷新今日游玩时间)
-        WeakReferenceMessenger.Default.Send(new GameSessionEndedMessage(reason));
+        WeakReferenceMessenger.Default.Send(new GameSessionEndedMessage(KuroGame.Waves, reason));
+        if (!CanApplyWavesExitAction) return;
         switch (AppServices.Settings.Current.AfterGameExitAction)
         {
             case "ExitApp":

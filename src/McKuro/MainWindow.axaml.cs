@@ -132,7 +132,7 @@ public partial class MainWindow : Window
         _idleTrimmer = new IdleWorkingSetTrimmer(
             canTrim: () => !IsActive || !IsVisible || WindowState == WindowState.Minimized);
 
-        _idleTrimmer.SetGameActive(AppServices.GameMonitor.State != GameSessionState.Idle);
+        _idleTrimmer.SetGameActive(AppServices.IsGameSessionActive);
         _idleTrimmer.HighWatermarkBytes = IdleWorkingSetTrimmer.ResolveHighWatermark();
         _idleTrimmer.StartHighWatermarkWatch();
 
@@ -165,12 +165,15 @@ public partial class MainWindow : Window
     private void HookGameSessionMemoryRelease()
     {
         AppServices.GameMonitor.StateChanged += OnGameSessionStateChangedForMemory;
+        AppServices.PunishMonitor.StateChanged += OnGameSessionStateChangedForMemory;
         // 内容区隐藏与否取决于「游戏会话 + 窗口可见性」两个事实:
         // 用户可能在游戏运行中手动最小化/还原窗口,须按窗口状态重算。
         PropertyChanged += OnWindowStateChangedForMemory;
+        UpdateContentVisibilityForGameSession();
         Closed += (_, _) =>
         {
             AppServices.GameMonitor.StateChanged -= OnGameSessionStateChangedForMemory;
+            AppServices.PunishMonitor.StateChanged -= OnGameSessionStateChangedForMemory;
             PropertyChanged -= OnWindowStateChangedForMemory;
         };
     }
@@ -186,7 +189,7 @@ public partial class MainWindow : Window
     private void OnGameSessionStateChangedForMemory(GameSessionState state)
     {
         UpdateContentVisibilityForGameSession();
-        _idleTrimmer?.SetGameActive(state != GameSessionState.Idle);
+        _idleTrimmer?.SetGameActive(AppServices.IsGameSessionActive);
     }
 
     internal void OnVideoSessionReleased() => _idleTrimmer?.OnMediaReleased();
@@ -198,7 +201,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void UpdateContentVisibilityForGameSession()
     {
-        var active = AppServices.GameMonitor.State != GameSessionState.Idle;
+        var active = AppServices.IsGameSessionActive;
         var windowHidden = WindowState == WindowState.Minimized || !IsVisible;
         ContentHost.IsVisible = !(active && windowHidden);
     }

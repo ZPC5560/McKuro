@@ -288,8 +288,10 @@ public sealed class HologramTierItem
 /// 再生海域(slashDetail)、全息战略(challengeIndex + challengeDetails)与地图探索(exploreIndex),
 /// 解析对齐 Java 版 WutheringWavesTool(TowerViewModel / NewTowerViewModel / SlashViewModel)。
 /// </summary>
-public sealed partial class TowerViewModel : ViewModelBase
+public sealed partial class TowerViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame(game.IsPunish());
+
     private int _punishLoadGeneration;
     private int _gameContextGeneration;
 
@@ -1076,7 +1078,8 @@ public sealed partial class TowerViewModel : ViewModelBase
         WeakReferenceMessenger.Default.Register<TowerViewModel, GameSessionEndedMessage>(this,
             static (recipient, message) =>
             {
-                if (message.Value == GameSessionEndReason.Finished)
+                if (message.Value == GameSessionEndReason.Finished
+                    && message.Game == (recipient.IsPunishSelected ? KuroGame.Punish : KuroGame.Waves))
                 {
                     recipient._lastLoadAt = DateTime.MinValue;
                     if (recipient._hasLoadedOnce)

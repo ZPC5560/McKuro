@@ -20,6 +20,7 @@
         Background="Transparent">
 
     <Window.DataTemplates>
+        <views:ModulePageTemplate />
         <DataTemplate DataType="{x:Type vm:HomeViewModel}">
             <views:HomeView />
         </DataTemplate>

@@ -13,6 +13,7 @@ namespace McKuro.Tests;
 /// 这里直接驱动真实的 <see cref="PoolStats.GuaranteeHeaderText"/>,而非复刻取整表达式,
 /// 因此在产品代码回退成裸 double 时会真实失败。
 /// </summary>
+[Collection(LauncherPredownloadCollection.Name)]
 public class GachaPercentFormatTests : IDisposable
 {
     private readonly Func<string, string> _originalResolver;

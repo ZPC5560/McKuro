@@ -111,7 +111,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     public ObservableCollection<NavigationItem> NavigationItems { get; }
-    private readonly (NavigationItem Item, int Index)[] _wavesOnlyPages;
+    private readonly NavigationItem _homeItem;
+    private readonly NavigationItem _settingsItem;
+    private NavigationItem[]? _builtInPages;
+    private readonly Dictionary<KuroGame, NavigationItem[]> _modulePages = [];
+    private readonly GameInstanceSet _games = AppServices.Games;
 
     /// <summary>设置页实例(自更新状态与命令供主窗口更新弹窗绑定;子 VM 全部启动即建,天然单例)。</summary>
     public SettingsViewModel SettingsPage => _settings;
@@ -141,62 +145,53 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     // ---------- 首页游戏卡片驱动全局切换 ----------
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPunishGameSelected), nameof(IsWavesGameSelected), nameof(CurrentGameLabel))]
-    private int _selectedGameIndex;
+    private KuroGame _selectedGame;
+    public int SelectedGameIndex
+    {
+        get => (int)_selectedGame;
+        set => SwitchGlobalGame((KuroGame)value);
+    }
 
-    public bool IsPunishGameSelected => SelectedGameIndex == 1;
-    public bool IsWavesGameSelected => SelectedGameIndex == 0;
+    public bool IsPunishGameSelected => _selectedGame == KuroGame.Punish;
+    public bool IsWavesGameSelected => _selectedGame == KuroGame.Waves;
     public bool IsWavesGameEnabled => AppServices.Settings.Current.WavesGameEnabled;
     public bool IsPunishGameEnabled => AppServices.Settings.Current.PunishGameEnabled;
     public bool AreBothGamesEnabled => IsWavesGameEnabled && IsPunishGameEnabled;
-    public string CurrentGameLabel => LanguageService.Get(IsPunishGameSelected ? "Launcher.Punish.Name" : "Launcher.Punish.WavesLabel");
+    public string CurrentGameLabel => _games.Get(_selectedGame).Module.DisplayName;
 
     public IRelayCommand<string> SwitchGameCommand { get; private set; } = null!;
     public IRelayCommand SwitchGameToggleCommand { get; private set; } = null!;
 
-    private readonly LauncherViewModel _launcher;
+    private LauncherViewModel? _launcher;
+
+    private void ResolveInitialGame()
+    {
+        var settings = AppServices.Settings.Current;
+        var repaired = EnsureAtLeastOneGameEnabled();
+        _selectedGame = _games.Registry.Resolve((KuroGame)settings.SelectedGame, settings);
+        if (!repaired && settings.SelectedGame == (int)_selectedGame) return;
+        settings.SelectedGame = (int)_selectedGame;
+        AppServices.Settings.Save();
+    }
 
     private void InitializeGlobalGameSwitching()
     {
-        var settings = AppServices.Settings.Current;
-        var repairedAvailability = EnsureAtLeastOneGameEnabled();
-        var initial = settings.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
-        if (!IsGameEnabled(initial))
-            initial = IsGameEnabled(KuroGame.Waves) ? KuroGame.Waves : KuroGame.Punish;
-        var repairedSelection = settings.SelectedGame != (int)initial;
-        if (repairedSelection)
+        SwitchGameCommand = new RelayCommand<string>(key =>
         {
-            settings.SelectedGame = (int)initial;
-        }
-        if (repairedAvailability || repairedSelection) AppServices.Settings.Save();
-        _initializingGame = true;
-        try { SelectedGameIndex = (int)initial; }
-        finally { _initializingGame = false; }
-        _launcher.InitializeGlobalGame(false);
-        ApplyGameToAllPages(initial, initialActiveOnly: true);
-
-        SwitchGameCommand = new CommunityToolkit.Mvvm.Input.RelayCommand<string>(key =>
-            SwitchGlobalGame(string.Equals(key, "Punish", StringComparison.OrdinalIgnoreCase) ? KuroGame.Punish : KuroGame.Waves));
-        SwitchGameToggleCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(() =>
-            SwitchGlobalGame(IsPunishGameSelected ? KuroGame.Waves : KuroGame.Punish));
-
-        _messenger.Register<MainWindowViewModel, CurrentGameChangedMessage>(this, (r, m) =>
-        {
-            if (m.Value is KuroGame.Punish or KuroGame.Waves) r.SwitchGlobalGame(m.Value);
+            if (_games.FindGame(key) is { } game) SwitchGlobalGame(game);
         });
+        SwitchGameToggleCommand = new RelayCommand(() =>
+        {
+            var games = _games.Registry.Enabled(AppServices.Settings.Current).Select(m => m.Profile.Game).ToArray();
+            if (games.Length > 1) SwitchGlobalGame(games[(Array.IndexOf(games, _selectedGame) + 1) % games.Length]);
+        });
+        ApplyGameToAllPages(_selectedGame, PagesFor(_games.Get(_selectedGame)));
+
+        _messenger.Register<MainWindowViewModel, CurrentGameChangedMessage>(this,
+            static (r, m) => r.SwitchGlobalGame(m.Value));
         _messenger.Register<MainWindowViewModel, GameAvailabilityChangedMessage>(this,
             static (r, message) => r.OnGameAvailabilityChanged(message.Value));
     }
-
-    partial void OnSelectedGameIndexChanged(int value)
-    {
-        if (!_initializingGame && !_applyingGlobalGameSwitch && value is 0 or 1)
-            SwitchGlobalGame(value == 1 ? KuroGame.Punish : KuroGame.Waves);
-    }
-
-    private bool _initializingGame;
-    private bool _applyingGlobalGameSwitch;
 
     public void SwitchGlobalGame(KuroGame game)
         => SwitchGlobalGameCore(game, allowDuringOperation: false);
@@ -205,78 +200,66 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         if (!IsGameEnabled(game)) return;
         SwitchGlobalGame(game);
-        if (_launcher.SelectedGlobalGame == game && CurrentPage != _launcher)
-            NavigateToKey(NavigationKeys.Launcher);
+        if (_selectedGame == game && SelectedNavigationItem?.Key != NavigationKeys.Launcher)
+            NavigateTo(_navByKey.GetValueOrDefault(NavigationKeys.Launcher, _homeItem));
     }
+
+    internal void OpenCurrentGameDirectory()
+    {
+        _settings.ApplyGlobalGame(_selectedGame);
+        _settings.SelectCategoryCommand.Execute(_settings.Categories.Single(c => c.Key == SettingsCategoryKeys.Game));
+        _settings.SelectSubTabCommand.Execute(SettingsCategoryKeys.GameDir);
+        NavigateTo(_settingsItem);
+    }
+
+    private bool CanLeaveModule() => !NavigationItems.Any(n => n.ViewModel is ModulePage { CanChangeGame: false });
 
     private void SwitchGlobalGameCore(KuroGame game, bool allowDuringOperation)
     {
         if (EnsureAtLeastOneGameEnabled()) NotifyGameAvailabilityBindings();
         if (!IsGameEnabled(game))
         {
-            // A stale command/message cannot select a disabled game. If the selected context
-            // has already become unavailable, the availability handler will force the fallback.
-            var current = _launcher.SelectedGlobalGame;
-            if (IsGameEnabled(current))
-                SelectedGameIndex = (int)current;
-            else
-                SwitchGlobalGameCore(IsGameEnabled(KuroGame.Waves) ? KuroGame.Waves : KuroGame.Punish,
-                    allowDuringOperation: true);
+            if (!IsGameEnabled(_selectedGame))
+                SwitchGlobalGameCore(_games.Registry.Resolve(_selectedGame, AppServices.Settings.Current), allowDuringOperation: true);
             return;
         }
-        var targetIndex = game == KuroGame.Punish ? 1 : 0;
-        if (targetIndex == SelectedGameIndex && _launcher.SelectedGlobalGame == game) return;
-        if (!allowDuringOperation && !_launcher.CanChangeGameNow)
+        if (_selectedGame == game) return;
+        if (!CanLeaveModule() || (!allowDuringOperation && _launcher is { CanChangeGameNow: false }))
         {
-            SelectedGameIndex = _launcher.GameIndex;
             ShowToast(LanguageService.Get("Launcher.GameSwitch.Busy"));
             return;
         }
-        var changed = SelectedGameIndex != targetIndex || _launcher.SelectedGlobalGame != game;
-        _applyingGlobalGameSwitch = true;
-        try { SelectedGameIndex = targetIndex; }
-        finally { _applyingGlobalGameSwitch = false; }
-        AppServices.Settings.Current.SelectedGame = targetIndex;
+        var pages = PagesFor(_games.Get(game));
+        _selectedGame = game;
+        AppServices.Settings.Current.SelectedGame = (int)game;
         AppServices.Settings.Save();
-        if (changed) NavAvatarPath = "";
-        ApplyGameToAllPages(game, initialActiveOnly: false);
-        if (changed)
-            System.Console.Error.WriteLine($"MCKURO-GAME switched -> {(game == KuroGame.Punish ? "Punish" : "Waves")}");
+        NavAvatarPath = "";
+        ApplyGameToAllPages(game, pages);
+        OnPropertyChanged(nameof(SelectedGameIndex));
+        OnPropertyChanged(nameof(IsPunishGameSelected));
+        OnPropertyChanged(nameof(IsWavesGameSelected));
+        OnPropertyChanged(nameof(CurrentGameLabel));
+        System.Console.Error.WriteLine($"MCKURO-GAME switched -> {game}");
     }
 
-    private bool IsGameEnabled(KuroGame game) => game switch
-    {
-        KuroGame.Waves => AppServices.Settings.Current.WavesGameEnabled,
-        KuroGame.Punish => AppServices.Settings.Current.PunishGameEnabled,
-        _ => false,
-    };
+    private bool IsGameEnabled(KuroGame game) => _games.IsEnabled(game, AppServices.Settings.Current);
 
     private void OnGameAvailabilityChanged(GameAvailabilitySnapshot availability)
     {
         var settings = AppServices.Settings.Current;
-        // The settings page saves before sending. Do not apply a stale notification from a view
-        // that no longer owns the current settings state.
-        if (availability.WavesGameEnabled != settings.WavesGameEnabled
-            || availability.PunishGameEnabled != settings.PunishGameEnabled)
-            return;
-        // Defensive runtime repair; the settings view model also refuses the last disable.
-        EnsureAtLeastOneGameEnabled();
+        if (availability.Enabled != IsGameEnabled(availability.Game)) return;
+        if (EnsureAtLeastOneGameEnabled()) AppServices.Settings.Save();
         NotifyGameAvailabilityBindings();
-
-        var selected = _launcher.SelectedGlobalGame;
-        if (IsGameEnabled(selected)) return;
-        var next = IsGameEnabled(KuroGame.Waves) ? KuroGame.Waves : KuroGame.Punish;
-        // Disabling the currently selected game is an explicit user action. It must leave
-        // the disabled context even while that game's operation continues in its own runner.
-        SwitchGlobalGameCore(next, allowDuringOperation: true);
+        ((HomeViewModel)_homeItem.ViewModel).RefreshGameCards();
+        if (!IsGameEnabled(_selectedGame))
+            SwitchGlobalGameCore(_games.Registry.Resolve(_selectedGame, settings), allowDuringOperation: true);
     }
 
-    private static bool EnsureAtLeastOneGameEnabled()
+    private bool EnsureAtLeastOneGameEnabled()
     {
         var settings = AppServices.Settings.Current;
-        if (settings.WavesGameEnabled || settings.PunishGameEnabled) return false;
-        settings.WavesGameEnabled = true;
-        AppServices.Settings.Save();
+        if (_games.Registry.Enabled(settings).Any()) return false;
+        settings.SetGameEnabled(_games.Registry.Modules[0].Profile.Game, true);
         return true;
     }
 
@@ -287,52 +270,87 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(AreBothGamesEnabled));
     }
 
-    private void ApplyGameToAllPages(KuroGame game, bool initialActiveOnly)
+    private NavigationItem[] CreateBuiltInPages(GameInstanceSet.Runtime runtime)
     {
-        _ = AppServices.Wallpaper.SelectGameAsync(game);
-        AppServices.Wallpaper.RefreshEnabledGames();
-        // 启动首次初始化：_launcher.InitializeGlobalGame 已静默同步标志，各页仅更新显示状态，
-        // 后续 NavigateTo → OnNavigatedTo 再触发当前页加载；运行期切换则走 ApplyGlobalGame。
-        if (initialActiveOnly) { ApplyGameToPagesOnly(game); return; }
-        _launcher.ApplyGlobalGame(game);
-        ApplyGameToPagesOnly(game);
+        _launcher = new LauncherViewModel();
+        _launcher.InitializeGlobalGame(runtime.Game, false);
+        _tower = new TowerViewModel();
+        return
+        [
+            _homeItem,
+            new() { Title = LanguageService.Format("Nav.GameLauncher"), Icon = Icon.Play, Key = NavigationKeys.Launcher, ViewModel = _launcher },
+            new() { Title = LanguageService.Format("Nav.Gacha"), Icon = Icon.Gauge, Key = NavigationKeys.Gacha, ViewModel = new GachaViewModel() },
+            new() { Title = LanguageService.Format("Nav.Roles"), Icon = Icon.Person, Key = NavigationKeys.Roles, ViewModel = new RolesViewModel(_messenger) },
+            new() { Title = LanguageService.Format("Nav.Sign"), Icon = Icon.CalendarCheckmark, Key = NavigationKeys.Sign, ViewModel = new SignViewModel(runtime.Accounts, AppServices.Kuro) },
+            new() { Title = LanguageService.Format("Nav.Activity"), Icon = Icon.CalendarStar, Key = NavigationKeys.Activity, ViewModel = new ActivityViewModel() },
+            new() { Title = LanguageService.Format("Nav.Wiki"), Icon = Icon.BookOpen, Key = NavigationKeys.Wiki, ViewModel = new WikiViewModel() },
+            new() { Title = LanguageService.Format("Nav.RedeemCodes"), Icon = Icon.TicketDiagonal, Key = NavigationKeys.RedeemCodes, ViewModel = new RedemptionCodeViewModel() },
+            new() { Title = LanguageService.Format("Nav.PlayTime"), Icon = Icon.Timer, Key = NavigationKeys.PlayTime, ViewModel = new PlayTimeViewModel() },
+            new() { Title = LanguageService.Format("Nav.Tower"), Icon = Icon.BuildingSkyscraper, Key = NavigationKeys.Tower, ViewModel = _tower },
+            new() { Title = LanguageService.Format("Nav.Account"), Icon = Icon.PersonCircle, Key = NavigationKeys.Account, ViewModel = new AccountViewModel(runtime.Accounts) },
+            _settingsItem,
+        ];
     }
 
-    private void ApplyGameToPagesOnly(KuroGame game)
+    private NavigationItem[] PagesFor(GameInstanceSet.Runtime runtime)
     {
-        var punish = game == KuroGame.Punish;
-        foreach (var nav in NavigationItems)
+        if (_modulePages.TryGetValue(runtime.Game, out var cached)) return cached;
+        if (runtime.Module is BuiltInGameModule builtIn)
         {
-            if (nav.Key == NavigationKeys.Tower)
-            {
-                nav.SetGameTitle(
-                    LanguageService.Format(punish ? "Nav.ChallengeExplore" : "Nav.Tower"),
-                    LanguageService.Format(punish ? "Nav.ChallengeExplore.Short" : "Nav.Tower.Short"));
-            }
-            switch (nav.ViewModel)
-            {
-                case HomeViewModel home: home.ApplyGlobalGame((int)game); break;
-                case SignViewModel sign: sign.ApplyGlobalGame(punish); break;
-                case AccountViewModel account: account.ApplyGlobalGame(punish); break;
-                case ActivityViewModel activity: activity.ApplyGlobalGame(punish); break;
-                case PlayTimeViewModel playTime: playTime.ApplyGlobalGame(punish); break;
-                case RolesViewModel roles: roles.ApplyGlobalGame(punish); break;
-                case SettingsViewModel settings: settings.ApplyGlobalGame(game); break;
-                case WikiViewModel wiki: wiki.ApplyGlobalGame(game); break;
-                case TowerViewModel tower: tower.ApplyGlobalGame(punish); break;
-            }
+            _builtInPages ??= CreateBuiltInPages(runtime);
+            return _modulePages[runtime.Game] = _builtInPages.Where(p => builtIn.SupportsPage(p.Key)).ToArray();
         }
 
-        foreach (var (item, index) in _wavesOnlyPages)
+        var items = new List<NavigationItem> { _homeItem };
+        void Add(ModulePage page) => items.Add(new NavigationItem
         {
-            if (punish)
-            {
-                if (SelectedNavigationItem == item) NavigateTo(_navByKey[NavigationKeys.Home]);
-                NavigationItems.Remove(item);
-            }
-            else if (!NavigationItems.Contains(item))
-                NavigationItems.Insert(index, item);
+            Key = page.Key, Title = page.Title, Icon = page.Icon, ViewModel = page,
+        });
+        if (runtime.Module is IGameLauncher launcher) Add(new ModuleLauncherViewModel(runtime, launcher));
+        foreach (var page in runtime.Module.CreatePages(runtime)) Add(page);
+        items.Add(_settingsItem);
+        if (items.Select(i => i.Key).Distinct(StringComparer.Ordinal).Count() != items.Count)
+            throw new InvalidOperationException($"游戏 {runtime.Module.Key} 的页面标识重复");
+        return _modulePages[runtime.Game] = [.. items];
+    }
+
+    private void ApplyGameToAllPages(KuroGame game, NavigationItem[] pages)
+    {
+        var runtime = _games.Get(game);
+        ((HomeViewModel)_homeItem.ViewModel).HasModuleLauncher = runtime.Module is not BuiltInGameModule
+            && pages.Any(p => p.Key == NavigationKeys.Launcher);
+        var previous = SelectedNavigationItem;
+        var replacePage = previous is not null && !pages.Contains(previous);
+        if (replacePage) previous!.IsSelected = false;
+
+        _ = AppServices.Wallpaper.SelectGameAsync(game);
+        AppServices.Wallpaper.RefreshEnabledGames();
+        if (runtime.Module is BuiltInGameModule)
+        {
+            _launcher!.ApplyGlobalGame(game);
+            var title = game.IsPunish() ? "Nav.ChallengeExplore" : "Nav.Tower";
+            pages.Single(page => page.Key == NavigationKeys.Tower).SetGameTitle(
+                LanguageService.Format(title), LanguageService.Format(title + ".Short"));
         }
+        else _launcher?.LeaveBuiltInGame();
+
+        _navigating = true;
+        try
+        {
+            _navByKey.Clear();
+            for (var i = NavigationItems.Count - 1; i >= 0; i--)
+                if (!pages.Contains(NavigationItems[i])) NavigationItems.RemoveAt(i);
+            for (var i = 0; i < pages.Length; i++)
+            {
+                var nav = pages[i];
+                if (NavigationItems.Count <= i || NavigationItems[i] != nav) NavigationItems.Insert(i, nav);
+                _navByKey.Add(nav.Key, nav);
+                if (nav.ViewModel is IGamePage page) page.ApplyGlobalGame(game);
+            }
+        }
+        finally { _navigating = false; }
+
+        if (replacePage) NavigateTo(_navByKey.GetValueOrDefault(previous!.Key, _homeItem));
     }
 
     /// <summary>悬浮提醒是否可见:有卡片且当前页不是设置页(设置页承载提醒开关配置,不叠加遮挡)。</summary>
@@ -437,11 +455,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private CancellationTokenSource? _toastCts;
 
     private readonly SettingsViewModel _settings;
-    private readonly Dictionary<string, NavigationItem> _navByKey;
+    private readonly Dictionary<string, NavigationItem> _navByKey = new(StringComparer.Ordinal);
     private readonly IMessenger _messenger;
 
     /// <summary>深塔/海墟页实例:页面可见性(自动刷新开关)与窗口激活刷新都要按它分发。</summary>
-    private readonly TowerViewModel _tower;
+    private TowerViewModel? _tower;
 
     public MainWindowViewModel() : this(WeakReferenceMessenger.Default)
     {
@@ -456,12 +474,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             AppServices.Settings.Save();
         }
         else startupGame = null;
+        ResolveInitialGame();
 
         // 启动即用磁盘缓存头像占位。主页把头像落盘到 icon_cache/avatar,键 = <b>游戏角色 UID</b>
         // (头像属于角色:一个库街区账号可有多个角色,按账号缓存会在切角色时串头像 —— 见 HomeViewModel.ResolveAvatarAsync)。
         // 这里必须用同一个键,否则启动占位永远命中不了、离线时导航栏只能停在默认头像。
         // 旧版本曾按库街区 userId 落盘,故失败时再兜一次旧键,让升级用户的既有缓存仍可用。
-        var navAvatar = AppServices.Settings.Current.SelectedGame == 1 ? null
+        var navAvatar = _selectedGame != KuroGame.Waves ? null
             : CachedAvatarFor(AppServices.Settings.Current.RoleId) ?? CachedAvatarFor(AppServices.KuroAccounts.Current?.UserId);
         if (navAvatar is not null)
         {
@@ -470,7 +489,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // 主页解析出新头像(下载落盘)后即时切换
         WeakReferenceMessenger.Default.Register<MainWindowViewModel, AvatarResolvedMessage>(this,
-            static (recipient, message) => recipient.NavAvatarPath = message.Value);
+            static (recipient, message) =>
+            {
+                if (message.Game == recipient._selectedGame) recipient.NavAvatarPath = message.Value;
+            });
 
         // 悬浮通知(兑换码复制成功等):主窗口统一展示,3 秒自动关闭
         WeakReferenceMessenger.Default.Register<MainWindowViewModel, ShowToastMessage>(this,
@@ -485,48 +507,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             SeedSmokeReminders();
         }
 
-        var home = new HomeViewModel();
-        var launcher = _launcher = new LauncherViewModel();
-        var gacha = new GachaViewModel();
-        var roles = new RolesViewModel(_messenger);
-        var sign = new SignViewModel();
-        var activity = new ActivityViewModel();
-        var wiki = new WikiViewModel();
-        var redeem = new RedemptionCodeViewModel();
-        var playTime = new PlayTimeViewModel();
-        var tower = new TowerViewModel();
-        _tower = tower;
-        var account = new AccountViewModel();
-        var settings = _settings = new SettingsViewModel(_messenger);
-
-        // 导航标题走 LanguageService(App 启动时已按设置加载语言;重启后切换生效)
-        NavigationItems =
-        [
-            new NavigationItem { Title = LanguageService.Format("Nav.Home"),        Icon = Icon.Home,               Key = NavigationKeys.Home,      ViewModel = home },
-            new NavigationItem { Title = LanguageService.Format("Nav.GameLauncher"), Icon = Icon.Play,               Key = NavigationKeys.Launcher, ViewModel = launcher },
-            new NavigationItem { Title = LanguageService.Format("Nav.Gacha"),       Icon = Icon.Gauge,              Key = NavigationKeys.Gacha,    ViewModel = gacha },
-            new NavigationItem { Title = LanguageService.Format("Nav.Roles"),       Icon = Icon.Person,             Key = NavigationKeys.Roles,    ViewModel = roles },
-            new NavigationItem { Title = LanguageService.Format("Nav.Sign"),        Icon = Icon.CalendarCheckmark,  Key = NavigationKeys.Sign,     ViewModel = sign },
-            new NavigationItem { Title = LanguageService.Format("Nav.Activity"),    Icon = Icon.CalendarStar,       Key = NavigationKeys.Activity, ViewModel = activity },
-            new NavigationItem { Title = LanguageService.Format("Nav.Wiki"),        Icon = Icon.BookOpen,           Key = NavigationKeys.Wiki,     ViewModel = wiki },
-            new NavigationItem { Title = LanguageService.Format("Nav.RedeemCodes"), Icon = Icon.TicketDiagonal,     Key = NavigationKeys.RedeemCodes, ViewModel = redeem },
-            new NavigationItem { Title = LanguageService.Format("Nav.PlayTime"),    Icon = Icon.Timer,              Key = NavigationKeys.PlayTime,  ViewModel = playTime },
-            new NavigationItem { Title = LanguageService.Format("Nav.Tower"),       Icon = Icon.BuildingSkyscraper, Key = NavigationKeys.Tower,     ViewModel = tower },
-            new NavigationItem { Title = LanguageService.Format("Nav.Account"),     Icon = Icon.PersonCircle,       Key = NavigationKeys.Account,   ViewModel = account },
-            new NavigationItem { Title = LanguageService.Format("Nav.Settings"),    Icon = Icon.Settings,           Key = NavigationKeys.Settings, ViewModel = settings },
-        ];
-
-        _navByKey = NavigationItems.ToDictionary(n => n.Key, StringComparer.Ordinal);
-        _wavesOnlyPages = NavigationItems.Select((item, index) => (item, index))
-            .Where(page => page.item.Key is NavigationKeys.Gacha or NavigationKeys.RedeemCodes).ToArray();
-
-        // 初始页按设置选择:Home(主页,默认)/ Launcher(鸣潮启动页)
-        var startKey = startupGame is not null || string.Equals(AppServices.Settings.Current.StartupPage, "Launcher", StringComparison.OrdinalIgnoreCase)
-            ? NavigationKeys.Launcher
-            : NavigationKeys.Home;
-        _selectedNavigationItem = _navByKey.GetValueOrDefault(startKey) ?? NavigationItems[0];
+        _settings = new SettingsViewModel(_messenger) { CanLeaveModule = CanLeaveModule };
+        _homeItem = new NavigationItem { Title = LanguageService.Format("Nav.Home"), Icon = Icon.Home, Key = NavigationKeys.Home, ViewModel = new HomeViewModel() };
+        _settingsItem = new NavigationItem { Title = LanguageService.Format("Nav.Settings"), Icon = Icon.Settings, Key = NavigationKeys.Settings, ViewModel = _settings };
+        NavigationItems = [];
         InitializeGlobalGameSwitching();
-        NavigateTo(_selectedNavigationItem);
+        var launch = startupGame is not null || string.Equals(AppServices.Settings.Current.StartupPage, "Launcher", StringComparison.OrdinalIgnoreCase);
+        NavigateTo(launch && _navByKey.TryGetValue(NavigationKeys.Launcher, out var target) ? target : _homeItem);
 
         _messenger.Register<MainWindowViewModel, NavigationRequestedMessage>(this, (recipient, message) =>
         {
@@ -677,8 +664,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (SelectedNavigationItem != item) return;
             item = _navByKey[NavigationKeys.Home];
         }
-        // 先同步各页当前全局游戏（不触发网络请求，页面随后 OnNavigatedTo 再按新游戏加载）。
-        SyncPageGamesBeforeNavigation(item);
         CurrentPage?.SetPageActive(false);
         foreach (var nav in NavigationItems)
         {
@@ -700,21 +685,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         System.Console.Error.WriteLine($"MCKURO-NAV -> {item.Key}");
         // 统一派发进页钩子(各页按需执行首次懒加载/状态同步/重拉)
         CurrentPage?.OnNavigatedTo();
-    }
-
-    private void SyncPageGamesBeforeNavigation(NavigationItem target)
-    {
-        var punish = AppServices.Settings.Current.SelectedGame == 1;
-        if (ReferenceEquals(CurrentPage, target.ViewModel)) return;
-        // 对离开页把游戏对齐到它即将展示的模式；活动/角色等在 SetPageActive(true) 或 OnNavigatedTo 内已有对齐逻辑，
-        // 这里不重复触发加载，只确保非可见页不会残留另一游戏的内容。
-        switch (target.ViewModel)
-        {
-            case HomeViewModel home: home.ApplyGlobalGame(punish ? 1 : 0); break;
-            case AccountViewModel account: account.ApplyGlobalGame(punish); break;
-            case PlayTimeViewModel pt: pt.ApplyGlobalGame(punish); break;
-            case RolesViewModel roles: roles.ApplyGlobalGame(punish); break;
-        }
     }
 
     /// <summary>

@@ -1,0 +1,111 @@
+{
+	"Version": 3,
+	"Parameters": [
+		{
+			"Id": "ParamAngleX",
+			"GroupId": "",
+			"Name": "AngleX"
+		},
+		{
+			"Id": "ParamAngleY",
+			"GroupId": "",
+			"Name": "AngleY"
+		},
+		{
+			"Id": "ParamAngleZ",
+			"GroupId": "",
+			"Name": "AngleZ"
+		},
+		{
+			"Id": "ParamBodyAngleX",
+			"GroupId": "",
+			"Name": "BodyAngleX"
+		},
+		{
+			"Id": "ParamBreath",
+			"GroupId": "",
+			"Name": "Breath"
+		},
+		{
+			"Id": "ParamHairFront",
+			"GroupId": "",
+			"Name": "HairFront"
+		},
+		{
+			"Id": "ParamEyeLOpen",
+			"GroupId": "",
+			"Name": "EyeLOpen"
+		},
+		{
+			"Id": "ParamEyeROpen",
+			"GroupId": "",
+			"Name": "EyeROpen"
+		},
+		{
+			"Id": "ParamEyeBallX",
+			"GroupId": "",
+			"Name": "EyeBallX"
+		},
+		{
+			"Id": "ParamMouthForm",
+			"GroupId": "",
+			"Name": "MouthForm"
+		}
+	],
+	"ParameterGroups": [],
+	"Parts": [],
+	"Drawables": [
+		{
+			"Id": "ArtMeshEyeR",
+			"Name": "EyeR"
+		},
+		{
+			"Id": "ArtMeshEyeL",
+			"Name": "EyeL"
+		},
+		{
+			"Id": "ArtMeshBodice",
+			"Name": "Bodice"
+		},
+		{
+			"Id": "ArtMeshHairL",
+			"Name": "HairL"
+		},
+		{
+			"Id": "ArtMeshHairR",
+			"Name": "HairR"
+		},
+		{
+			"Id": "ArtMeshHat",
+			"Name": "Hat"
+		},
+		{
+			"Id": "ArtMeshHead",
+			"Name": "Head"
+		},
+		{
+			"Id": "ArtMeshLance",
+			"Name": "Lance"
+		},
+		{
+			"Id": "ArtMeshLanceTip",
+			"Name": "LanceTip"
+		},
+		{
+			"Id": "ArtMeshLegs",
+			"Name": "Legs"
+		},
+		{
+			"Id": "ArtMeshSkirtL",
+			"Name": "SkirtL"
+		},
+		{
+			"Id": "ArtMeshSkirtR",
+			"Name": "SkirtR"
+		},
+		{
+			"Id": "ArtMeshSmile",
+			"Name": "Smile"
+		}
+	]
+}

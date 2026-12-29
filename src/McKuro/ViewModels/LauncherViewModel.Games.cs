@@ -14,6 +14,7 @@ public sealed partial class LauncherViewModel
 {
     // 当前游戏由首页游戏卡片统一切换。
     private int _selectionGeneration;
+    private bool _suspended;
     private bool _wavesNavigationDeferred;
     private KuroGame _selectedGame;
     private bool _pageVisible;
@@ -63,24 +64,40 @@ public sealed partial class LauncherViewModel
     private int _punishInfoRequestId;
     internal Task PunishLauncherInfoLoad { get; private set; } = Task.CompletedTask;
 
-    public int GameIndex => IsPunishSelected ? 1 : 0;
+    public int GameIndex => (int)_selectedGame;
 
-    internal bool CanChangeGameNow => !IsOperationRunning;
+    // 检查版本和预下载由各自的游戏持有。正式安装、修复、清理以及切换画质期间保留写盘保护。
+    internal bool CanChangeGameNow => (!IsBusy || _checkingWavesVersion) && !IsModifyingGameFiles
+        && !IsSwitchingResourceLevel && !Punish.IsWritingGameFiles;
     internal KuroGame SelectedGlobalGame => _selectedGame;
 
     /// <summary>独立宿主（未挂载 MainWindowViewModel 的测试/预览）切页入口：走同一 ApplyGlobalGame 门控。</summary>
     internal void ApplyStandaloneGameForTest(int value)
     {
-        if (value is 0 or 1 && value != GameIndex && !IsOperationRunning)
+        if (value is 0 or 1 && value != GameIndex && CanChangeGameNow)
         {
             _pageVisible = true;
             ApplyGlobalGame(value == 1 ? KuroGame.Punish : KuroGame.Waves);
         }
     }
 
+    // 离开内置页面时作废未确认的请求，已启动的下载仍由各自的运行实例持有。
+    internal void LeaveBuiltInGame()
+    {
+        if (_suspended) return;
+        _suspended = true;
+        ++_selectionGeneration;
+        NotifyOperationStateChanged();
+    }
+
     /// <summary>由主窗口游戏协调器应用已裁决的全局游戏切换（协调器已完成门控与设置持久化）。</summary>
     internal void ApplyGlobalGame(KuroGame game)
     {
+        if (_suspended)
+        {
+            _suspended = false;
+            NotifyOperationStateChanged();
+        }
         if (_selectedGame == game) return;
         var wasPunish = IsPunishSelected;
         CancelLauncherMedia();
@@ -131,9 +148,9 @@ public sealed partial class LauncherViewModel
         Punish.SetPageActive(active && IsPunishSelected);
     }
 
-    internal void InitializeGlobalGame(bool active)
+    internal void InitializeGlobalGame(KuroGame game, bool active)
     {
-        _selectedGame = AppServices.Settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
+        _selectedGame = game;
         _pageVisible = active;
         Punish.SetPageActive(active && IsPunishSelected);
         OnPropertyChanged(nameof(IsPunishSelected));

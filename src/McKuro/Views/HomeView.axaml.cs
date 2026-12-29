@@ -1,11 +1,14 @@
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using CommunityToolkit.Mvvm.Messaging;
+using McKuro.Core.Services.Game;
 using McKuro.Services;
 using McKuro.ViewModels;
 
@@ -29,6 +32,8 @@ public partial class HomeView : UserControl
     private bool _towardsPunish;
     private double _start;
     private HomeViewModel? _home;
+    private readonly Dictionary<KuroGame, Button> _cards = [];
+    private readonly List<Bitmap> _moduleImages = [];
 
     private bool MotionEnabled => IsLoaded && TopLevel.GetTopLevel(this) is Window window
         && window.Classes.Contains("motion");
@@ -53,17 +58,110 @@ public partial class HomeView : UserControl
         Loaded += (_, _) => ObserveHome(DataContext as HomeViewModel);
         DataContextChanged += (_, _) => ObserveHome(IsLoaded ? DataContext as HomeViewModel : null);
         Unloaded += (_, _) => ObserveHome(null);
-        HomeGameCards.SizeChanged += (_, _) => MoveSelection(false);
         ScenePanel.SizeChanged += (_, _) => SwitchScene(false);
         PunishBackdrop.Classes.CollectionChanged += (_, _) => SwitchScene(MotionEnabled);
     }
 
     private void ObserveHome(HomeViewModel? home)
     {
-        if (_home is not null) _home.PropertyChanging -= OnGameChanging;
+        if (_home is not null)
+        {
+            _home.PropertyChanging -= OnGameChanging;
+            _home.PropertyChanged -= OnGameChanged;
+            _home.Wallpaper.ImageChanged -= OnWallpaperChanged;
+        }
         _home = home;
-        if (_home is not null) _home.PropertyChanging += OnGameChanging;
+        if (_home is not null)
+        {
+            _home.PropertyChanging += OnGameChanging;
+            _home.PropertyChanged += OnGameChanged;
+            _home.Wallpaper.ImageChanged += OnWallpaperChanged;
+            BuildGameCards();
+        }
+        else
+        {
+            foreach (var button in _cards.Values) HomeGameCards.Children.Remove(button);
+            _cards.Clear();
+            foreach (var image in _moduleImages) image.Dispose();
+            _moduleImages.Clear();
+        }
         ClearPrevious();
+    }
+
+    private void OnOpenModuleLauncher(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel shell)
+            shell.NavigateToKey(NavigationKeys.Launcher);
+    }
+
+    private void OnGameChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(HomeViewModel.EnabledGames)) BuildGameCards();
+        if (e.PropertyName != nameof(HomeViewModel.HomeGameIndex)) return;
+        if (_home is { IsBuiltInGame: false }) ClearPrevious();
+        MoveSelection(MotionEnabled);
+    }
+
+    private void OnWallpaperChanged(KuroGame game)
+    {
+        if (_cards.TryGetValue(game, out var button) && button.IsVisible) button.Tag = _home!.Wallpaper.ForGame(game);
+    }
+
+    private IBrush? CardImage(string key, string? uri, Stretch stretch)
+    {
+        if (Resources.TryGetValue(key, out var existing)) return (IBrush)existing!;
+        if (uri is null) return null;
+        using var file = AssetLoader.Open(new Uri(uri));
+        var bitmap = new Bitmap(file);
+        _moduleImages.Add(bitmap);
+        return new ImageBrush(bitmap) { Stretch = stretch };
+    }
+
+    private void BuildGameCards()
+    {
+        if (_home is null) return;
+        var shell = TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
+        var enabled = _home.EnabledGames.Select(module => module.Profile.Game).ToHashSet();
+        var rows = (enabled.Count + 2) / 3;
+        var columns = (enabled.Count + rows - 1) / rows;
+        HomeGameCards.ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("*", columns)));
+        HomeGameCards.RowDefinitions = new RowDefinitions(string.Join(',', Enumerable.Repeat("100", rows)));
+        var index = 0;
+        foreach (var module in AppServices.Games.Registry.Modules)
+        {
+            var game = module.Profile.Game;
+            if (!_cards.TryGetValue(game, out var card))
+            {
+                card = new Button
+                {
+                    Name = $"GameSwitch{module.Key}Button",
+                    CommandParameter = module.Key,
+                    Background = CardImage(module.Key + "Art", null, Stretch.UniformToFill)
+                        ?? new SolidColorBrush(Color.Parse("#245895")),
+                };
+                card.Classes.Add("gameCard");
+                AutomationProperties.SetName(card, module.DisplayName);
+                card.PropertyChanged += OnCardLayoutChanged;
+                _cards.Add(game, card);
+                HomeGameCards.Children.Add(card);
+            }
+            card.Command = shell?.SwitchGameCommand;
+            card.IsVisible = enabled.Contains(game);
+            if (!card.IsVisible) continue;
+            if (card.Content is null)
+            {
+                var mark = CardImage(module.Key + "Wordmark", module.Wordmark, Stretch.Uniform);
+                card.Content = mark is null
+                    ? new TextBlock { Text = module.ShortName, Foreground = Brushes.White, FontWeight = FontWeight.Bold, FontSize = 20 }
+                    : new Border { Width = 108, Height = 32, Background = Brushes.White, OpacityMask = mark };
+            }
+            card.Tag = _home.Wallpaper.ForGame(game);
+            Grid.SetColumn(card, index % columns);
+            Grid.SetRow(card, index / columns);
+            index++;
+        }
+        GameCardsScroll.IsVisible = enabled.Count > 1;
+        MoveSelection(false);
     }
 
     private void OnGameChanging(object? sender, System.ComponentModel.PropertyChangingEventArgs e)
@@ -77,6 +175,12 @@ public partial class HomeView : UserControl
         bitmap.Render(TodayScroll);
         ClearPrevious();
         PreviousToday.Source = bitmap;
+    }
+
+    private void OnCardLayoutChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == BoundsProperty && sender is Button button && button.Classes.Contains("active"))
+            MoveSelection(false);
     }
 
     private void ClearPrevious()
@@ -109,14 +213,24 @@ public partial class HomeView : UserControl
 
     private void MoveSelection(bool animate)
     {
+        if (_home is null || !_cards.TryGetValue(_home.Runtime.Game, out var selected)) return;
+        foreach (var card in _cards.Values) card.Classes.Set("active", card == selected);
         if (!animate) _selection.Transitions = null;
         else _selection.Transitions ??= [new DoubleTransition
         {
             Property = TranslateTransform.XProperty,
             Duration = TimeSpan.FromMilliseconds(180),
             Easing = new CubicEaseOut(),
+        }, new DoubleTransition
+        {
+            Property = TranslateTransform.YProperty,
+            Duration = TimeSpan.FromMilliseconds(180),
+            Easing = new CubicEaseOut(),
         }];
-        _selection.X = PunishBackdrop.Classes.Contains("active") ? HomeGameCards.Bounds.Width / 2 : 0;
+        // 用布局实际落点，避免非整数缩放下按列宽反推坐标产生半个像素误差。
+        _selection.X = selected.Bounds.X;
+        _selection.Y = selected.Bounds.Y;
+        if (GameCardsScroll.IsVisible && HomeGameCards.RowDefinitions.Count > 2) selected.BringIntoView();
     }
 
     private void SwitchScene(bool animate)
@@ -233,7 +347,9 @@ public partial class HomeView : UserControl
         try
         {
             var owner = TopLevel.GetTopLevel(this) as Window;
+            var revision = vm.GameRevision;
             var selected = await AccountSwitchWindow.ShowAsync(owner, vm);
+            if (revision != vm.GameRevision || !ReferenceEquals(vm, DataContext)) return;
             if (selected is not null)
             {
                 vm.ApplyAccountSelection(selected);

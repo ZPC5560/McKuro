@@ -1,58 +1,19 @@
 
-  <!-- ============ DOWNLOAD ============ -->
-  <section class="dl" id="download">
-    <div class="wrap">
-      <div class="dl__card">
-        <div class="dl__copy">
-          <h2 class="dl__h2">装好就能用</h2>
-          <p>最新版 <b class="mono" data-rail="version"><!--VER--></b>，发布于 <b class="mono" data-rail="date"><!--DATE--></b>。启动器内置更新检查，之后每个新版本都能在应用里直接升级。</p>
-          <p class="dl__os" data-dl-os>页面会按你的系统自动推荐对应安装包；也可以在下面手动选。</p>
-        </div>
-        <div class="dl__acts">
-          <!-- The href is stamped at build time to the latest Windows installer;
-               site.js rewrites it to the detected platform's primary asset. -->
-          <a class="btn btn--primary btn--lg" data-dl-primary href="https://github.com/ZPC5560/McKuro/releases/download/<!--VER-->/McKuro-setup-<!--VER-RAW-->.exe" target="_blank" rel="noopener">
-            <span>下载 McKuro</span>
-            <span class="btn__end"><svg class="ico" aria-hidden="true"><use href="#i-download-simple"></use></svg></span>
-          </a>
-          <a class="btn btn--ghost btn--lg" href="https://github.com/ZPC5560/McKuro" target="_blank" rel="noopener">
-            <svg class="ico" aria-hidden="true"><use href="#i-github-logo"></use></svg>
-            <span>查看源码</span>
-          </a>
-          <p class="dl__hint" data-dl-hint>也可以到 <a class="cl__link" href="https://github.com/ZPC5560/McKuro/releases" target="_blank" rel="noopener">GitHub Releases</a> 下载全部历史版本与源码包。</p>
-        </div>
-      </div>
-      <!-- Per-platform direct download cards, generated at build time
-           (build.py -> download_section()); every link is a direct asset URL. -->
-<!--DOWNLOADS-->
-    </div>
-  </section>
-
 </main>
-
-<footer class="foot">
-  <div class="wrap foot__in">
-    <div class="foot__brand">
-      <img src="assets/icon-32.webp" width="26" height="26" alt="" loading="lazy" decoding="async">
-      <b>McKuro</b>
-      <span class="mono" data-rail="version"><!--VER--></span>
-    </div>
-    <nav class="foot__links" aria-label="页脚导航">
-      <a href="https://github.com/ZPC5560/McKuro" target="_blank" rel="noopener">GitHub 仓库</a>
-      <a href="https://github.com/ZPC5560/McKuro/releases" target="_blank" rel="noopener">发布记录</a>
-      <a href="https://github.com/ZPC5560/McKuro/issues" target="_blank" rel="noopener">问题反馈</a>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="$home#top"><img src="assets/tacet-light.png" width="42" height="42" alt="">McKuro</a>
+    <nav aria-label="页脚">
+      <a href="https://github.com/ZPC5560/McKuro">GitHub</a>
+      <a href="changelog.html">更新日志</a>
+      <a href="$home#token-login">Token 登录</a>
+      <a href="https://github.com/ZPC5560/McKuro/issues">问题反馈</a>
+      <a href="https://github.com/ZPC5560/McKuro/blob/main/LICENSE">MIT 许可</a>
     </nav>
-    <div class="foot__credits">
-      <p>设计与实现参考了这些开源项目：<a href="https://github.com/HaiyuGame/Haiyu" target="_blank" rel="noopener">Haiyu</a>、<a href="https://github.com/leck995/WutheringWavesTool" target="_blank" rel="noopener">WutheringWavesTool</a>、<a href="https://github.com/Mozi216/Sparkle.Live2DView" target="_blank" rel="noopener">Sparkle.Live2DView</a>、<a href="https://github.com/Coloryr/Live2DCSharpSDK" target="_blank" rel="noopener">Live2DCSharpSDK</a>。首屏背景使用 <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>（MIT）。</p>
-      <p class="foot__legal">McKuro 是非官方工具，与库洛游戏没有隶属或背书关系。应用图标使用守岸人官方图标（萌娘共享 CC-BY-NC-SA）；首屏角色「心」的两个形态由本项目的 2D 角色数据驱动，原画素材取自游戏内资源，仅用于展示，版权归库洛游戏所有。页面中的界面均为网页重绘，数据为示例。本仓库未声明开源许可证。</p>
-    </div>
+    <p>McKuro 是社区维护的非官方启动器，与库洛游戏无隶属关系。首页海报与短片中的角色插画为 AI 辅助二创。安娜和露希尔的 Live2D 预览由《鸣潮》角色立绘制作。游戏名称、角色和演示模型归各自权利人所有。页面预览使用示例数据。</p>
+    <p>感谢 <a href="https://github.com/HaiyuGame/Haiyu">Haiyu</a>、<a href="https://github.com/leck995/WutheringWavesTool">WutheringWavesTool</a>、<a href="https://github.com/Mozi216/Sparkle.Live2DView">Sparkle.Live2DView</a>、<a href="https://github.com/Coloryr/Live2DCSharpSDK">Live2DCSharpSDK</a>、<a href="https://threejs.org/">three.js</a> 和 <a href="https://phosphoricons.com/">Phosphor</a>。</p>
   </div>
 </footer>
-
 <!--SPRITE-->
-
-<script src="site.js" defer></script>
-<script type="module" src="hero3d.js"></script>
-<script type="module" src="hero-figure.js"></script>
 </body>
 </html>

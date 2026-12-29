@@ -124,8 +124,10 @@ public sealed class ActivityPoolItem
 /// <summary>
 /// 活动页:库街区版本活动甘特图、鸣潮换取活动或战双研发池与周期挑战。
 /// </summary>
-public sealed partial class ActivityViewModel : ViewModelBase
+public sealed partial class ActivityViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame(game.IsPunish());
+
     private bool _pageActive;
     private CancellationTokenSource? _pending;
 
@@ -158,6 +160,8 @@ public sealed partial class ActivityViewModel : ViewModelBase
         var previous = _pending;
         _pending = null;
         previous?.Cancel();
+        IsBusy = false;
+        StatusText = "";
         HasData = false;
         VersionActivities.Clear();
         PoolActivities.Clear();

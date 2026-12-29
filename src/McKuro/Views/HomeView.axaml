@@ -163,7 +163,7 @@
 
     <Grid>
         <Panel IsHitTestVisible="False" ClipToBounds="True">
-            <Panel x:Name="ScenePanel">
+            <Panel x:Name="ScenePanel" IsVisible="{Binding IsBuiltInGame}">
                 <Border x:Name="WavesBackdrop" Background="{StaticResource WavesArt}">
                     <Image Source="{Binding Wallpaper.WavesImage}" Stretch="UniformToFill" />
                 </Border>
@@ -172,6 +172,8 @@
                     <Image Source="{Binding Wallpaper.PunishImage}" Stretch="UniformToFill" />
                 </Border>
             </Panel>
+            <ContentControl Content="{Binding Wallpaper}" ContentTemplate="{StaticResource ModuleBackdrop}"
+                            IsVisible="{Binding !IsBuiltInGame}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             <Border Background="{DynamicResource McKuroHomeScrim}" />
             <Border Background="{DynamicResource McKuroGlassFillStrong}">
                 <Border.OpacityMask>
@@ -212,35 +214,25 @@
 
         <Grid Margin="40,0,28,0" ColumnDefinitions="0.85*,1.15*" ColumnSpacing="24">
                     <StackPanel VerticalAlignment="Center">
-                        <Grid x:Name="HomeGameCards" ColumnDefinitions="*,*" Margin="0,0,-10,30"
-                              IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AreBothGamesEnabled}">
-                            <Button x:Name="GameSwitchWavesButton" Classes="gameCard" Classes.active="{Binding !IsPunishHomeSelected}"
-                                    Background="{StaticResource WavesArt}" Tag="{Binding Wallpaper.WavesImage}"
-                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SwitchGameCommand}" CommandParameter="Waves"
-                                    AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToWaves}">
-                                <Border Width="62" Height="38" Background="White" OpacityMask="{StaticResource WavesWordmark}" />
-                            </Button>
-                            <Button x:Name="GameSwitchPunishButton" Grid.Column="1" Classes="gameCard" Classes.active="{Binding IsPunishHomeSelected}"
-                                    Background="{StaticResource PunishArt}" Tag="{Binding Wallpaper.PunishImage}"
-                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SwitchGameCommand}" CommandParameter="Punish"
-                                    AutomationProperties.Name="{loc:Localize Key=Launcher.GameSwitch.ToPunish}">
-                                <Border Width="108" Height="28" Background="White" OpacityMask="{StaticResource PunishWordmark}" />
-                            </Button>
-                            <Border x:Name="SelectionFrame" Margin="0,0,10,0" CornerRadius="{Binding #GameSwitchWavesButton.CornerRadius}" BorderThickness="2"
+                        <ScrollViewer x:Name="GameCardsScroll" MaxHeight="208" Margin="0,0,-10,30"
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                          <Grid x:Name="HomeGameCards" RowSpacing="8">
+                            <Border x:Name="SelectionFrame" ZIndex="1" Margin="0,0,10,0" CornerRadius="13" BorderThickness="2"
                                     BorderBrush="{DynamicResource McKuroAccent}" IsHitTestVisible="False">
                                 <Border Background="{DynamicResource McKuroBadgeFill}" CornerRadius="12"
                                         Width="22" Height="22" Margin="9" HorizontalAlignment="Right" VerticalAlignment="Top">
                                     <ic:FluentIcon Icon="Checkmark" IconVariant="Filled" IconSize="Size16" Foreground="White" />
                                 </Border>
                             </Border>
-                        </Grid>
+                          </Grid>
+                        </ScrollViewer>
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <Border Width="28" Height="3" CornerRadius="1.5" VerticalAlignment="Center"
                                     Background="{DynamicResource McKuroAccent}" />
                             <TextBlock Text="{loc:Localize Key=Home.Brand}" FontSize="12" FontWeight="SemiBold"
                                        LetterSpacing="3" Foreground="{DynamicResource McKuroMetricText}" />
                         </StackPanel>
-                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,14,0,12">
+                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,14,0,12" IsVisible="{Binding IsBuiltInGame}">
                             <Panel Width="276" Height="88" AutomationProperties.Name="{Binding GameName}" IsHitTestVisible="False">
                                 <Border x:Name="WavesTitle" Background="{DynamicResource McKuroTextOnWallpaper}"
                                         OpacityMask="{StaticResource WavesWordmark}" />
@@ -248,6 +240,8 @@
                                         OpacityMask="{StaticResource PunishWordmark}" IsVisible="False" />
                             </Panel>
                         </Viewbox>
+                        <TextBlock Text="{Binding GameName}" IsVisible="{Binding !IsBuiltInGame}" FontSize="38" FontWeight="Bold"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource McKuroTextOnWallpaper}" Margin="0,14,0,12" />
                         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                             <StackPanel x:Name="GameStatus" Orientation="Horizontal" Spacing="10">
                                 <ic:FluentIcon Icon="Desktop" IconSize="Size16" Foreground="{DynamicResource McKuroTextMuted}" />
@@ -256,9 +250,15 @@
                                 <TextBlock x:Name="ServerStatus" Tag="{Binding ServerTypeText}" FontSize="14" Foreground="{DynamicResource McKuroTextMuted}" />
                             </StackPanel>
                         </Viewbox>
+                        <Button x:Name="ModuleOpenLauncher" Classes="primary modulePrimary" IsVisible="{Binding HasModuleLauncher}"
+                                HorizontalAlignment="Left" Margin="0,24,0,0" Click="OnOpenModuleLauncher">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock Text="{loc:Localize Key=Nav.GameLauncher}" Foreground="White" />
+                                <ic:FluentIcon Icon="ArrowRight" IconSize="Size16" Foreground="White" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
-
-                    <ScrollViewer x:Name="TodayScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer x:Name="TodayScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsBuiltInGame}">
                         <StackPanel Spacing="16" VerticalAlignment="Center">
                             <Border x:Name="IdentityCard" Margin="0,0,12,0" CornerRadius="{StaticResource McKuroCornerRadius}"
                                     Background="{DynamicResource McKuroGlassFillStrong}" ClipToBounds="True"

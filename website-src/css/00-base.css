@@ -1,218 +1,59 @@
-/* McKuro site v2 — tokens + base.
-   Palette follows the app's own light theme (App.axaml: accent #5A8DEE, backdrop #EEF3FA)
-   and the tryclico reference: one cool slate-blue ground, white glass surfaces, serif display. */
 :root {
-  --bg: #E8EDF4;
-  --bg-2: #F3F6FA;
-  --surface: #FFFFFF;
-  --glass: rgba(255, 255, 255, .72);
-  --line: rgba(27, 36, 51, .09);
-  --line-2: rgba(27, 36, 51, .16);
-  --ink: #1B2433;
-  --ink-2: #4A576C;
-  --ink-3: #5D6A80;
-  --accent: #5A8DEE;
-  --accent-ink: #2A5BC0;   /* text/buttons on light: 5.6:1 with white */
-  --accent-soft: #DCE7FB;
-  --ok: #2F8A12;
-  --warn: #B26A00;
-  --night: #070C18;
-  --night-2: #0E1628;
-  --night-ink: #F2F5FB;
-  --night-ink-2: #B4C1D8;
-
-  --serif: "Noto Serif SC", Georgia, "Times New Roman", serif;
-  --sans: "Geist", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "Noto Sans SC", monospace;
-
-  --r-sm: 10px;
-  --r: 14px;
-  --r-lg: 20px;
-  --r-xl: 32px;
-  --shadow: 0 1px 2px rgba(20, 30, 50, .05), 0 8px 28px -10px rgba(20, 30, 50, .16);
-  --shadow-lg: 0 2px 4px rgba(20, 30, 50, .04), 0 30px 70px -28px rgba(20, 30, 50, .32);
-  --ease: cubic-bezier(.22, .8, .24, 1);
-
-  /* Motion scale. One place to change the feel of the whole page: every transition
-     either uses one of these or is a deliberate one-off next to the thing it animates.
-     `--ease-enter` is the curve entrances and transform-hovers settle on (fast start,
-     long tail = reads responsive); `--ease-move` is for elements that travel across the
-     screen. Durations stay under 300ms for anything the user drives, because a control
-     that lags the finger reads as broken rather than as polished. */
-  --ease-enter: cubic-bezier(.22, 1, .36, 1);
-  --ease-move: cubic-bezier(.25, 1, .5, 1);
-  --t-press: 120ms;
-  --t-hover: 180ms;
-  --t-ui: 240ms;
-  --t-reveal: 620ms;
-
-  --wrap: 1180px;
-
-  /* supplemental semantic + layout tokens (added during UI audit; existing rules keep their
-     local values, new components and the consolidated rules below reference these) */
-  --accent-ink-hover: #2350AB;
-  --surface-2: #F7F9FC;
-  --surface-bar: #F2F5F9;
-  --fill-subtle: rgba(27, 36, 51, .06);
-  --ok-soft: #E3F2DA;
-  --ok-ink: #276E10;
-  --warn-soft: #FBEBD6;
-  --warn-ink: #8F5300;
-
-  /* radius buckets: --r-xs 6px, --r-sm 10px, --r-md 12px, --r 14px, --r-lg 20px, --r-xl 32px */
-  --r-xs: 6px;
-  --r-md: 12px;
-
-  /* 4px spacing grid */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
+  --ink: #111f36;
+  --ink-2: #40536c;
+  --ink-3: #576a83;
+  --line: #dbe3ec;
+  --line-2: #a0b3c9;
+  --accent: #1365ef;
+  --accent-ink: #1057c9;
+  --accent-soft: #e7f0ff;
+  --surface: #fff;
+  --glass: #f6f9fc;
+  --shadow: 0 6px 20px #1737680c;
+  --r: 16px;
+  --r-sm: 9px;
   --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 32px;
+  --sans: Geist, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --mono: "Geist Mono", monospace;
+  --ease-enter: cubic-bezier(.2,.8,.25,1);
+  --t-ui: 180ms;
+  --bar: 76px;
 }
-
-*, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 96px; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font: 400 16px/1.7 var(--sans);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-  overflow-x: hidden;
-}
-img, svg { display: block; max-width: 100%; }
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--bar) + 16px); }
+body, h1, h2, h3, h4, p, dl, dd, ul { margin: 0; }
+body { color: var(--ink); background: white; font: 400 1rem/1.75 var(--sans); overflow-wrap: anywhere; }
+ul { list-style: none; padding: 0; }
 a { color: inherit; text-decoration: none; }
-p { margin: 0; }
-h1, h2, h3 { margin: 0; font-weight: 600; }
-ul, ol, dl, dd { margin: 0; padding: 0; list-style: none; }
-button { font: inherit; color: inherit; }
-b { font-weight: 600; }
-code {
-  font: 500 14px/1.5 var(--mono);
-  padding: 1px 6px; border-radius: var(--r-xs);
-  background: var(--fill-subtle); color: var(--ink);
+button { color: inherit; background: none; border: none; font: inherit; padding: 0; }
+a, button, summary { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: wait; opacity: .6; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+[hidden] { display: none !important; }
+.sr, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skip:focus { position: fixed; inset: 8px auto auto 8px; background: white; padding: 12px; z-index: 20; }
+.wrap { width: min(87%, 1240px); margin: auto; }
+.mono { font-family: var(--mono); }
+.ico { flex: none; width: 1.32em; height: 1.32em; fill: currentColor; }
+.btn, .textlink, .source, .brand, .release, .switch a, .switch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px;
+  font-weight: 600; line-height: 1.4;
 }
-.mono { font-family: var(--mono); font-feature-settings: "tnum" 1; letter-spacing: 0; }
-.sr {
-  position: absolute !important; width: 1px; height: 1px; overflow: hidden;
-  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; margin: -1px;
+.btn, button, .source, .release, .textlink, .switch a, .brand, .poster, .nav__links a {
+  transition: transform 160ms var(--ease-enter), opacity 160ms;
 }
-.ico { width: 20px; height: 20px; flex: none; }
-.ico--xs { width: 14px; height: 14px; }
-
-:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
-/* The skip link slides in with `top`, which is a layout property — a deliberate
-   exception: it is one element, it moves exactly once, and it only exists while
-   focused, so the layout cost never lands during normal scrolling or interaction. */
-.skip {
-  position: fixed; left: 16px; top: -60px; z-index: 100;
-  padding: 10px 16px; border-radius: var(--r-sm);
-  background: var(--ink); color: #fff; font-weight: 500;
-  transition: top 160ms var(--ease-enter);
+.btn { min-height: 54px; padding: 0 24px; border-radius: 11px; }
+.primary, .btn--primary { background: var(--accent-ink); color: white; box-shadow: 0 6px 14px #0b50ca20; }
+.outline { background: #ffffffeb; border: 1px solid #c9d5e3; }
+.outline .ico, .textlink .ico { width: 1.06em; }
+.textlink, .availability a, .dlplat__altlink { color: var(--accent-ink); }
+@media (hover: hover) {
+  .btn:hover, .source:hover, .brand:hover, button:enabled:hover, .switch a:hover { transform: scale(1.035); }
+  .release:hover, .textlink:hover { transform: translateX(3px); }
+  .outline:hover, .nav__links a:hover, footer a:hover, summary:hover { color: var(--accent-ink); }
+  .primary:hover, .btn--primary:hover { background: #084db9; }
+  .dlplat__altlink:hover { text-decoration: underline; }
 }
-.skip:focus { top: 16px; }
-
-.wrap { width: min(var(--wrap), 100% - 48px); margin-inline: auto; }
-.wrap--narrow { width: min(760px, 100% - 48px); }
-
-/* Sections. Every section owns its vertical rhythm, so a narrow screen must not keep
-   the desktop 120px band: at 390px that is 240px of empty page per section, which on
-   a phone reads as "the content stopped loading". */
-.sec { padding: 120px 0; }
-.sec__head { text-align: center; max-width: 720px; margin: 0 auto 56px; }
-.sec__h2 {
-  font-family: var(--serif);
-  font-size: clamp(32px, 4.4vw, 52px);
-  line-height: 1.12;
-  letter-spacing: -.035em;
-  text-wrap: balance;
-}
-.sec__sub { margin-top: 16px; color: var(--ink-2); font-size: 17px; text-wrap: pretty; }
-
-.eyebrow {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 6px 14px 6px 10px; border-radius: 999px;
-  background: var(--glass); border: 1px solid rgba(255, 255, 255, .9);
-  box-shadow: 0 1px 2px rgba(20, 30, 50, .06);
-  font: 500 13px/1.4 var(--sans); color: var(--ink-2); letter-spacing: .02em;
-}
-.eyebrow__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
-
-.tag {
-  display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
-  border-radius: 999px; font: 500 12px/1 var(--sans);
-  background: var(--fill-subtle); color: var(--ink-2); white-space: nowrap;
-}
-.tag--up { background: var(--ok-soft); color: var(--ok-ink); }
-.tag--off { background: var(--warn-soft); color: var(--warn-ink); }
-.tag--keep { background: var(--accent-soft); color: var(--accent-ink); }
-
-/* ---------------------------------------------------------------------------
-   Scroll reveal — started by site.js only, never by CSS alone.
-
-   The un-animated state is VISIBLE: `.reveal` is added by JS in the same frame it
-   starts observing, so a broken script can never leave the page blank. Only a
-   handful of moments earn a reveal (see the comment in site.js); staggering every
-   section would make the page feel like a slideshow instead of a document.
-
-   `--d` is the per-item stagger delay. It is set by JS so the delay stays tied to
-   actual sibling order.
-   --------------------------------------------------------------------------- */
-.reveal {
-  opacity: 0;
-  transform: translate3d(0, 16px, 0);
-  transition:
-    opacity var(--t-reveal) var(--ease-enter) var(--d, 0ms),
-    transform var(--t-reveal) var(--ease-enter) var(--d, 0ms);
-}
-.reveal.is-in { opacity: 1; transform: none; }
-
-/* A heading that leads its block gets a shorter travel than its supporting cards:
-   the thing that carries meaning settles first, the furniture follows. */
-.reveal--lead { transform: translate3d(0, 10px, 0); }
-
-/* ---------------------------------------------------------------------------
-   Shared responsive shell. Per-component breakpoints live next to their component;
-   these three are the ones every section depends on.
-   --------------------------------------------------------------------------- */
-@media (max-width: 900px) {
-  .sec { padding: 88px 0; }
-  .sec__head { margin-bottom: 40px; }
-}
-@media (max-width: 720px) {
-  .wrap, .wrap--narrow { width: min(var(--wrap), 100% - 40px); }
-  .sec { padding: 68px 0; }
-  .sec__head { margin-bottom: 32px; }
-  .sec__sub { margin-top: 12px; font-size: 16px; }
-}
-@media (max-width: 520px) {
-  .wrap, .wrap--narrow { width: min(var(--wrap), 100% - 32px); }
-  .sec { padding: 56px 0; }
-  .sec__head { margin-bottom: 26px; }
-}
-
-/* ---------------------------------------------------------------------------
-   Reduced motion — the one global stop.
-
-   Spatial travel becomes an immediate swap; fades stay (an instant cut between two
-   nearly identical states is more jarring than a 1ms fade). Explicit user-driven
-   feedback such as the tap highlight still works, because it is not motion.
-
-   Kept last so it wins over every component rule above it without !important
-   gymnastics beyond the wildcard cap.
-   --------------------------------------------------------------------------- */
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-    scroll-behavior: auto !important;
-  }
-  /* Anything that is only hidden *because* it is waiting to travel in must not be
-     left at zero opacity when the animation that would reveal it is disabled. */
-  .reveal { opacity: 1; transform: none; }
-}
+a.btn:active, .source:active, button:enabled:active, .switch a:active, .brand:active { transform: scale(.965); }
+@keyframes enter { from { opacity: 0; transform: translateY(10px); } }
+.nav, .hero__inner, .example, .section:not(#demo), #model, footer { animation: enter 330ms var(--ease-enter); }

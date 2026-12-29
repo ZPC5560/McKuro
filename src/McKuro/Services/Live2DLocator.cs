@@ -145,7 +145,7 @@ public static class Live2DLocator
     }
 
     /// <summary>
-    /// 定位指定模型名所在目录:先看根目录,再递归查找 &lt;name&gt;.model3.json。
+    /// 相对路径只匹配指定子目录。旧设置的裸名先看根目录,再递归查找 &lt;name&gt;.model3.json。
     /// 首页与设置页共用这一套解析 —— 多模型分放不同子目录时,选中的模型必须与加载的一致,
     /// 否则首页会退回 FindDefaultModel 的「字典序第一个」,导致用户切换模型后首页仍加载默认模型。
     /// name 为空或未找到返回 null。
@@ -159,7 +159,17 @@ public static class Live2DLocator
         }
         try
         {
-            if (File.Exists(Path.Combine(root, normalized + ".model3.json")))
+            if (Path.IsPathRooted(normalized)
+                || normalized.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains(".."))
+            {
+                return null;
+            }
+            var file = Path.Combine(root, normalized + ".model3.json");
+            if (Path.GetFileName(normalized) != normalized)
+            {
+                return File.Exists(file) ? Path.GetDirectoryName(file) : null;
+            }
+            if (File.Exists(file))
             {
                 return root;
             }
@@ -241,6 +251,7 @@ public static class Live2DLocator
         try
         {
             if (!string.IsNullOrWhiteSpace(normalized)
+                && Path.GetFileName(normalized) == normalized
                 && File.Exists(Path.Combine(FlatRoot, normalized + ".model3.json")))
             {
                 return FlatRoot;

@@ -53,6 +53,17 @@ public class KuroAccountServiceTests : IDisposable
     private KuroAccountService CreateService()
         => new(new SettingsService(_dir, NullLogger<SettingsService>.Instance));
 
+    [Fact]
+    public void UnsupportedGame_CannotReadOrManageWavesAccounts()
+    {
+        var service = CreateService();
+        service.AddOrUpdate(NewAccount("waves"));
+        const KuroGame other = (KuroGame)42;
+        Assert.Throws<NotSupportedException>(() => service.ForGame(other));
+        Assert.Throws<NotSupportedException>(() => service.ForManagement(other));
+        Assert.Equal("waves", service.Current!.UserId);
+    }
+
     private sealed class TokenHandler(string mine, string roles) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

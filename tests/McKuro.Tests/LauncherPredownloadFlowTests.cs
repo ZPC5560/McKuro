@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using McKuro.Core.Models.Game;
+using McKuro.Core.Services;
 using McKuro.Core.Services.Game;
 using McKuro.Services;
 using McKuro.ViewModels;
@@ -37,6 +38,27 @@ public sealed class LauncherPredownloadFlowTests : IDisposable
         var monitor = new GameProcessMonitor(isAlive: _ => false, startTimer: false);
         monitor.RaiseStateForTesting(GameSessionState.Idle);
         return monitor;
+    }
+
+    [Theory]
+    [InlineData("zh-Hans", "重试")]
+    [InlineData("en-US", "retries")]
+    public async Task RetryExhausted_ShowsLocalizedFileAndRange(string language, string expected)
+    {
+        LanguageService.Load(language);
+        CoreStrings.CurrentLanguage = language;
+        using var http = new HttpClient(new StubHandler(HttpStatusCode.ServiceUnavailable));
+        var entry = PayloadFile("retry.pak", 32, 'a');
+        entry.ChunkInfos.Add(new GameChunkInfo { Start = 7, End = 23 });
+        var result = await new FileDownloader(http, retryDelayScale: 0.001)
+            .DownloadAsync(entry, "", Path.Combine(_gameRoot, entry.Path));
+
+        Assert.False(result.Success);
+        Assert.DoesNotContain("Core.Dl.RetryExhausted", result.Error);
+        Assert.Contains(expected, result.Error);
+        Assert.Contains($"{FileDownloader.MaxRetryCount}", result.Error);
+        Assert.Contains(entry.Path, result.Error);
+        Assert.Contains("7-23", result.Error);
     }
 
     [Fact]
@@ -493,10 +515,10 @@ public sealed class LauncherPredownloadFlowTests : IDisposable
         Assert.Fail("条件在 10 秒内未满足");
     }
 
-    private sealed class StubHandler : HttpMessageHandler
+    private sealed class StubHandler(HttpStatusCode status = HttpStatusCode.NotFound) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            => Task.FromResult(new HttpResponseMessage(status));
     }
 }
 
@@ -588,6 +610,10 @@ public sealed class LauncherPredownloadCollection
 internal sealed class LauncherTestHarness : IDisposable
 {
     private readonly string _root;
+    private readonly string _originalLanguage = LanguageService.Current;
+    private readonly string _originalCoreLanguage = CoreStrings.CurrentLanguage;
+    private readonly Func<string, string> _originalResolver = CoreStrings.Resolver;
+    private readonly string? _originalSmoke = Environment.GetEnvironmentVariable("McKuro_SMOKE");
 
     public LauncherTestHarness(string root, string gameRoot)
     {
@@ -604,8 +630,8 @@ internal sealed class LauncherTestHarness : IDisposable
         {
             LanguageService.Load("zh-Hans");
         }
-        McKuro.Core.Services.CoreStrings.Resolver = key => LanguageService.Get(key);
-        McKuro.Core.Services.CoreStrings.CurrentLanguage = LanguageService.Current;
+        CoreStrings.Resolver = LanguageService.Get;
+        CoreStrings.CurrentLanguage = LanguageService.Current;
         AppServices.Settings.Current.GameRootDir = gameRoot;
         AppServices.Settings.Current.InstallResidueCheckEnabled = false;
         AppServices.Downloader.Resume();
@@ -621,7 +647,10 @@ internal sealed class LauncherTestHarness : IDisposable
             AppServices.GameMonitor.Reset();
         }
         catch (Exception) { }
-        Environment.SetEnvironmentVariable("McKuro_SMOKE", null);
+        if (LanguageService.Current != _originalLanguage) LanguageService.Load(_originalLanguage);
+        CoreStrings.Resolver = _originalResolver;
+        CoreStrings.CurrentLanguage = _originalCoreLanguage;
+        Environment.SetEnvironmentVariable("McKuro_SMOKE", _originalSmoke);
         try { Directory.Delete(_root, recursive: true); } catch (Exception) { }
     }
 

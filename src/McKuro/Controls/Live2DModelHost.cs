@@ -122,13 +122,17 @@ public sealed class Live2DModelHost : Panel
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _hookedTopLevel = TopLevel.GetTopLevel(this);
+        if (_hookedTopLevel is not null)
+            _hookedTopLevel.Classes.CollectionChanged += OnMotionChanged;
         AppServices.GameMonitor.StateChanged += OnGameStateChanged;
-        OnGameStateChanged(AppServices.GameMonitor.State);
+        AppServices.PunishMonitor.StateChanged += OnGameStateChanged;
+        _gameActive = AppServices.IsGameSessionActive;
+        Update();
         // 纯展示模式(首页)不参与命中测试,指针事件到不了模型;改为挂窗口级
         // PointerMoved,按位置转发视线目标,让"跟随鼠标"不需要抢占下方点击。
         if (!AllowInteraction)
         {
-            _hookedTopLevel = TopLevel.GetTopLevel(this);
             _hookedTopLevel?.AddHandler(
                 InputElement.PointerMovedEvent,
                 OnTopLevelPointerMoved,
@@ -141,17 +145,26 @@ public sealed class Live2DModelHost : Panel
     {
         if (_hookedTopLevel is not null)
         {
+            _hookedTopLevel.Classes.CollectionChanged -= OnMotionChanged;
             _hookedTopLevel.RemoveHandler(InputElement.PointerMovedEvent, OnTopLevelPointerMoved);
             _hookedTopLevel = null;
         }
         AppServices.GameMonitor.StateChanged -= OnGameStateChanged;
+        AppServices.PunishMonitor.StateChanged -= OnGameStateChanged;
         Teardown();
         base.OnDetachedFromVisualTree(e);
     }
 
+    private void OnMotionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => ApplyMotionPreference();
+
+    // MainWindow 只在 Windows 和 macOS 读取系统动画偏好。Linux 没有 motion 类时保留原来的待机播放。
+    private void ApplyMotionPreference()
+        => _view?.SetRenderingPaused(!OperatingSystem.IsLinux() && _hookedTopLevel?.Classes.Contains("motion") != true);
+
     private void OnGameStateChanged(GameSessionState state)
     {
-        var active = state != GameSessionState.Idle;
+        var active = AppServices.IsGameSessionActive;
         if (_gameActive == active)
         {
             return;
@@ -218,6 +231,7 @@ public sealed class Live2DModelHost : Panel
     private void Update()
     {
         var shouldShow = Show
+                         && _hookedTopLevel is not null
                          && !_gameActive
                          && Live2DLocator.IsSupported
                          && Live2DLocator.IsCoreAvailable
@@ -274,6 +288,7 @@ public sealed class Live2DModelHost : Panel
         // 恒为空、model3.json 里的 Idle 动作永不自动起播 —— 模型完全静止(只剩呼吸等参数效果)。
         // 首页/设置页里的「心」与 Hiyori 都依赖 model3.json 的 Idle 组,必须显式打开。
         _view.SetAutomaticIdle(true);
+        ApplyMotionPreference();
 
         _view.FramesPerSecond = FramesPerSecond;
         if (_loadedDir != ModelDirectory || _loadedName != ModelName)

@@ -14,15 +14,19 @@
         <vm:Live2DFloatTextConverter x:Key="Live2DFloatText" />
         <DataTemplate x:Key="SettingsGamePicker" x:DataType="vm:SettingsViewModel">
             <Border Background="{DynamicResource McKuroSwitchChipFill}" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="3" Margin="4"
-                    HorizontalAlignment="Left" IsVisible="{Binding BothGamesEnabled}">
-                    <StackPanel Orientation="Horizontal" Spacing="3">
-                        <Button Classes="subTab gamePicker" Classes.selected="{Binding IsWavesSelected}" MinHeight="44"
-                                Content="{loc:Localize Key=Settings.GameAvailability.Waves}"
-                                Command="{Binding SelectSettingsGameCommand}" CommandParameter="Waves" />
-                        <Button Classes="subTab gamePicker" Classes.selected="{Binding IsPunishSelected}" MinHeight="44"
-                                Content="{loc:Localize Key=Settings.GameAvailability.Punish}"
-                                Command="{Binding SelectSettingsGameCommand}" CommandParameter="Punish" />
-                    </StackPanel>
+                    HorizontalAlignment="Left" IsVisible="{Binding HasMultipleGames}">
+                <ItemsControl ItemsSource="{Binding GameOptions}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SettingsGameOption">
+                            <Button Classes="subTab gamePicker" Classes.selected="{Binding IsSelected}" MinHeight="44"
+                                    IsVisible="{Binding Enabled}" Content="{Binding Name}"
+                                    Command="{Binding SelectCommand}" CommandParameter="{Binding Key}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </Border>
         </DataTemplate>
 <!-- ==================== 外观 · 界面与主题 ==================== -->
@@ -538,20 +542,17 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.GameAvailability.Title}" />
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameAvailability.Desc}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <StackPanel Grid.Column="2" MinWidth="250" Spacing="6" VerticalAlignment="Center">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <TextBlock Text="{loc:Localize Key=Settings.GameAvailability.Waves}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="WavesGameEnabledSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                          IsChecked="{Binding WavesGameEnabled, Mode=TwoWay}"
-                                          IsEnabled="{Binding CanDisableWavesGame}" />
-                        </Grid>
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <TextBlock Text="{loc:Localize Key=Settings.GameAvailability.Punish}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="PunishGameEnabledSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                          IsChecked="{Binding PunishGameEnabled, Mode=TwoWay}"
-                                          IsEnabled="{Binding CanDisablePunishGame}" />
-                        </Grid>
-                    </StackPanel>
+                    <ItemsControl Grid.Column="2" MinWidth="250" ItemsSource="{Binding GameOptions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SettingsGameOption">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinHeight="44">
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                    <ToggleSwitch Name="{Binding ToggleName}" Grid.Column="1" OnContent="" OffContent=""
+                                                  IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanToggle}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </Grid>
             </Border>
 
@@ -569,12 +570,12 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="{Binding GameContextTitle}" />
-                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameDir.Desc}" />
+                        <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.GameDir.Desc}" IsVisible="{Binding IsBuiltInGame}" />
                     </StackPanel>
                     <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
                           VerticalAlignment="Center">
                         <TextBox Grid.Column="0" Text="{Binding GameRootDir}" ToolTip.Tip="{Binding GameRootDir}"
-                                 PlaceholderText="{loc:Localize Key=Settings.GameDir.Placeholder}"
+                                 PlaceholderText="{Binding GameContextTitle}"
                                  VerticalAlignment="Center" />
                         <Button Grid.Column="1" Content="{loc:Localize Key=Common.Browse}" Command="{Binding BrowseGameDirCommand}" />
                         <Button Grid.Column="2" Content="{loc:Localize Key=Common.Clear}"
@@ -584,7 +585,7 @@
             </Border>
 
             <!-- 服务器渠道 -->
-            <Border Classes="row">
+            <Border Classes="row" IsVisible="{Binding HasServerChoices}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                     <Border Classes="tile">
                         <ic:FluentIcon Icon="Server" IconVariant="Regular" IconSize="Size20"
@@ -599,7 +600,7 @@
             </Border>
 
             <!-- P5 托管差分引擎灰度开关(默认关闭走 hpatchz) -->
-            <Border Classes="row" IsVisible="{Binding !IsPunishSelected}">
+            <Border Classes="row" IsVisible="{Binding IsWavesSelected}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                     <Border Classes="tile">
                         <ic:FluentIcon Icon="Cube" IconVariant="Regular" IconSize="Size20"
@@ -613,7 +614,7 @@
             </Border>
 
             <!-- 官方统一启动器只读识别与目录关联(P3) -->
-            <Border Classes="row">
+            <Border Classes="row" IsVisible="{Binding IsBuiltInGame}">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                         <Border Classes="tile">
@@ -712,12 +713,12 @@
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="8">
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.LaunchArgs}" />
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding IsWavesSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.Dx11}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
                                           IsChecked="{Binding UseDx11, Mode=TwoWay}" />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding !IsPunishSelected}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding IsWavesSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.DisableDlss}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
                                           IsChecked="{Binding DisableDlss, Mode=TwoWay}" />
@@ -898,7 +899,7 @@
             <TextBlock Classes="sectionTitle" Text="{loc:Localize Key=Notif.Categories}" />
         </StackPanel>
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SettingsGamePicker}" />
-        <Border Classes="section">
+        <Border Classes="section" IsVisible="{Binding IsBuiltInGame}">
             <StackPanel>
                 <!-- 活动临期提醒 -->
                 <Border Classes="subRow">

@@ -1,3 +1,6 @@
+using Live2DCSharpSDK.Framework;
+using Live2DCSharpSDK.Framework.Motion;
+
 namespace Sparkle.Live2DView;
 
 /// <summary>
@@ -19,6 +22,26 @@ namespace Sparkle.Live2DView;
 /// </summary>
 public static class Live2DMotionPlan
 {
+    // SDK 按动作数取余，空 Idle 组会除零。并行层已接管的模型也不能再随机播放。
+    public static bool CanPlayRandomIdle(ModelSettingObj settings, int autoplayLayers) =>
+        autoplayLayers == 0 && settings.FileReferences?.Motions?.TryGetValue("Idle", out var idle) == true
+        && idle is { Count: > 0 };
+
+    // 只在已加载的模型配置中补入动作，导入目录可保持只读。
+    public static CubismMotion? AddMissingIdle(ModelSettingObj settings, int autoplayLayers, IEnumerable<string> parameterIds)
+    {
+        if (autoplayLayers != 0 || CanPlayRandomIdle(settings, autoplayLayers)
+            || !parameterIds.Any(id => id is "ParamBreath" or "ParamAngleX" or "ParamAngleY" or "ParamAngleZ"
+                or "ParamBodyAngleX" or "ParamEyeLOpen" or "ParamEyeROpen"))
+            return null;
+
+        string path = Path.Combine(AppContext.BaseDirectory, "live2d", "idle.motion3.json");
+        var motion = new CubismMotion(path) { IsLoop = true, IsLoopFadeIn = false };
+        settings.FileReferences.Motions ??= new();
+        settings.FileReferences.Motions["Idle"] = [new() { File = path }];
+        return motion;
+    }
+
     /// <summary>
     /// 贪婪选出可同时播放的动作下标:按给定顺序取,跳过与已选动作驱动同一参数的动作。
     /// 参数重叠的动作视为「备选」,只保留先出现的那条;不驱动任何参数的动作直接跳过

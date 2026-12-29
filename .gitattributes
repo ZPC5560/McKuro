@@ -13,7 +13,7 @@ tools/*.py text eol=lf
 # 若被 autocrlf 转成 CRLF 会导致比对永远不通过。
 # 只列出真正的文本文件,不要用 `website-src/**` 这种通配:
 # 它会把 .glb 也当成文本,转换换行会直接损坏模型。
-website/index.html text eol=lf
+website/*.html     text eol=lf
 website/fonts.css  text eol=lf
 website/**/*.js    text eol=lf
 website/**/*.css   text eol=lf

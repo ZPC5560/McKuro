@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../../examples/NextGameModule.cs" Link="Examples/NextGameModule.cs" />
   </ItemGroup>
 
   <ItemGroup>

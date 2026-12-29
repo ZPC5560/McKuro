@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using McKuro.Core.Models.Kuro;
 using McKuro.Core.Services.Game;
 
 namespace McKuro.Core.Services.Settings;
@@ -18,6 +19,15 @@ public class GameSettings
 
     /// <summary>PC 启动器 SDK 本地凭证所属包 ID（如战双官服 A1393）；空 = 按渠道预设。</summary>
     public string SdkPkgId { get; set; } = "";
+}
+
+/// <summary>扩展游戏独立的持久化配置。账号凭据沿用 KuroAccount 的加密转换器。</summary>
+public sealed class ModuleGameSettings : GameSettings
+{
+    public bool Enabled { get; set; } = true;
+    public List<KuroAccount> Accounts { get; set; } = [];
+    public string CurrentUserId { get; set; } = "";
+    public string RoleId { get; set; } = "";
 }
 
 /// <summary>战双保留上次选择的渠道,各渠道独立安装,不借用其他渠道的目录。</summary>

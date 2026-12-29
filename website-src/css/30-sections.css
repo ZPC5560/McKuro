@@ -1,166 +1,67 @@
-
-/* ---------- modules ---------- */
-.mods { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-.mod {
-  display: flex; gap: 14px; align-items: flex-start; padding: 20px;
-  border-radius: var(--r-lg); background: rgba(255, 255, 255, .62);
-  border: 1px solid rgba(255, 255, 255, .95); box-shadow: 0 0 0 1px var(--line);
-  transition: background .25s, transform .25s var(--ease), box-shadow .25s;
+.tools { background: var(--glass); }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5%; margin-top: 48px; }
+.features svg { display: block; width: 34px; height: 34px; color: var(--accent-ink); margin-bottom: 17px; }
+.look {
+  display: grid; grid-template-columns: 1fr 46%; gap: 8%; margin-top: 54px;
+  border-top: 1px solid var(--line); padding-top: 44px; align-items: center;
 }
-@media (hover: hover) and (pointer: fine) {
-  .mod:hover { background: var(--surface); transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+.look h3 { font-size: clamp(1.38rem, 2vw, 1.8rem); }
+.look button { margin-top: 20px; min-height: 46px; font-size: .93rem; }
+.swatches { display: flex; gap: 12px; }
+.swatches img { width: calc(50% - 6px); height: auto; border-radius: var(--r); object-fit: cover; aspect-ratio: 1.42; }
+#model { position: relative; isolation: isolate; text-align: center; border-radius: 20px; background: linear-gradient(150deg, #e5ecf7,#fafbff); overflow: hidden; }
+#hero-gl, .hero__l2d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#hero-gl { z-index: -1; }
+#hero-figure { position: relative; height: clamp(300px,40vw,440px); aspect-ratio: 2/3; margin: auto; max-width: 100%; }
+.model-viewport { overflow: hidden; }
+.model-viewport:has(.is-close) { mask-image: linear-gradient(black 83%, transparent); }
+.hero__l2d { opacity: 0; transform: translateY(7px); transition: opacity .15s, transform .15s; }
+.hero__l2d.is-on { opacity: 1; transform: none; transition-delay: .1s; }
+.hero__l2d.has-motions.is-on { transition: transform .34s var(--ease-enter), opacity .15s; }
+.hero__l2d.anna.is-on.is-close { transform: translate(28%, 68%) scale(3.08); }
+.hero__l2d.luxier.is-on.is-close { transform: translate(44%, 68%) scale(2.25); }
+.hero__l2d.chaos.is-on.is-close { transform: translate(3%, 84%) scale(3.08); }
+.model-actions { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.model-actions button { padding-inline: 14px; }
+#model-import, #pick-model, #model-status, .model-controls { animation: enter .18s var(--ease-enter); }
+.tools #model-import, .tools #model-status { font-size: .875rem; color: var(--ink-2); }
+#model-status { position: absolute; inset: auto 12px 72px; padding: 5px; border-radius: 10px; background: #fffffff2; }
+.model-controls { display: flex; justify-content: center; gap: 8px; padding: 0 12px 16px; }
+#model-choice {
+  min-width: 0; max-width: 60%; padding: 0 8px; border: 1px solid #c9d5e3; border-radius: 11px;
+  color: var(--ink); background: white; font: inherit; font-size: 16px; cursor: pointer;
 }
-/* 6-track grid: the two wide module cards take half the row each (span 3) so they sit
-   side by side, the remaining nine take a third (span 2) for a 3-up row. Both spans are
-   restored to `auto` at the single-column breakpoint — a span left over from this rule
-   would otherwise create an implicit second track and squeeze the first card. */
-.mod--wide { grid-column: span 3; }
-.mod:not(.mod--wide) { grid-column: span 2; }
-.mod__ico {
-  display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 13px;
-  background: var(--surface); color: var(--accent-ink);
-  box-shadow: 0 0 0 1px var(--line), inset 0 0 0 3px rgba(232, 237, 244, .9);
+#model-idle { margin: 0; min-height: 46px; padding: 0 14px; flex: none; }
+.model-controls:has(+ #model-motions:not([hidden])) { max-width: 320px; margin: auto; padding-bottom: 8px; }
+.model-controls:has(+ #model-motions:not([hidden])) #model-choice { flex: 1; }
+#model-motions:not([hidden]) + #model-status { bottom: 128px; }
+#model-motions {
+  display: flex; width: min(296px, 100% - 24px); margin: 0 auto 16px; padding: 3px;
+  background: #ffffffeb; border: 1px solid #c9d5e3; border-radius: 13px;
+  animation: enter .18s var(--ease-enter); transition: opacity .15s, transform .15s;
 }
-.mod h3 { font: 600 16px/1.4 var(--sans); }
-.mod p { margin-top: 4px; font-size: 14px; color: var(--ink-2); line-height: 1.65; }
-
-/* ---------- look: the one dark section ---------- */
-.look { position: relative; padding: 120px 0 110px; background: var(--night); color: var(--night-ink); overflow: hidden; isolation: isolate; }
-.look::before {
-  content: ""; position: absolute; inset: 0; z-index: -1;
-  background: radial-gradient(50% 40% at 50% 40%, rgba(90, 141, 238, .28), transparent 70%),
-              radial-gradient(30% 30% at 15% 90%, rgba(127, 176, 255, .12), transparent 70%);
+#model-motions[inert] { opacity: 0; transform: translateY(6px); }
+#model-motions button {
+  flex: 1; margin: 0; padding: 0; min-height: 44px; border-radius: var(--r-sm); color: var(--accent-ink);
 }
-.sec__head--dark .sec__sub { color: var(--night-ink-2); }
-.wall { height: 340px; perspective: 1400px; perspective-origin: 50% 40%; margin: 8px 0 56px; }
-.wall__ring { position: relative; height: 100%; transform-style: preserve-3d; transition: transform .2s linear; }
-.win {
-  /* concave cylinder around the viewer: pivot sits R in front of the card */
-  --w: 300px; --a: 20deg; --R: 900px;
-  position: absolute; left: 50%; top: 20px; width: var(--w); height: 220px; margin-left: calc(var(--w) / -2);
-  border-radius: 16px; overflow: hidden; display: grid; grid-template-columns: 46px 1fr; grid-template-rows: 30px 1fr;
-  transform: translateZ(var(--R)) rotateY(calc(var(--i) * var(--a) * -1)) translateZ(calc(var(--R) * -1));
-  border: 1px solid rgba(255, 255, 255, .22);
-  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .7);
-}
-.win__bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 5px; padding: 0 12px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
-.win__bar i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
-.win__bar b { margin-left: 8px; font: 500 11px/1 var(--mono); letter-spacing: .04em; opacity: .85; }
-.win__rail { border-right: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .06);
-  background-image: radial-gradient(circle at 50% 22px, rgba(255, 255, 255, .9) 0 8px, transparent 9px),
-                    radial-gradient(circle at 50% 56px, rgba(255, 255, 255, .28) 0 7px, transparent 8px),
-                    radial-gradient(circle at 50% 88px, rgba(255, 255, 255, .28) 0 7px, transparent 8px); }
-.win__body { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; align-content: start; }
-.win__body s { height: 56px; border-radius: 10px; background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
-.win__body s:first-child { grid-column: span 2; height: 44px; }
-.win--mica { background: linear-gradient(150deg, #E9EEF7, #CFDAEE); color: #1B2433; }
-.win--mica .win__body s, .win--mica .win__rail { background-color: rgba(255, 255, 255, .6); }
-.win--mica .win__bar i { background: rgba(27, 36, 51, .25); }
-.win--acrylic { background: linear-gradient(150deg, rgba(196, 214, 245, .78), rgba(132, 160, 214, .7)); color: #10192A; }
-.win--dark { background: linear-gradient(150deg, #141D31, #0B1222); }
-.win--frost { background: linear-gradient(150deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .08)); backdrop-filter: blur(6px); }
-.win--tint { background: linear-gradient(150deg, rgba(90, 141, 238, .55), rgba(42, 91, 192, .35)); }
-.looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.looks li { padding: 22px; border-radius: var(--r-lg); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
-.looks .ico { color: #9DBEFF; }
-.looks h3 { margin-top: 14px; font: 600 16px/1.4 var(--sans); }
-.looks p { margin-top: 6px; font-size: 14px; color: var(--night-ink-2); line-height: 1.65; }
-
-/* ---------- steps ---------- */
-.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.steps li { position: relative; padding: 24px 22px; border-radius: var(--r-lg); background: rgba(255, 255, 255, .62); border: 1px solid rgba(255, 255, 255, .95); box-shadow: 0 0 0 1px var(--line); }
-.steps__n { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-ink); font-size: 13px; font-weight: 500; }
-.steps h3 { margin-top: 16px; font: 600 16px/1.4 var(--sans); }
-.steps p { margin-top: 6px; font-size: 14px; color: var(--ink-2); line-height: 1.65; }
-
-/* ---------- breakpoints: 1100 / 900 / 720 / 520 ----------
-   Only the sections owned by this file live here; the cross-file responsive dump that
-   used to sit at the bottom of 40-rest.css is gone (1180/940/600 are retired).
-   Column ladders:
-     .mods  6-track -> 2 (1100) -> 1 (720, compact) -> 1 (520)
-     .looks 4 -> 2 (900)   -> 2 (720)          -> 1 (520)
-     .steps 4 -> 2 (900)   -> 2 (720)          -> 1 (520)
-     .wall  5-card ring -> 3 cards (720) -> 1 card (520)                         */
-
-@media (max-width: 1100px) {
-  /* two-up: a card is ~520px wide here, so the wide module cards only need span 2.
-     The nine normal cards go back to one track each (`auto`) — keeping their desktop
-     `span 2` would make every one of them a full-width row in a 2-track grid. */
-  .mods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mod--wide { grid-column: span 2; }
-  .mod:not(.mod--wide) { grid-column: auto; }
-
-  /* Sized for the 1180px wrap, so below that the outer pair bleeds off the section edge by
-     more than it should (at 1000px the leftmost card was a 10px sliver). Shrink the whole
-     arc one notch: offset = R*sin(2a) = 640*.643 = 411, plus half a foreshortened card
-     110*cos20 = 103, gives 514 -> the pair spans 550+-514 at 1100px, i.e. it bleeds exactly
-     as much as it does on desktop instead of being cut in half.
-     `height: auto` lets the card wrap its own skeleton instead of guessing: a fixed height
-     that is shorter than the bar + body clips the last placeholder row mid-card. */
-  .wall { height: 266px; margin: 8px 0 48px; }
-  .win { --w: 220px; --R: 640px; height: auto; }
-}
-
+#model-motions button[aria-current] { background: var(--accent-ink); color: white; }
 @media (max-width: 900px) {
-  .mod { padding: 18px; gap: 12px; }
-  .looks, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .look { padding: 96px 0 88px; }
-  /* The five-window arc is 219px+103px off centre at this width, i.e. wider than .wrap, so
-     the outer pair was cut off at the section edge. Drop to three windows and re-hang them:
-     offset = R*sin(a) = 520*.358 = 186, card = 200*cos(21deg) = 187 -> 186+93 = 279 <= 426
-     (half of the 852px wrap at 900px). */
-  .wall { height: 262px; margin: 0 0 48px; }
-  .win { --w: 200px; --a: 21deg; --R: 520px; height: auto; }
-  .win:nth-child(1), .win:nth-child(5) { display: none; }
-  /* site.js writes an inline rotateY(-9deg..9deg) on the ring while scrolling; that swing
-     pushes the outer cards past the section edge at these widths, so the roller is parked. */
-  .wall__ring { transform: none !important; }
+  .section { padding-block: 54px; }
+  .section__head { margin-bottom: 26px; }
+  .example, .look { grid-template-columns: 1fr; gap: 30px; }
+  .features, .highlights { gap: 28px; }
+  .features { grid-template-columns: 1fr; margin-top: 30px; }
+  .features article { position: relative; padding-left: 46px; }
+  .features svg { position: absolute; left: 0; height: 27px; width: 27px; }
+  .screen { aspect-ratio: 1.87; }
 }
-
-@media (max-width: 720px) {
-  /* single column. The card switches to icon-beside-title + full-width copy, otherwise the
-     42px icon gutter eats 56px out of a 630px paragraph and the line count doubles. */
-  .mods { grid-template-columns: 1fr; }
-  /* every card, wide or not, must drop its span here: a leftover `span 2` on a 1-track
-     grid creates an implicit second column and squeezes the card into a sliver. */
-  .mod, .mod--wide, .mod:not(.mod--wide) { grid-column: auto; }
-  .mod {
-    display: grid; grid-template-columns: 36px minmax(0, 1fr);
-    align-items: center; gap: 0 12px; padding: 16px 18px;
-  }
-  .mod > div { display: contents; }
-  .mod__ico { grid-area: 1 / 1; width: 36px; height: 36px; border-radius: 11px; }
-  .mod h3 { grid-area: 1 / 2; }
-  .mod p { grid-area: 2 / 1 / 3 / -1; margin-top: 8px; text-wrap: pretty; }
-
-  .look { padding: 76px 0 72px; }
-  /* offset = 360*sin(20deg) = 123, card = 168*cos(20deg) = 158 -> 123+79 = 202 <= 236
-     (half of the 473px wrap at 521px, the tightest width in this range). */
-  .wall { height: 262px; margin: 0 0 44px; }
-  .win { --w: 168px; --a: 20deg; --R: 360px; height: auto; }
-  .win__body { padding: 12px; }
-  .looks, .steps { gap: 12px; }
-  .looks li { padding: 20px; }
-  .steps li { padding: 22px 20px; }
-}
-
 @media (max-width: 520px) {
-  .mods, .looks, .steps { gap: 10px; }
-  /* one column: at 390 a half-width card leaves ~142px of text, which sets the long Live2D
-     paragraph at 8-10 characters a line. Full width is the only readable option here. */
-  .looks, .steps { grid-template-columns: 1fr; }
-  .mod { padding: 16px; }
-  .mod p { font-size: 14px; line-height: 1.7; }
-  .look { padding: 64px 0 60px; }
-  /* one window, centred and never cropped: --i:0 makes the card transform an identity matrix,
-     so a 300px window is the widest thing this 342px wrap can hold with margin to spare. */
-  .wall { height: 266px; margin: 4px 0 36px; }
-  .win { --w: min(300px, 100%); height: auto; }
-  .win__body { padding: 14px; }
-  .win:nth-child(2), .win:nth-child(4) { display: none; }
-  .looks li { padding: 18px 20px; }
-  .looks h3 { margin-top: 12px; }
-  .steps li { padding: 20px 20px; }
-  .steps h3 { margin-top: 14px; }
-  .looks p, .steps p { font-size: 14px; line-height: 1.7; }
+  .screen { width: 100%; min-width: 0; min-height: 240px; aspect-ratio: 1.34; border-radius: 14px; padding: 4%; }
+  .screen__label img { width: 40px; height: 40px; }
+  .screen h3 { font-size: 1.1rem; }
+  .metrics dt, .metrics small { font-size: .75rem; }
+  .metrics dd { font-size: 1.125rem; }
+  .metrics div { padding: 10px 7px; }
+  .switch { width: 100%; }
+  .switch :is(a,button) { flex: 1 1 auto; padding-inline: 6px; font-size: .875rem; }
 }

@@ -8,6 +8,7 @@ using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.User;
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Kuro;
+using McKuro.Core.Services.Settings;
 using McKuro.Core.Services.User;
 using McKuro.Services;
 
@@ -265,8 +266,10 @@ public sealed partial class AccountSwitchSelection : ObservableObject
 }
 
 /// <summary>主页:InternalBeyond 风格欢迎页 + 角色每日数据(全量字段)。</summary>
-public sealed partial class HomeViewModel : ViewModelBase
+public sealed partial class HomeViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame((int)game);
+
     public HomeWallpaper Wallpaper => AppServices.Wallpaper;
 
     [ObservableProperty]
@@ -360,7 +363,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             }
         }
         Live2DModelDir = valid ? modelDir! : "";
-        Live2DModelName = valid ? modelName : "";
+        Live2DModelName = valid ? Path.GetFileName(modelName) : "";
         Live2DZoom = Math.Clamp(s.Live2DZoom, 0.5f, 3f);
         Live2DPositionX = Math.Clamp(s.Live2DPositionX, -2f, 2f);
         Live2DPositionY = Math.Clamp(s.Live2DPositionY, -2f, 2f);
@@ -434,14 +437,14 @@ public sealed partial class HomeViewModel : ViewModelBase
     public HomeViewModel()
     {
         _countdownTimer.Tick += (_, _) => TickCountdowns();
-        _homeGameIndex = AppServices.Settings.Current.SelectedGame is 1 ? 1 : 0;
+        _homeGameIndex = AppServices.Settings.Current.SelectedGame;
         // 游戏进程正常退出后重拉今日数据(体力/活跃度等在游玩期间会变化)
         WeakReferenceMessenger.Default.Register<HomeViewModel, GameSessionEndedMessage>(this,
             static (recipient, message) =>
             {
-                if (message.Value == GameSessionEndReason.Finished && !recipient.IsPunishHomeSelected)
+                if (message.Value == GameSessionEndReason.Finished && (int)message.Game == recipient.HomeGameIndex)
                 {
-                    if (recipient._hasLoadedOnce)
+                    if (recipient._isPageActive && recipient._hasLoadedOnce)
                     {
                         _ = recipient.RefreshDailyAsync();
                     }
@@ -451,18 +454,11 @@ public sealed partial class HomeViewModel : ViewModelBase
                     }
                 }
             });
-        AppServices.PunishPlayTime.SessionFinished += OnPunishSessionFinished;
         // 设置页 Live2D 开关/导入/参数调整后即时同步(模型显示层由视图订阅属性变化重建)
         WeakReferenceMessenger.Default.Register<HomeViewModel, Live2DSettingsChangedMessage>(this,
             static (recipient, _) => recipient.RefreshLive2D());
         RefreshState(loadLocalAccounts: false);
         RefreshLive2D();
-    }
-
-    private void OnPunishSessionFinished()
-    {
-        if (!_isPageActive || !IsPunishHomeSelected) return;
-        Dispatcher.UIThread.Post(() => { if (IsPunishHomeSelected) _ = RefreshDailyTrackedAsync(); });
     }
 
     private int _homeGameIndex;
@@ -484,7 +480,7 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     internal void ApplyGlobalGame(int gameIndex)
     {
-        if (gameIndex is not (0 or 1)) return;
+        if (!AppServices.Games.IsEnabled((KuroGame)gameIndex, AppServices.Settings.Current)) return;
         var changed = _appliedGameIndex != gameIndex;
         var switching = _homeGameIndex != gameIndex;
         if (switching) OnPropertyChanging(nameof(HomeGameIndex));
@@ -494,6 +490,9 @@ public sealed partial class HomeViewModel : ViewModelBase
         {
             // 新游戏立即刷新；上一轮即使在切回原游戏后才返回，也不能覆盖新结果。
             _dailyGeneration++;
+            _localAccountsLoad = null;
+            _locating?.Cancel();
+            _locating = null;
             _rerunDailyPending = false;
             IsBusy = false;
             CurrentDailyLoad = Task.CompletedTask;
@@ -503,10 +502,20 @@ public sealed partial class HomeViewModel : ViewModelBase
             _needsReload = true;
         }
         OnPropertyChanged(nameof(HomeGameIndex));
+        OnPropertyChanged(nameof(IsBuiltInGame));
+        OnPropertyChanged(nameof(HasModuleLauncher));
         OnPropertyChanged(nameof(IsPunishHomeSelected));
+        OnPropertyChanged(nameof(CurrentHomeBoundKey));
+        OnPropertyChanged(nameof(HomeBoundAccountId));
         OnPropertyChanged(nameof(GameName));
         OnPropertyChanged(nameof(DailyStatus));
-        RefreshState();
+        RefreshState(loadLocalAccounts: IsBuiltInGame);
+        if (!IsBuiltInGame)
+        {
+            _countdownTimer.Stop();
+            return;
+        }
+        if (switching) SyncCountdownTimer();
         if (_isPageActive && changed)
         {
             _ = LocateHomeGameAsync();
@@ -515,8 +524,14 @@ public sealed partial class HomeViewModel : ViewModelBase
         }
     }
     public int HomeGameIndex => _homeGameIndex;
-    public bool IsPunishHomeSelected => HomeGameIndex == 1;
-    public string GameName => LanguageService.Get(IsPunishHomeSelected ? "Launcher.Punish.Name" : "Launcher.Punish.WavesLabel");
+    internal int GameRevision => _dailyGeneration;
+    internal GameInstanceSet.Runtime Runtime => AppServices.Games.Get((KuroGame)HomeGameIndex);
+    internal IEnumerable<IGameModule> EnabledGames => AppServices.Games.Registry.Enabled(AppServices.Settings.Current);
+    internal void RefreshGameCards() => OnPropertyChanged(nameof(EnabledGames));
+    public bool IsBuiltInGame => Runtime.Module is BuiltInGameModule;
+    public bool HasModuleLauncher { get; internal set; }
+    public bool IsPunishHomeSelected => Runtime.Game == KuroGame.Punish;
+    public string GameName => Runtime.Module.DisplayName;
     public string DailyStatus => LanguageService.Get(IsBusy ? "Home.FetchingDaily"
         : IsLoggedIn || HasHomeAccountChoice ? "Home.DailyUnavailable"
         : IsPunishHomeSelected ? "Home.Punish.NotBoundHint" : "Home.Waves.NotBoundHint");
@@ -526,15 +541,19 @@ public sealed partial class HomeViewModel : ViewModelBase
         => WeakReferenceMessenger.Default.Send(new NavigationRequestedMessage(NavigationKeys.Account));
 
     /// <summary>当前游戏模式下首页持久化的账号/角色绑定键。</summary>
-    public string CurrentHomeBoundKey => IsPunishHomeSelected
-        ? AppServices.Settings.Current.PunishHomeBoundCommanderId
-        : AppServices.Settings.Current.HomeBoundAccountId;
+    public string CurrentHomeBoundKey => Runtime.Game switch
+    {
+        KuroGame.Punish => AppServices.Settings.Current.PunishHomeBoundCommanderId,
+        KuroGame.Waves => AppServices.Settings.Current.HomeBoundAccountId,
+        _ => ((ModuleGameSettings)Runtime.ProfileSettings).RoleId,
+    };
 
     private void SetCurrentHomeBoundKey(string key)
     {
         if (IsPunishHomeSelected) AppServices.Settings.Current.PunishHomeBoundCommanderId = key;
         else AppServices.Settings.Current.HomeBoundAccountId = key;
         AppServices.Settings.Save();
+        OnPropertyChanged(nameof(CurrentHomeBoundKey));
         OnPropertyChanged(nameof(HomeBoundAccountId));
     }
 
@@ -542,6 +561,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     {
         ApplyGlobalGame(AppServices.Settings.Current.SelectedGame);
         Wallpaper.RefreshEnabledGames();
+        if (!IsBuiltInGame) return;
         _ = LocateHomeGameAsync();
         if (IsPunishHomeSelected && _lastCommander != CurrentCommander)
         {
@@ -585,7 +605,7 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private void SyncCountdownTimer()
     {
-        if (ShouldRunCountdown(_isPageActive, _shellVisible))
+        if (IsBuiltInGame && ShouldRunCountdown(_isPageActive, _shellVisible))
         {
             TickCountdowns();
             _countdownTimer.Start();
@@ -623,7 +643,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     {
         _locating?.Cancel();
         var settings = AppServices.Settings.Current;
-        var game = IsPunishHomeSelected ? KuroGame.Punish : KuroGame.Waves;
+        var game = Runtime.Game;
         var profile = settings.ForGame(game);
         var server = profile.ServerType;
         var launcherDir = settings.OfficialLauncherDir;
@@ -660,33 +680,33 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private void RefreshState(bool loadLocalAccounts = true)
     {
-        IsInstalled = AppServices.Paths.IsGameInstalled;
+        var runtime = Runtime;
+        IsInstalled = runtime.Paths.IsGameInstalled;
         InstallStateText = IsInstalled ? LanguageService.Format("Launcher.GameReady") : LanguageService.Format("Launcher.NotInstalled");
-        ServerTypeText = GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths) switch
+        if (!IsBuiltInGame)
+        {
+            ServerTypeText = runtime.ProfileSettings.ServerType == GameServerType.Unknown
+                ? runtime.Module.Profile.ExeName : runtime.ProfileSettings.ServerType.ToString();
+            IsLoggedIn = AppServices.KuroAccounts.ForGame(runtime.Game) is not null;
+            HomeAccountOptions.Clear();
+            OnPropertyChanged(nameof(HasHomeAccountChoice));
+            OnPropertyChanged(nameof(ShowProfileCard));
+            return;
+        }
+        var server = IsPunishHomeSelected
+            ? runtime.Module.GetSettings(AppServices.Settings.Current).ServerType
+            : GameServerResolver.Resolve(AppServices.Settings, runtime.Paths);
+        ServerTypeText = server switch
         {
             GameServerType.Official => LanguageService.Format("Server.Official"),
-            GameServerType.Bilibili => LanguageService.Format("Server.Bilibili"),
+            GameServerType.Bilibili => IsPunishHomeSelected ? "Bilibili" : LanguageService.Format("Server.Bilibili"),
             GameServerType.WeGame => "WeGame",
             GameServerType.Global => LanguageService.Format("Server.Global"),
+            GameServerType.Tw => "TW",
             _ => LanguageService.Format("Server.Auto"),
         };
-        var account = AppServices.KuroAccounts.Current;
-        IsLoggedIn = account is not null;
-        if (IsPunishHomeSelected)
-        {
-            IsLoggedIn = CurrentPunishAccount is not null;
-            var pRoot = AppServices.Settings.Current.ForGame(KuroGame.Punish).GameRootDir;
-            IsInstalled = !string.IsNullOrWhiteSpace(pRoot) && File.Exists(Path.Combine(pRoot, "PGR.exe"));
-            InstallStateText = IsInstalled ? LanguageService.Format("Launcher.GameReady") : LanguageService.Format("Launcher.NotInstalled");
-            ServerTypeText = AppServices.Settings.Current.ForGame(KuroGame.Punish).ServerType switch
-            {
-                GameServerType.Official => LanguageService.Format("Server.Official"),
-                GameServerType.Bilibili => "Bilibili",
-                GameServerType.Global => LanguageService.Format("Server.Global"),
-                GameServerType.Tw => "TW",
-                _ => LanguageService.Format("Server.Auto"),
-            };
-        }
+        IsLoggedIn = IsPunishHomeSelected ? CurrentPunishAccount is not null
+            : AppServices.KuroAccounts.ForGame(KuroGame.Waves) is not null;
         if (_locating is { IsCancellationRequested: false })
             InstallStateText = LanguageService.Get("Settings.OfficialDetecting");
         RebuildHomeAccountOptions();
@@ -712,7 +732,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     public bool ShowProfileCard => HasProfile || HasHomeAccountChoice;
 
     /// <summary>当前绑定键("库街区UID|游戏UID");空 = 自动模式。</summary>
-    public string HomeBoundAccountId => AppServices.Settings.Current.HomeBoundAccountId;
+    public string HomeBoundAccountId => CurrentHomeBoundKey;
 
     /// <summary>本地启动器凭证枚举出的角色(含游戏昵称与游戏 UID);首次加载完成前为空。</summary>
     private List<LocalLauncherPlayer> _localPlayers = [];
@@ -721,7 +741,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     private (string? RoleName, string? RoleId) _autoShownRole;
 
     /// <summary>本地凭证枚举进行中(防止重复打接口)。</summary>
-    private bool _localPlayersLoading;
+    private Task<bool>? _localAccountsLoad;
 
     /// <summary>按绑定值与已枚举到的本地角色重建选项列表(同步,可反复调用)。</summary>
     private List<LocalPunishPlayer> _localPunishPlayers = [];
@@ -817,14 +837,14 @@ public sealed partial class HomeViewModel : ViewModelBase
         OnPropertyChanged(nameof(DailyStatus));
     }
 
-    private async Task<bool> LoadPunishCandidatesAsync(bool forceRefresh, CancellationToken ct = default)
+    private async Task<bool> LoadPunishCandidatesAsync(bool forceRefresh, int generation)
     {
         var ok = false;
         var account = CurrentPunishAccount;
         if (account is not null)
         {
-            var commanders = await PunishCommandersSvc.GetCommandersAsync(account, forceRefresh, ct).ConfigureAwait(true);
-            if (CurrentPunishAccount?.UserId != account.UserId) return false;
+            var commanders = await PunishCommandersSvc.GetCommandersAsync(account, forceRefresh, default);
+            if (generation != _dailyGeneration || !ReferenceEquals(CurrentPunishAccount, account)) return false;
             if (commanders is not null)
             {
                 _punishCommanders = commanders;
@@ -841,15 +861,15 @@ public sealed partial class HomeViewModel : ViewModelBase
         }
         try
         {
-            var locals = await LocalPunishSvc.GetPlayersCachedAsync(forceRefresh, ct).ConfigureAwait(true);
+            var locals = await LocalPunishSvc.GetPlayersCachedAsync(forceRefresh, default);
+            if (generation != _dailyGeneration || !ReferenceEquals(CurrentPunishAccount, account)) return false;
             _localPunishPlayers = locals;
             if (locals.Count > 0) ok = true;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
 
         // 异步枚举期间可能已经切换游戏，只更新当前游戏的选项。
-        await RebuildOnUiThreadAsync();
+        await RebuildOnUiThreadAsync(generation);
         return ok;
     }
 
@@ -875,48 +895,38 @@ public sealed partial class HomeViewModel : ViewModelBase
     /// 弹窗「刷新」用:重新枚举以反映"游戏里刚换的号",不必重启应用。
     /// </param>
     /// <returns>本次枚举是否成功拿到结果(false = 沿用旧数据或空列表,供刷新反馈如实报告)。</returns>
-    private async Task<bool> LoadLocalAccountsAsync(bool forceRefresh = false)
+    private Task<bool> LoadLocalAccountsAsync(bool forceRefresh = false)
     {
-        if (IsPunishHomeSelected)
-        {
-            if (_localPlayersLoading) return false;
-            _localPlayersLoading = true;
-            try { return await LoadPunishCandidatesAsync(forceRefresh).ConfigureAwait(true); }
-            catch { return false; }
-            finally { _localPlayersLoading = false; }
-        }
-        if (_localPlayersLoading)
-        {
-            return false;
-        }
-        _localPlayersLoading = true;
+        if (_localAccountsLoad is { IsCompleted: false }) return _localAccountsLoad;
+        return _localAccountsLoad = LoadLocalAccountsCoreAsync(forceRefresh, _dailyGeneration);
+    }
+
+    private async Task<bool> LoadLocalAccountsCoreAsync(bool forceRefresh, int generation)
+    {
         try
         {
-            if (forceRefresh)
-            {
-                var (players, fresh) = await AppServices.LocalDaily.RefreshLocalPlayersAsync();
-                _localPlayers = players;
-                await RefreshBoundCredentialGoneAsync();
-                await RebuildOnUiThreadAsync();
-                return fresh;
-            }
-            // 走服务自身的短缓存:RefreshState 在构造/刷新/每次每日数据刷新(含游戏退出)都会调用,
-            // 直接用未缓存的 GetLocalPlayersAsync 会每次打一轮 queryPlayerInfo(实测该接口有 1005 限流)。
-            _localPlayers = await AppServices.LocalDaily.GetLocalPlayersCachedAsync();
-            await RefreshBoundCredentialGoneAsync();
-            await RebuildOnUiThreadAsync();
-            return true;
+            if (IsPunishHomeSelected) return await LoadPunishCandidatesAsync(forceRefresh, generation);
+            var (players, fresh) = forceRefresh
+                ? await AppServices.LocalDaily.RefreshLocalPlayersAsync()
+                : (await AppServices.LocalDaily.GetLocalPlayersCachedAsync(), true);
+            if (generation != _dailyGeneration) return false;
+            var bound = AppServices.Settings.Current.HomeBoundAccountId;
+            var gone = await IsBoundCredentialGoneAsync(bound);
+            if (generation != _dailyGeneration) return false;
+            _localPlayers = players;
+            _boundCredentialGone = gone;
+            _boundCredentialGoneKey = bound;
+            await RebuildOnUiThreadAsync(generation);
+            return fresh;
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+            if (generation != _dailyGeneration || IsPunishHomeSelected) return false;
             // 枚举失败(未装启动器/无本地缓存):列表退化为只有«自动»,不影响自动模式取数
             _boundCredentialGone = false;
             _boundCredentialGoneKey = "";
             return false;
-        }
-        finally
-        {
-            _localPlayersLoading = false;
         }
     }
 
@@ -981,21 +991,6 @@ public sealed partial class HomeViewModel : ViewModelBase
             && credentialGone;
 
     /// <summary>
-    /// 重算"当前绑定值的凭证是否已消失",并把结果与<b>被判定时的键</b>一起记下来
-    /// (键必须一起记:见 <see cref="_boundCredentialGoneKey"/>)。
-    /// <para>
-    /// 键在 await 之前只读一次并同时用于判定和记录 —— 若在 await 之后才读,等待期间用户换绑会
-    /// 让"判定用的键"与"记录的键"错位,前者的结论就会被安到后者头上。
-    /// </para>
-    /// </summary>
-    private async Task RefreshBoundCredentialGoneAsync()
-    {
-        var bound = AppServices.Settings.Current.HomeBoundAccountId;
-        _boundCredentialGone = await IsBoundCredentialGoneAsync(bound);
-        _boundCredentialGoneKey = bound;
-    }
-
-    /// <summary>
     /// 持久化绑定值是否已确认失效(见 <see cref="IsBoundCredentialGoneAsync"/>)。
     /// 初值 false:未经验证前绝不清除用户已保存的绑定。
     /// </summary>
@@ -1012,16 +1007,14 @@ public sealed partial class HomeViewModel : ViewModelBase
     private string _boundCredentialGoneKey = "";
 
     /// <summary>回 UI 线程重建候选列表(已在 UI 线程时直接重建,避免刷新键返回时还没换完)。</summary>
-    private async Task RebuildOnUiThreadAsync()
+    private async Task RebuildOnUiThreadAsync(int generation)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        void RebuildIfCurrent()
         {
-            RebuildHomeAccountOptions();
+            if (generation == _dailyGeneration) RebuildHomeAccountOptions();
         }
-        else
-        {
-            await Dispatcher.UIThread.InvokeAsync(RebuildHomeAccountOptions);
-        }
+        if (Dispatcher.UIThread.CheckAccess()) RebuildIfCurrent();
+        else await Dispatcher.UIThread.InvokeAsync(RebuildIfCurrent);
     }
 
     /// <summary>
@@ -1083,6 +1076,10 @@ public sealed partial class HomeViewModel : ViewModelBase
     /// <summary>应用用户选择的绑定角色(弹窗确定后调用):持久化并重新拉取今日数据。</summary>
     public void ApplyAccountSelection(string key)
     {
+        if (!IsBuiltInGame) return;
+        if (key.Length != 0 && IsPunishHomeSelected !=
+            (key.StartsWith("cmd:", StringComparison.Ordinal) || key.StartsWith("loc:", StringComparison.Ordinal)))
+            return;
         SetCurrentHomeBoundKey(key);
         if (IsPunishHomeSelected && key.StartsWith("cmd:", StringComparison.Ordinal))
         {
@@ -1128,6 +1125,7 @@ public sealed partial class HomeViewModel : ViewModelBase
 
     private Task RefreshDailyTrackedAsync()
     {
+        if (!IsBuiltInGame) return Task.CompletedTask;
         // 若上一轮仍在执行，返回它在 finally 里按最新绑定重跑后的后续任务，确保调用方 await 拿到最终结果而非旧的空轮次。
         if (IsBusy)
         {
@@ -1278,6 +1276,7 @@ public sealed partial class HomeViewModel : ViewModelBase
     /// <summary>无角色数据时资料卡昵称位的兜底文本(绑定角色昵称 → 当前库街区账号昵称 → 空)。</summary>
     private string FallbackAccountLabel()
     {
+        if (!IsBuiltInGame) return "";
         if (IsPunishHomeSelected)
         {
             if (CurrentHomeBoundKey.StartsWith("cmd:", StringComparison.Ordinal)
@@ -1300,7 +1299,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         {
             return _autoShownRole.RoleName!;
         }
-        var account = AppServices.KuroAccounts.Current;
+        var account = AppServices.KuroAccounts.ForGame(KuroGame.Waves);
         if (account is null)
         {
             return "";
@@ -1318,7 +1317,7 @@ public sealed partial class HomeViewModel : ViewModelBase
         var bound = AppServices.Settings.Current.PunishHomeBoundCommanderId;
         var commander = _lastCommander = CurrentCommander;
         // 确保候选已枚举（绑定弹窗可直接展示库街区指挥官与本地凭证角色）
-        await LoadPunishCandidatesAsync(forceRefresh: false);
+        await LoadLocalAccountsAsync();
         bool Stale() => generation != _dailyGeneration || !IsPunishHomeSelected || bound != AppServices.Settings.Current.PunishHomeBoundCommanderId
             || commander != CurrentCommander;
         if (Stale()) return;
@@ -1570,7 +1569,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             var local = AppServices.IconCache.GetCachedIconPath(AvatarCacheCategory, key);
             AvatarUrl = local ?? url;
             if (!string.IsNullOrEmpty(local))
-                WeakReferenceMessenger.Default.Send(new AvatarResolvedMessage(local));
+                WeakReferenceMessenger.Default.Send(new AvatarResolvedMessage(KuroGame.Punish, local));
         }
         catch
         {
@@ -1702,7 +1701,7 @@ public sealed partial class HomeViewModel : ViewModelBase
             // 通知导航栏切换为真实账号头像(落盘后的本地路径;主页已用磁盘缓存,导航栏复用同一份)
             if (!string.IsNullOrEmpty(local))
             {
-                WeakReferenceMessenger.Default.Send(new AvatarResolvedMessage(local));
+                WeakReferenceMessenger.Default.Send(new AvatarResolvedMessage(KuroGame.Waves, local));
             }
         }
         catch (Exception)

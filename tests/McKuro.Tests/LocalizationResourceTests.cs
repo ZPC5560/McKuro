@@ -88,6 +88,19 @@ public class LocalizationResourceTests
     }
 
     [Fact]
+    public void DownloadRangeMessages_KeepBothArgumentsInOrder()
+    {
+        foreach (var language in new[] { "zh-Hans", "en-US" })
+        {
+            var strings = LoadLang(language);
+            foreach (var key in new[] { "Core.Dl.RangeIncomplete", "Core.Dl.WrongRange" })
+            {
+                Assert.Matches("123.*456", string.Format(System.Globalization.CultureInfo.InvariantCulture, strings[key], 123, 456));
+            }
+        }
+    }
+
+    [Fact]
     public void No_Empty_Values()
     {
         foreach (var lang in new[] { "zh-Hans", "en-US" })

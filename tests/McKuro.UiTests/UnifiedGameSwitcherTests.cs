@@ -270,8 +270,8 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Null(window.FindControl<Button>("GameSwitchPunishButton"));
             var view = Assert.Single(window.GetVisualDescendants().OfType<HomeView>());
             var homePage = Assert.IsType<HomeViewModel>(view.DataContext);
-            var wavesBtn = view.FindControl<Button>("GameSwitchWavesButton")!;
-            var punishBtn = view.FindControl<Button>("GameSwitchPunishButton")!;
+            var wavesBtn = Assert.IsType<Button>(FindInCurrentVisualTree(view, "GameSwitchWavesButton"));
+            var punishBtn = Assert.IsType<Button>(FindInCurrentVisualTree(view, "GameSwitchPunishButton"));
             Assert.NotNull(wavesBtn);
             Assert.NotNull(punishBtn);
             Assert.True(wavesBtn.IsEffectivelyVisible);
@@ -837,8 +837,8 @@ public sealed class UnifiedGameSwitcherTests
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 var home = Assert.Single(window.GetVisualDescendants().OfType<HomeView>());
-                Assert.Equal(visible, home.FindControl<Button>("GameSwitchWavesButton")!.IsEffectivelyVisible);
-                Assert.Equal(visible, home.FindControl<Button>("GameSwitchPunishButton")!.IsEffectivelyVisible);
+                Assert.Equal(visible, Assert.IsType<Button>(FindInCurrentVisualTree(home, "GameSwitchWavesButton")).IsEffectivelyVisible);
+                Assert.Equal(visible, Assert.IsType<Button>(FindInCurrentVisualTree(home, "GameSwitchPunishButton")).IsEffectivelyVisible);
             }
             AssertCards(true);
 

@@ -52,8 +52,10 @@ public enum InterfaceLoginState
 /// 包含:库街区多账号(短信+极验登录/切换/移除)、云鸣潮多账号(短信登录/切换/移除)、mcguide 官方评级登录,
 /// 以及自动化的「同一账号」判定(任一接口登录成功/切换后自动复用手机号并给出判定,仅提醒不强制登出)。
 /// </summary>
-public sealed partial class AccountViewModel : ViewModelBase
+public sealed partial class AccountViewModel : ViewModelBase, IGamePage
 {
+    void IGamePage.ApplyGlobalGame(KuroGame game) => ApplyGlobalGame(game.IsPunish());
+
     [ObservableProperty]
     private string _statusText = "";
 
@@ -466,10 +468,12 @@ public sealed partial class AccountViewModel : ViewModelBase
     private readonly object _checkLock = new();
     private bool _checking;
 
-    public AccountViewModel()
+    public AccountViewModel() : this(AppServices.KuroAccounts) { }
+
+    internal AccountViewModel(KuroAccountService accounts)
     {
         var s = AppServices.Settings.Current;
-        _accounts = AppServices.KuroAccounts.ForManagement(AppServices.KuroAccounts.SelectedGame);
+        _accounts = accounts.ForManagement(accounts.SelectedGame);
         RefreshAccounts();
         RefreshCloudState();
 
@@ -510,7 +514,7 @@ public sealed partial class AccountViewModel : ViewModelBase
     public override void SetPageActive(bool active)
     {
         if (!active) ClearTokenLogin();
-        ApplyGlobalGame(AppServices.Settings.Current.SelectedGame == 1);
+        else ApplyGlobalGame(((KuroGame)AppServices.Settings.Current.SelectedGame).IsPunish());
     }
 
     public override void OnNavigatedTo()
@@ -545,6 +549,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         _kuroPickedUserId = null;
         _expiredKuroUserIds.Clear();
         _smsTimer.Stop();
+        SmsSending = false;
         SmsCountdown = 0;
         VerifyCodeInput = SmsStatusText = StatusText = "";
         MobileInput = _accounts.GetAccounts().LastOrDefault(a => !string.IsNullOrEmpty(a.Mobile)) is { } saved
@@ -1015,7 +1020,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         else
         {
             // 点的仍是当前账号:角色 ID 不变,直接通知刷新
-            WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(account.UserId));
+            WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(_accounts.SelectedGame, account.UserId));
         }
         // 切换后立即校验新账号的会话(切到已失效的账号时,账号页马上显示橙点与提示)
         _ = ValidateSessionsAsync();
@@ -1120,7 +1125,7 @@ public sealed partial class AccountViewModel : ViewModelBase
             AppServices.PunishCommanders.Invalidate();
         }
         // 通知签到/角色等页同步登出态(与登录消息同源)
-        WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(targetUserId));
+        WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(_accounts.SelectedGame, targetUserId));
         RefreshAccounts();
         StatusText = string.IsNullOrEmpty(removedName)
             ? LanguageService.Format("Account.LoggedOut")
@@ -1269,7 +1274,7 @@ public sealed partial class AccountViewModel : ViewModelBase
         }
         finally
         {
-            SmsSending = false;
+            if (generation == _loginGeneration) SmsSending = false;
             // 关闭可能仍开着的内置验证窗口(验证完成/失败/异常后统一收尾)
             if (geetestWindow is not null)
             {
@@ -1396,19 +1401,20 @@ public sealed partial class AccountViewModel : ViewModelBase
         if (IsPunishAccountSelected)
         {
             AppServices.PunishCommanders.Invalidate();
-            WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(account.UserId));
+            WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(KuroGame.Punish, account.UserId));
             return;
         }
         try
         {
             var roles = await AppServices.Kuro.GetGamerAsync(account, (int)KuroGameType.Waves);
-            if (_accounts.ForGame(KuroGame.Waves)?.UserId != account.UserId)
+            if (!ReferenceEquals(_accounts.ForGame(KuroGame.Waves), account))
             {
                 return;
             }
             if (roles is { Code: 200, Data: not null })
             {
                 var roleIds = roles.Data
+                    .Where(r => r.GameId == (int)KuroGameType.Waves && r.UserId == account.UserId)
                     .Select(r => r.RoleId)
                     .Where(id => !string.IsNullOrEmpty(id))
                     .Select(id => id!)
@@ -1425,12 +1431,12 @@ public sealed partial class AccountViewModel : ViewModelBase
         catch (Exception)
         {
             // 角色 ID 同步失败不阻塞登录流程(签到页刷新时会再次同步)
-            if (_accounts.ForGame(KuroGame.Waves)?.UserId != account.UserId)
+            if (!ReferenceEquals(_accounts.ForGame(KuroGame.Waves), account))
             {
                 return;
             }
         }
-        WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(account.UserId));
+        WeakReferenceMessenger.Default.Send(new RolesRefreshRequestedMessage(KuroGame.Waves, account.UserId));
     }
 
     private void StartKuroSmsCountdown(int seconds = 60)

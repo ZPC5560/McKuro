@@ -11,7 +11,7 @@ on:
     paths:
       - "website-src/**"
       - "website/**"
-      - "CHANGELOG.md"          # the changelog section is rendered from it
+      - "CHANGELOG.md"          # the changelog page is rendered from it
       - "tools/changelog.py"    # shared parser contract
       - ".github/workflows/website.yml"
   workflow_dispatch:
@@ -52,9 +52,10 @@ jobs:
       # between fontTools releases, so gating on those would break unrelated PRs.
       - name: Verify committed output matches the sources
         run: |
-          if ! git diff --quiet -- website/index.html website/site.css website/site.js website/hero3d.js website/hero-figure.js website/fonts.css; then
+          git --no-pager ls-files --error-unmatch website/changelog.html website/cubism.js
+          if ! git --no-pager diff --quiet -- website/index.html website/changelog.html website/site.css website/site.js website/hero3d.js website/hero-figure.js website/cubism.js website/fonts.css; then
             echo "::error::website/ is out of date with website-src/. Run 'python website-src/build.py' and commit the result."
-            git --no-pager diff --stat -- website/index.html website/site.css website/site.js website/hero3d.js website/hero-figure.js website/fonts.css
+            git --no-pager diff --stat -- website/index.html website/changelog.html website/site.css website/site.js website/hero3d.js website/hero-figure.js website/cubism.js website/fonts.css
             exit 1
           fi
           echo "committed output is up to date"

@@ -14,71 +14,73 @@ using McKuro.Services;
 namespace McKuro.ViewModels;
 
 /// <summary>设置页。</summary>
-public sealed partial class SettingsViewModel : ViewModelBase
+public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
 {
     public HomeWallpaper Wallpaper => AppServices.Wallpaper;
 
     private readonly IMessenger _messenger;
     private KuroGame _selectedGame = KuroGame.Waves;
     private bool _syncingGameSettings;
-    private bool _syncingGameAvailability;
+    private int _directoryRevision;
+    private GameSettings CurrentGameSettings => AppServices.Games.Get(_selectedGame).Module.GetSettings(AppServices.Settings.Current);
     private GameServerType[] _selectedServerChannels = [];
+    public IReadOnlyList<SettingsGameOption> GameOptions { get; }
+    internal Func<bool>? CanLeaveModule { get; init; }
+    public KuroGame EditingGame => _selectedGame;
+    public bool HasMultipleGames => GameOptions.Count(item => item.Enabled) > 1;
+    public bool HasServerChoices => ServerTypes.Count > 0;
+    public bool IsBuiltInGame => AppServices.Games.Get(_selectedGame).Module is BuiltInGameModule;
 
-    /// <summary>鸣潮是否可从全局切换栏选择；每款游戏至少保留一款启用。</summary>
-    [ObservableProperty]
-    private bool _wavesGameEnabled = true;
-
-    /// <summary>战双是否可从全局切换栏选择；每款游戏至少保留一款启用。</summary>
-    [ObservableProperty]
-    private bool _punishGameEnabled = true;
-
-    public bool CanDisableWavesGame => PunishGameEnabled;
-    public bool CanDisablePunishGame => WavesGameEnabled;
-
-    partial void OnWavesGameEnabledChanged(bool value) => OnGameAvailabilityChanged(KuroGame.Waves, value);
-    partial void OnPunishGameEnabledChanged(bool value) => OnGameAvailabilityChanged(KuroGame.Punish, value);
-
-    private void OnGameAvailabilityChanged(KuroGame game, bool enabled)
+    // 兼容原有设置绑定，所有入口都经过同一个启用检查。
+    public bool WavesGameEnabled
     {
-        if (_syncingGameAvailability) return;
+        get => AppServices.Settings.Current.WavesGameEnabled;
+        set => SetGameEnabled(KuroGame.Waves, value);
+    }
+    public bool PunishGameEnabled
+    {
+        get => AppServices.Settings.Current.PunishGameEnabled;
+        set => SetGameEnabled(KuroGame.Punish, value);
+    }
+    public bool BothGamesEnabled => WavesGameEnabled && PunishGameEnabled;
+    public bool CanDisableWavesGame => !WavesGameEnabled || HasMultipleGames;
+    public bool CanDisablePunishGame => !PunishGameEnabled || HasMultipleGames;
 
+    internal void SetGameEnabled(KuroGame game, bool enabled)
+    {
         var settings = AppServices.Settings.Current;
-        var otherEnabled = game == KuroGame.Waves ? settings.PunishGameEnabled : settings.WavesGameEnabled;
-        if (!enabled && !otherEnabled)
+        if (settings.IsGameEnabled(game) == enabled) return;
+        if (!enabled && !HasMultipleGames)
         {
-            // ToggleSwitch 已先把绑定值置 false；弹回最后一个已启用项，且不写盘。
-            _syncingGameAvailability = true;
-            try
-            {
-                if (game == KuroGame.Waves) WavesGameEnabled = true;
-                else PunishGameEnabled = true;
-            }
-            finally
-            {
-                _syncingGameAvailability = false;
-            }
-            NotifyGameAvailabilityBindings();
+            NotifyGameOptions();
             StatusText = LanguageService.Get("Settings.GameAvailability.KeepOneEnabled");
             return;
         }
-
-        if (game == KuroGame.Waves) settings.WavesGameEnabled = enabled;
-        else settings.PunishGameEnabled = enabled;
+        if (!enabled && (int)game == settings.SelectedGame && CanLeaveModule?.Invoke() == false)
+        {
+            NotifyGameOptions();
+            StatusText = LanguageService.Get("Launcher.GameSwitch.Busy");
+            return;
+        }
+        settings.SetGameEnabled(game, enabled);
         AppServices.Settings.Save();
-        NotifyGameAvailabilityBindings();
         if (!enabled && game == _selectedGame)
-            ApplyGlobalGame(game == KuroGame.Waves ? KuroGame.Punish : KuroGame.Waves);
-        _messenger.Send(new GameAvailabilityChangedMessage(settings.WavesGameEnabled, settings.PunishGameEnabled));
+            ApplyGlobalGame(AppServices.Games.Registry.Resolve((KuroGame)settings.SelectedGame, settings));
+        else NotifyGameOptions();
+        _messenger.Send(new GameAvailabilityChangedMessage(game, enabled));
     }
 
-    private void NotifyGameAvailabilityBindings()
+    private void NotifyGameOptions()
     {
+        OnPropertyChanged(nameof(WavesGameEnabled));
+        OnPropertyChanged(nameof(PunishGameEnabled));
         OnPropertyChanged(nameof(BothGamesEnabled));
+        OnPropertyChanged(nameof(HasMultipleGames));
         OnPropertyChanged(nameof(CanDisableWavesGame));
         OnPropertyChanged(nameof(CanDisablePunishGame));
+        foreach (var option in GameOptions) option.Refresh();
     }
 
-    public bool BothGamesEnabled => WavesGameEnabled && PunishGameEnabled;
     public string ArgsPlaceholder => LanguageService.Get(IsPunishSelected ? "Launch.PunishArgs" : "Launch.CustomArgs.Placeholder");
     public string LoginDescription => LanguageService.Get(IsPunishSelected ? "Notif.PunishLoginDesc" : "Notif.LoginToggleDesc");
     public IEnumerable<OfficialGameCardViewModel> VisibleOfficialGames => OfficialInstalledGames.Where(item => item.Game == _selectedGame);
@@ -86,33 +88,24 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void SelectSettingsGame(string key)
     {
-        if (!BothGamesEnabled) return;
-        ApplyGlobalGame(key == "Punish" ? KuroGame.Punish : KuroGame.Waves);
+        if (AppServices.Games.FindGame(key) is not { } game || !AppServices.Settings.Current.IsGameEnabled(game)) return;
+        ApplyGlobalGame(game);
     }
 
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
-    public bool IsWavesSelected => !IsPunishSelected;
-    public string GameContextTitle => LanguageService.Get(IsPunishSelected ? "Settings.PunishGameDir" : "Settings.GameDir");
+    public bool IsWavesSelected => _selectedGame == KuroGame.Waves;
+    public string GameContextTitle => IsBuiltInGame
+        ? LanguageService.Get(IsPunishSelected ? "Settings.PunishGameDir" : "Settings.GameDir")
+        : $"{AppServices.Games.Get(_selectedGame).Module.DisplayName} · {LanguageService.Get("Section.GameDir")}";
 
     /// <summary>主窗口游戏切换时同步设置页的目录、渠道和启动参数上下文。</summary>
     public void ApplyGlobalGame(KuroGame game)
     {
         var appSettings = AppServices.Settings.Current;
-        _syncingGameAvailability = true;
-        try
-        {
-            WavesGameEnabled = appSettings.WavesGameEnabled;
-            PunishGameEnabled = appSettings.PunishGameEnabled;
-        }
-        finally
-        {
-            _syncingGameAvailability = false;
-        }
-        NotifyGameAvailabilityBindings();
-
-        if (!BothGamesEnabled) game = WavesGameEnabled ? KuroGame.Waves : KuroGame.Punish;
+        game = AppServices.Games.Registry.Resolve(game, appSettings);
         if (_selectedGame != game)
         {
+            _directoryRevision++;
             StatusText = "";
             SkipVerifyInput = "";
         }
@@ -120,13 +113,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _syncingGameSettings = true;
         try
         {
-            var settings = appSettings.ForGame(game);
+            var settings = CurrentGameSettings;
             AutoSkipVerifyDelete = settings.AutoSkipVerifyDelete;
             SkipVerifyFiles.Clear();
             foreach (var path in settings.SkipVerifyFiles) SkipVerifyFiles.Add(path);
-            NotifActivityEnabled = IsPunishSelected ? appSettings.PunishNotifActivityEnabled : appSettings.NotifActivityEnabled;
-            NotifLoginEnabled = IsPunishSelected ? appSettings.PunishNotifLoginEnabled : appSettings.NotifLoginEnabled;
-            NotifLivenessEnabled = IsPunishSelected ? appSettings.PunishNotifLivenessEnabled : appSettings.NotifLivenessEnabled;
+            NotifActivityEnabled = IsPunishSelected ? appSettings.PunishNotifActivityEnabled : IsWavesSelected && appSettings.NotifActivityEnabled;
+            NotifLoginEnabled = IsPunishSelected ? appSettings.PunishNotifLoginEnabled : IsWavesSelected && appSettings.NotifLoginEnabled;
+            NotifLivenessEnabled = IsPunishSelected ? appSettings.PunishNotifLivenessEnabled : IsWavesSelected && appSettings.NotifLivenessEnabled;
             GameRootDir = settings.GameRootDir;
             StartGameArguments = settings.StartGameArguments;
             StartGameExeName = settings.StartGameExeName;
@@ -158,16 +151,20 @@ public sealed partial class SettingsViewModel : ViewModelBase
             }
             else
             {
-                _selectedServerChannels = GameCatalog.Default.Get(game).Channels.Keys.Order().ToArray();
+                _selectedServerChannels = AppServices.Games.Get(game).Module.Profile.Channels.Keys.Order().ToArray();
                 foreach (var server in _selectedServerChannels) ServerTypes.Add(ServerLabel(server));
-                SelectedServerIndex = Math.Max(0, Array.IndexOf(_selectedServerChannels, settings.ServerType));
+                SelectedServerIndex = Array.IndexOf(_selectedServerChannels, settings.ServerType);
             }
         }
         finally
         {
             _syncingGameSettings = false;
         }
-        if (ServerTypes.Count > 0) UpdateServerTypeText();
+        UpdateServerTypeText();
+        NotifyGameOptions();
+        OnPropertyChanged(nameof(EditingGame));
+        OnPropertyChanged(nameof(IsBuiltInGame));
+        OnPropertyChanged(nameof(HasServerChoices));
         OnPropertyChanged(nameof(IsPunishSelected));
         OnPropertyChanged(nameof(IsWavesSelected));
         OnPropertyChanged(nameof(GameContextTitle));
@@ -195,8 +192,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnGameRootDirChanged(string value)
     {
         if (_syncingGameSettings) return;
-        var profile = AppServices.Settings.Current.ForGame(_selectedGame);
+        var profile = CurrentGameSettings;
         if (profile.GameRootDir == value) return;
+        _directoryRevision++;
         profile.GameRootDir = value;
         AppServices.Settings.Save();
     }
@@ -217,7 +215,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var s = AppServices.Settings.Current;
         s.DownloadConcurrency = v;
         AppServices.Settings.Save();
-        AppServices.Downloader.SetConcurrency(v);
+        foreach (var module in AppServices.Games.Registry.Modules)
+            AppServices.Games.Get(module.Profile.Game).Downloader.SetConcurrency(v);
     }
 
     /// <summary>下载速度限制(MB/s,0 = 不限;对齐 Haiyu LimitSpeed)。</summary>
@@ -231,7 +230,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var s = AppServices.Settings.Current;
         s.LimitSpeedMbps = v;
         AppServices.Settings.Save();
-        AppServices.Downloader.SetSpeedLimit((long)v * 1024 * 1024);
+        foreach (var module in AppServices.Games.Registry.Modules)
+            AppServices.Games.Get(module.Profile.Game).Downloader.SetSpeedLimit((long)v * 1024 * 1024);
     }
 
     /// <summary>快速校验(对齐 Haiyu 1.4.3 FastVerify):分片文件只校验大小 + 若干采样分片(采样数按分片数放大,小文件全查)。</summary>
@@ -292,7 +292,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnStartGameArgumentsChanged(string value)
     {
         if (_syncingGameSettings) return;
-        AppServices.Settings.Current.ForGame(_selectedGame).StartGameArguments = value;
+        CurrentGameSettings.StartGameArguments = value;
         // 文本框逐键触发:走合并写入,连续输入只落盘一次(M39)
         _ = AppServices.Settings.SaveAsync();
     }
@@ -313,7 +313,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnStartGameExeNameChanged(string value)
     {
         if (_syncingGameSettings) return;
-        AppServices.Settings.Current.ForGame(_selectedGame).StartGameExeName = value;
+        CurrentGameSettings.StartGameExeName = value;
         _ = AppServices.Settings.SaveAsync(); // 文本框逐键触发:合并写入
     }
 
@@ -665,7 +665,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private string _live2DModelDir = "";
 
-    /// <summary>模型下拉选项(扫描到的 *.model3.json 文件名,不含扩展名)。</summary>
+    /// <summary>模型下拉选项。同名入口保留相对目录以区分角色。</summary>
     public ObservableCollection<string> Live2DModelOptions { get; } = [];
 
     [ObservableProperty]
@@ -697,7 +697,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         get
         {
-            var name = SelectedLive2DModelName;
+            var name = SelectedLive2DModelKey;
             if (string.IsNullOrWhiteSpace(Live2DModelDir))
             {
                 // 未导入:在全部发现根里找(随包模型在程序目录,装到 Program Files 时那里不可写)
@@ -723,16 +723,21 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>已导入模型目录(供 IsVisible 绑定)。</summary>
     public bool HasLive2DModelDir => Live2DModelDir.Length > 0;
 
-    /// <summary>当前选中的模型名(不含扩展名;未选为空)。</summary>
-    public string SelectedLive2DModelName =>
+    private string SelectedLive2DModelKey =>
         SelectedLive2DModelIndex >= 0 && SelectedLive2DModelIndex < Live2DModelOptions.Count
             ? Live2DModelOptions[SelectedLive2DModelIndex]
             : "";
 
+    /// <summary>播放器只接收不含目录和扩展名的模型名。</summary>
+    public string SelectedLive2DModelName => Path.GetFileName(SelectedLive2DModelKey);
+
     partial void OnLive2DModelDirChanged(string value)
     {
+        // 不同文件夹可能有完全相同的选项和索引。重新选中后也要通知首页。
+        SelectedLive2DModelIndex = -1;
         OnPropertyChanged(nameof(HasLive2DModelDir));
         OnPropertyChanged(nameof(EffectiveLive2DModelDir));
+        OnPropertyChanged(nameof(IsLive2DPreviewVisible));
     }
 
     partial void OnLive2DPointerFollowChanged(bool value)
@@ -758,6 +763,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
         AppServices.Settings.Current.Live2DModelName = Live2DModelOptions[value];
         AppServices.Settings.Save();
+        NotifyLive2DModelChanged();
+    }
+
+    private void NotifyLive2DModelChanged()
+    {
         OnPropertyChanged(nameof(SelectedLive2DModelName));
         OnPropertyChanged(nameof(EffectiveLive2DModelDir));
         OnPropertyChanged(nameof(IsLive2DPreviewVisible));
@@ -886,10 +896,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
                     : [(Root: importedRoot, Option: SearchOption.AllDirectories)];
                 var names = searches
                 .Where(s => Directory.Exists(s.Root))
-                .SelectMany(s => Directory.EnumerateFiles(s.Root, "*.model3.json", s.Option))
-                .Select(f => Live2DLocator.NormalizeModelName(Path.GetFileName(f)))
-                .Where(n => !string.IsNullOrEmpty(n))
+                .SelectMany(s => Directory.EnumerateFiles(s.Root, "*.model3.json", s.Option)
+                    .Select(f => Live2DLocator.NormalizeModelName(Path.GetRelativePath(s.Root, f)).Replace(Path.DirectorySeparatorChar, '/')))
+                .Where(n => !string.IsNullOrEmpty(Path.GetFileName(n)))
                 .Distinct(StringComparer.Ordinal)
+                .GroupBy(n => Path.GetFileName(n), StringComparer.Ordinal)
+                .SelectMany(group => group.Select(key => group.Count() == 1 ? group.Key : key))
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
                 var preferred = !findDefault ? null : importedRoot is null
@@ -909,19 +921,26 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var selectedName = AppServices.Settings.Current.Live2DModelName;
         if (!Live2DModelOptions.SequenceEqual(models, StringComparer.Ordinal))
         {
+            SelectedLive2DModelIndex = -1;
             Live2DModelOptions.Clear();
             foreach (var model in models)
             {
                 Live2DModelOptions.Add(model);
             }
         }
-        var saved = Live2DLocator.NormalizeModelName(selectedName);
+        var saved = Live2DLocator.NormalizeModelName(string.IsNullOrWhiteSpace(selectedName) ? defaultName : selectedName);
         var idx = Live2DModelOptions.IndexOf(saved);
-        if (idx < 0 && string.IsNullOrWhiteSpace(selectedName))
+        if (idx < 0 && saved.Length > 0)
         {
-            idx = Live2DModelOptions.IndexOf(defaultName ?? "");
+            // 旧设置只有裸名，或增删模型后当前入口不再重名。
+            idx = Array.FindIndex(models, key => Path.GetFileName(key) == Path.GetFileName(saved));
         }
         SelectedLive2DModelIndex = idx >= 0 ? idx : (Live2DModelOptions.Count > 0 ? 0 : -1);
+        if (models.Length == 0)
+        {
+            // 没有有效索引触发选中事件，仍需卸载上一目录的模型。
+            NotifyLive2DModelChanged();
+        }
         Live2DScanStatus = Live2DModelOptions.Count > 0
             ? LanguageService.Format("Live2D.Imported", Live2DModelOptions.Count)
             : LanguageService.Format("Live2D.ImportNone");
@@ -967,7 +986,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     partial void OnAutoSkipVerifyDeleteChanged(bool value)
     {
         if (_syncingGameSettings) return;
-        AppServices.Settings.Current.ForGame(_selectedGame).AutoSkipVerifyDelete = value;
+        CurrentGameSettings.AutoSkipVerifyDelete = value;
         AppServices.Settings.Save();
     }
 
@@ -1062,7 +1081,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     partial void OnNotifActivityEnabledChanged(bool value)
     {
-        if (_syncingGameSettings) return;
+        if (_syncingGameSettings || !IsBuiltInGame) return;
         if (IsPunishSelected) AppServices.Settings.Current.PunishNotifActivityEnabled = value;
         else AppServices.Settings.Current.NotifActivityEnabled = value;
         AppServices.Settings.Save();
@@ -1070,7 +1089,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     partial void OnNotifLoginEnabledChanged(bool value)
     {
-        if (_syncingGameSettings) return;
+        if (_syncingGameSettings || !IsBuiltInGame) return;
         if (IsPunishSelected) AppServices.Settings.Current.PunishNotifLoginEnabled = value;
         else AppServices.Settings.Current.NotifLoginEnabled = value;
         AppServices.Settings.Save();
@@ -1084,7 +1103,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     partial void OnNotifLivenessEnabledChanged(bool value)
     {
-        if (_syncingGameSettings) return;
+        if (_syncingGameSettings || !IsBuiltInGame) return;
         if (IsPunishSelected) AppServices.Settings.Current.PunishNotifLivenessEnabled = value;
         else AppServices.Settings.Current.NotifLivenessEnabled = value;
         AppServices.Settings.Save();
@@ -1546,6 +1565,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             foreach (var tab in category.SubTabs)
             {
+                if (!IsBuiltInGame && tab.Key == SettingsCategoryKeys.GameRepair) continue;
                 CurrentSubTabs.Add(tab);
             }
             if (category.SelectedSubTab is null || !CurrentSubTabs.Contains(category.SelectedSubTab))
@@ -1613,9 +1633,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         _messenger = messenger ?? WeakReferenceMessenger.Default;
         var s = AppServices.Settings.Current;
-        _selectedGame = s.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves;
-        _wavesGameEnabled = s.WavesGameEnabled;
-        _punishGameEnabled = s.PunishGameEnabled;
+        GameOptions = AppServices.Games.Registry.Modules.Select(m => new SettingsGameOption(this, m)).ToArray();
+        _selectedGame = (KuroGame)s.SelectedGame;
         _gameRootDir = s.GameRootDir;
         _downloadConcurrency = s.DownloadConcurrency;
         _limitSpeedMbps = s.LimitSpeedMbps;
@@ -1697,21 +1716,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>服务器渠道选择即时保存(无需点保存)。</summary>
     partial void OnSelectedServerIndexChanged(int value)
     {
-        if (_syncingGameSettings) return;
+        if (_syncingGameSettings || value < 0 || value >= _selectedServerChannels.Length) return;
         UpdateServerTypeText();
-        var server = _selectedGame == KuroGame.Waves
-            ? value switch
-            {
-                1 => GameServerType.Official,
-                2 => GameServerType.Bilibili,
-                3 => GameServerType.WeGame,
-                4 => GameServerType.Global,
-                _ => GameServerType.Unknown,
-            }
-            : (value >= 0 && value < _selectedServerChannels.Length
-                ? _selectedServerChannels[value]
-                : GameServerType.Unknown);
-        var profile = AppServices.Settings.Current.ForGame(_selectedGame);
+        var server = _selectedServerChannels[value];
+        var profile = CurrentGameSettings;
+        _directoryRevision++;
         profile.ServerType = server;
         if (_selectedGame == KuroGame.Punish)
         {
@@ -1727,7 +1736,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     private void UpdateServerTypeText()
     {
-        ServerTypeText = ServerTypes[Math.Clamp(SelectedServerIndex, 0, ServerTypes.Count - 1)];
+        ServerTypeText = SelectedServerIndex >= 0 && SelectedServerIndex < ServerTypes.Count
+            ? ServerTypes[SelectedServerIndex] : LanguageService.Get("Server.Auto");
     }
 
     [RelayCommand]
@@ -1740,47 +1750,46 @@ public sealed partial class SettingsViewModel : ViewModelBase
             return;
         }
 
-        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
+        await SelectGameDirectoryAsync(async () =>
         {
-            Title = IsPunishSelected ? GameContextTitle : LanguageService.Format("Settings.PickGameDirTitle"),
-            AllowMultiple = false,
+            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
+            {
+                Title = IsWavesSelected ? LanguageService.Format("Settings.PickGameDirTitle") : GameContextTitle,
+                AllowMultiple = false,
+            });
+            return folders.Count == 0 ? null : folders[0].Path.LocalPath;
         });
-        if (folders.Count == 0)
+    }
+
+    internal async Task SelectGameDirectoryAsync(Func<Task<string?>> pick)
+    {
+        var revision = _directoryRevision;
+        var profile = CurrentGameSettings;
+        var original = (profile.ServerType, profile.GameRootDir);
+        var dir = await pick();
+        if (dir is null || revision != _directoryRevision || !ReferenceEquals(profile, CurrentGameSettings)
+            || original != (profile.ServerType, profile.GameRootDir)) return;
+
+        // 战双可预选安装父目录（含续装断点），只有鸣潮要求已有主程序或空目录。
+        var game = AppServices.Games.Get(_selectedGame).Module.Profile;
+        GameDirVerdict? verdict = IsWavesSelected ? GameDirValidator.Validate(dir) : null;
+        if (!AppServices.Games.CanUseRoot(game, dir) || verdict == GameDirVerdict.NotGameDirectory)
         {
+            StatusText = LanguageService.Format("Status.DirNotEmptyNotGame", game.ExeName);
             return;
         }
 
-        var dir = folders[0].Path.LocalPath;
-
-        // 目录合法性判定抽到 GameDirValidator(纯函数、可单测):
-        // 「已有游戏」与「准备新装到空目录」都是合法选择,只有"看起来是别的目录"才拒绝。
-        if (_selectedGame == KuroGame.Punish)
+        if (IsWavesSelected)
         {
-            GameRootDir = dir;
-            StatusText = LanguageService.Format("Status.DirSet");
-            var profile = AppServices.Settings.Current.ForGame(KuroGame.Punish);
-            WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(
-                KuroGame.Punish, profile.ServerType, dir));
-            return;
+            profile.ServerType = GameServerType.Unknown; // 交给自动检测
+            SelectedServerIndex = 0; // 触发 OnSelectedServerIndexChanged 写回并保存
         }
-
-        var verdict = GameDirValidator.Validate(dir);
-        if (verdict == GameDirVerdict.NotGameDirectory)
-        {
-            StatusText = LanguageService.Format("Status.DirNotEmptyNotGame", GamePathResolver.ExeRootName);
-            return;
-        }
-
-        // 即时保存并通知启动器页自动识别加载(检测版本/渠道,自动检查更新)
-        var s = AppServices.Settings.Current;
-        s.ServerType = GameServerType.Unknown; // 交给自动检测
-        SelectedServerIndex = 0; // 触发 OnSelectedServerIndexChanged 写回并保存
         GameRootDir = dir; // 触发 OnGameRootDirChanged 写回并保存(含上面的 ServerType 变更)
         // 空目录/新目录 = 准备全新安装,给一句明确反馈(否则用户看到"目录已设置"却仍显示未安装会困惑)
         StatusText = verdict == GameDirVerdict.NewInstallTarget
             ? LanguageService.Format("Status.DirSetForNewInstall")
             : LanguageService.Format("Status.DirSet");
-        WeakReferenceMessenger.Default.Send(new GameDirectoryChangedMessage(dir));
+        WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(_selectedGame, profile.ServerType, dir));
     }
 
     [RelayCommand]
@@ -1788,16 +1797,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         GameRootDir = "";
         StatusText = LanguageService.Format("Status.DirSet");
-        if (_selectedGame == KuroGame.Punish)
-        {
-            var profile = AppServices.Settings.Current.ForGame(KuroGame.Punish);
-            WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(
-                KuroGame.Punish, profile.ServerType, ""));
-        }
-        else
-        {
-            WeakReferenceMessenger.Default.Send(new GameDirectoryChangedMessage(GameRootDir));
-        }
+        WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(_selectedGame, CurrentGameSettings.ServerType, GameRootDir));
     }
 
     // ---------- 官方启动器安装记录(写回 launcherDownloadConfig.json 等) ----------
@@ -1813,6 +1813,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private async Task WriteOfficialRecordAsync()
     {
+        if (!IsWavesSelected) return;
+        var revision = _directoryRevision;
         var service = AppServices.OfficialRecords;
 
         var locate = service.LocateGameFolder();
@@ -1833,6 +1835,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var folder = locate.GameFolder!;
         var serverType = GameServerResolver.Resolve(AppServices.Settings, AppServices.Paths);
         var record = await service.BuildInstallRecordAsync(serverType);
+        if (revision != _directoryRevision || folder != AppServices.Paths.GameRootDir) return;
         if (record is null)
         {
             StatusText = ResourceLevelService.SupportsResourceLevels(serverType)
@@ -1842,6 +1845,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
 
         var install = await service.WriteInstallRecordAsync(folder, record);
+        if (revision != _directoryRevision) return;
         if (install.HasFailed)
         {
             StatusText = LanguageService.Format("Status.OfficialRecordWriteFailed", install.FailedFiles.Count);
@@ -1850,6 +1854,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
         // 资源清单是 best-effort:失败只提示,不推翻已成功的安装记录
         var index = await service.WriteResourceIndexAsync(folder, record);
+        if (revision != _directoryRevision) return;
         StatusText = index.HasFailed
             ? LanguageService.Format("Status.OfficialRecordIndexFailed")
             : LanguageService.Format("Status.OfficialRecordWritten", install.WrittenCount + index.WrittenCount);
@@ -1859,6 +1864,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void RemoveOfficialRecord()
     {
+        if (!IsWavesSelected) return;
         var service = AppServices.OfficialRecords;
         var folder = AppServices.Paths.GameRootDir;
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
@@ -1920,7 +1926,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// </summary>
     private void SaveSkipVerifyFiles()
     {
-        AppServices.Settings.Current.ForGame(_selectedGame).SkipVerifyFiles = [.. SkipVerifyFiles];
+        CurrentGameSettings.SkipVerifyFiles = [.. SkipVerifyFiles];
         AppServices.Settings.Save();
     }
 

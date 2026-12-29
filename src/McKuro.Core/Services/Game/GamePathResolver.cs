@@ -23,9 +23,9 @@ public enum GameServerType
 public enum KuroGame
 {
     /// <summary>鸣潮。</summary>
-    Waves,
+    Waves = 0,
     /// <summary>战双(帕弥什)。</summary>
-    Punish,
+    Punish = 1,
 }
 
 /// <summary>

@@ -235,6 +235,100 @@ public sealed class OfficialPatchInteropTests : IDisposable
     }
 
     [Theory]
+    [InlineData("check")]
+    [InlineData("preload")]
+    [InlineData("install")]
+    public async Task ChangingDirectoryDuringRequest_OnlyConsumesTheOriginalPreload(string operation)
+    {
+        Assert.True((await _updater.CheckUpdateAsync(Server)).Success);
+        SeedLegacy();
+        _cdn.Serve(released: operation == "install");
+        var original = Game("");
+        var other = Path.Combine(_dir, "other");
+        foreach (var file in Directory.EnumerateFiles(original, "*", SearchOption.AllDirectories))
+        {
+            var copy = Path.Combine(other, Path.GetRelativePath(original, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+        var before = Directory.EnumerateFiles(other, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes);
+        var selected = original;
+        var updater = new GameUpdater(new GameManifestLoader(_http), new DownloadEngine(_http, maxConcurrency: 2),
+            new UpdateInstaller(), new GamePathResolver(() => selected), Path.Combine(_dir, "data"),
+            indexUrlProvider: _ => Index, packIndexUrlProvider: _ => Index);
+        _cdn.BeforeSend = () => selected = other;
+
+        if (operation == "install")
+        {
+            var install = await updater.InstallAsync(Server);
+            Assert.True(install.Success, install.Message);
+            Assert.Equal("aaa", File.ReadAllText(Game("Client/a.pak")));
+        }
+        else if (operation == "preload")
+        {
+            var preload = await updater.PreDownloadAsync(Server);
+            Assert.True(preload.Success, preload.Message);
+            Assert.Equal(Game("launcherDownload"), preload.StagingDir);
+        }
+        else
+        {
+            Assert.True((await updater.CheckUpdateAsync(Server)).PredownloadCompleted);
+        }
+
+        Assert.Equal(other, selected);
+        Assert.Equal(before.Keys.Order(), Directory.EnumerateFiles(other, "*", SearchOption.AllDirectories).Order());
+        foreach (var (file, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(file));
+        Assert.False(File.Exists(Game("DiffData/4.0.0/predownload.json")));
+        Assert.Empty(_cdn.Payloads);
+
+        // 只固定本次操作。之后的检查应使用新选择的目录。
+        Assert.Null(updater.GetInstalledVersion());
+        Assert.Equal("3.8.0", (await updater.CheckUpdateAsync(Server)).InstalledVersion);
+        Assert.Equal("3.8.0", updater.GetInstalledVersion());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyProtocol_KeepsStagingAndCleanupInTheOriginalDirectory(bool install)
+    {
+        var selected = Game("");
+        var other = Path.Combine(_dir, "other");
+        var sentinel = Path.Combine(other, "DiffData", "install_tmp", "old", "keep");
+        Directory.CreateDirectory(Path.GetDirectoryName(sentinel)!);
+        File.WriteAllText(sentinel, "keep");
+        var updater = new GameUpdater(new GameManifestLoader(_http), new DownloadEngine(_http),
+            new UpdateInstaller(), new GamePathResolver(() => selected), Path.Combine(_dir, "data"),
+            indexUrlProvider: _ => Index);
+        Assert.True(updater.TrySetInstalledVersion("3.8.0"));
+        var config = new { patchConfig = new[] { new { version = "3.8.0", indexFile = "common.json", baseUrl = "patch/common" } } };
+        _cdn.Responses["/index.json"] = JsonSerializer.Serialize(new
+        {
+            @default = new { version = "4.0.0", cdnList = new[] { new { url = "https://test.invalid/", P = 1 } }, resourcesBasePath = "full/", config },
+            predownload = new { version = "4.0.0", config },
+            gameResourceList = JsonNode.Parse(_cdn.Responses["/common.json"]),
+        });
+        _cdn.BeforeSend = () => selected = other;
+
+        if (install)
+        {
+            var result = await updater.InstallAsync(Server);
+            Assert.True(result.Success, result.Message);
+            Assert.Equal("aaa", File.ReadAllText(Game("Client/a.pak")));
+        }
+        else
+        {
+            var result = await updater.PreDownloadAsync(Server);
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(Path.Combine(Game(""), "DiffData", "4.0.0"), result.StagingDir);
+            Assert.Equal("aaa", File.ReadAllText(Game("DiffData/4.0.0/Client/a.pak")));
+        }
+        Assert.Equal(other, selected);
+        Assert.Equal(sentinel, Assert.Single(Directory.GetFiles(other, "*", SearchOption.AllDirectories)));
+        Assert.Equal("keep", File.ReadAllText(sentinel));
+    }
+
+    [Theory]
     [InlineData("launcherDownload")]
     [InlineData("launcherDownload/common/4.0.0")]
     [InlineData("launcherDownload/hd/4.0.0")]
@@ -552,6 +646,7 @@ public sealed class OfficialPatchInteropTests : IDisposable
 
     private sealed class FakeCdn : HttpMessageHandler
     {
+        internal Action? BeforeSend { get; set; }
         internal Dictionary<string, string> Responses { get; } = [];
         internal ConcurrentQueue<string> Payloads { get; } = new();
 
@@ -587,6 +682,7 @@ public sealed class OfficialPatchInteropTests : IDisposable
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            BeforeSend?.Invoke();
             var path = request.RequestUri!.AbsolutePath;
             if (!path.EndsWith(".json", StringComparison.Ordinal))
             {

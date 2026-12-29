@@ -124,34 +124,13 @@ public sealed partial class LauncherViewModel
             return;
         }
 
-        var exe = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
-        {
-            SetMenuStatus(LanguageService.Format("Launcher.ShortcutFailed"));
-            return;
-        }
-
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        if (string.IsNullOrEmpty(desktop))
-        {
-            SetMenuStatus(LanguageService.Format("Launcher.ShortcutFailed"));
-            return;
-        }
-
-        var name = LanguageService.Format(IsPunishSelected ? "Launcher.Punish.ShortcutName" : "Launcher.ShortcutName");
-        var path = Path.Combine(desktop, name + ".lnk");
         var game = _selectedGame;
-        var created = await Task.Run(() => DesktopShortcutService.CreateShortcut(
-            path,
-            exe,
-            workingDir: Path.GetDirectoryName(exe),
-            arguments: game == KuroGame.Punish ? "--game=punish" : "--game=waves",
-            description: name));
+        var created = await AppServices.Games.Registry.CreateShortcutAsync(game);
         if (game != _selectedGame) return;
 
         // 成功 = 一次性结论(用户已经拿到快捷方式,不需要再做什么)→ 自动消失;
         // 失败要常驻,让用户看见"为什么没建成"。
-        if (created is not null)
+        if (created)
         {
             var message = LanguageService.Get("Launcher.ShortcutCreated");
             if (IsPunishSelected) Punish.Status = message;

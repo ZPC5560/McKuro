@@ -15,23 +15,37 @@ public sealed class KuroAccountService
         _settings = settings;
     }
 
-    private KuroAccountService(SettingsService settings, KuroGame game) : this(settings) => _managedGame = game;
+    private KuroAccountService(SettingsService settings, KuroGame game) : this(settings) => _managedGame = RequireSupported(game);
+
+    private KuroGame RequireSupported(KuroGame game) => _settings.Profile(game).Game;
+
+    private ModuleGameSettings Module(KuroGame game) => (ModuleGameSettings)_settings.Current.ForGame(game);
 
     // 账号页可以管理非首页游戏，所有读取、写入和共享操作都限定到同一个游戏。
     public KuroAccountService ForManagement(KuroGame game) => new(_settings, game);
 
-    public KuroGame SelectedGame => _managedGame ?? (_settings.Current.SelectedGame == 1 ? KuroGame.Punish : KuroGame.Waves);
+    public KuroGame SelectedGame => _managedGame ?? RequireSupported((KuroGame)_settings.Current.SelectedGame);
 
-    private List<KuroAccount> Accounts(KuroGame game) => game == KuroGame.Punish
-        ? _settings.Current.PunishKuroAccounts : _settings.Current.KuroAccounts;
+    private List<KuroAccount> Accounts(KuroGame game) => game switch
+    {
+        KuroGame.Waves => _settings.Current.KuroAccounts,
+        KuroGame.Punish => _settings.Current.PunishKuroAccounts,
+        _ => Module(game).Accounts,
+    };
 
     public IReadOnlyList<KuroAccount> GetAccounts() => Accounts(SelectedGame);
 
     public KuroAccount? ForGame(KuroGame game)
     {
+        RequireSupported(game);
         var settings = _settings.Current;
-        if (!(game == KuroGame.Punish ? settings.PunishGameEnabled : settings.WavesGameEnabled)) return null;
-        var id = game == KuroGame.Punish ? settings.CurrentPunishKuroUserId : settings.CurrentKuroUserId;
+        if (!settings.IsGameEnabled(game)) return null;
+        var id = game switch
+        {
+            KuroGame.Waves => settings.CurrentKuroUserId,
+            KuroGame.Punish => settings.CurrentPunishKuroUserId,
+            _ => Module(game).CurrentUserId,
+        };
         if (string.IsNullOrWhiteSpace(id)) return null;
         var account = Accounts(game).FirstOrDefault(a => a.UserId == id);
         if (account is not null) EnsureStableDeviceId(account);
@@ -54,17 +68,28 @@ public sealed class KuroAccountService
                 }
                 settings.CurrentPunishKuroUserId = value is null ? "" : value.UserId;
             }
-            else
+            else if (SelectedGame == KuroGame.Waves)
             {
                 if (settings.CurrentKuroUserId != value?.UserId) settings.RoleId = "";
                 settings.CurrentKuroUserId = value is null ? "" : value.UserId;
                 settings.KujiequToken = value is null ? "" : value.Token;
             }
+            else
+            {
+                var module = Module(SelectedGame);
+                if (module.CurrentUserId != value?.UserId) module.RoleId = "";
+                module.CurrentUserId = value is null ? "" : value.UserId;
+            }
             _settings.Save();
         }
     }
 
-    public KuroAccount? OtherAccount => ForGame(SelectedGame == KuroGame.Punish ? KuroGame.Waves : KuroGame.Punish);
+    public KuroAccount? OtherAccount => SelectedGame switch
+    {
+        KuroGame.Waves => ForGame(KuroGame.Punish),
+        KuroGame.Punish => ForGame(KuroGame.Waves),
+        _ => null,
+    };
 
     public bool CanShare => _settings.Current.WavesGameEnabled && _settings.Current.PunishGameEnabled
         && Current is null && OtherAccount is { } other && !string.IsNullOrWhiteSpace(other.Token);
@@ -83,12 +108,13 @@ public sealed class KuroAccountService
 
     public async Task<bool> VerifyTokenAsync(IKuroClient client, KuroAccount account, CancellationToken ct)
     {
+        var game = _settings.Profile(SelectedGame).CommunityGameId
+            ?? throw new NotSupportedException($"未配置库街区游戏编号: {SelectedGame}");
         if (!await client.IsLoginAsync(account, ct)) return false;
-        var game = SelectedGame == KuroGame.Punish ? KuroGameType.Punish : KuroGameType.Waves;
         // mineV2 可以查询其他用户的主页，必须用当前登录态绑定的角色确认身份。
-        var result = await client.GetGamerAsync(account, (int)game, ct);
+        var result = await client.GetGamerAsync(account, game, ct);
         return result is { Code: 200, Success: not false, Data: { Count: > 0 } roles }
-            && roles.All(role => role.GameId == (int)game && role.UserId == account.UserId && !string.IsNullOrWhiteSpace(role.RoleId));
+            && roles.All(role => role.GameId == game && role.UserId == account.UserId && !string.IsNullOrWhiteSpace(role.RoleId));
     }
 
     public void AddOrUpdate(KuroAccount account)
