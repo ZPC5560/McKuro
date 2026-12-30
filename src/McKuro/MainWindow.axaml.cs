@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     /// <summary>标记正在执行纠正(其引发的 SizeChanged 不得再次调度纠正)。</summary>
     private bool _applyingAspect;
 
+    private bool _closed;
+
     /// <summary>首次布局提交里程碑是否已记录(诊断用)。</summary>
     private bool _firstLayoutMarked;
 
@@ -65,7 +67,23 @@ public partial class MainWindow : Window
             ApplyAspectCorrection();
         };
         PropertyChanged += OnWindowPropertyChanged;
-        Opened += (_, _) => InstallSizeAspectHook();
+        Opened += (_, _) =>
+        {
+            InstallSizeAspectHook();
+            ApplyAspectCorrection(fitPosition: true, center: true);
+        };
+        ScalingChanged += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsVisible) return;
+            MeasureNonClientSize();
+            ApplyAspectCorrection(fitPosition: true);
+            SnapNavPill();
+        }, DispatcherPriority.Loaded);
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _aspectTimer.Stop();
+        };
         // 诊断里程碑:窗口创建/打开/首次布局提交(配合 MCKURO-NOTIF 与 UI 心跳定位延迟所处阶段)
         UiHeartbeat.Mark("mainwindow-ctor-end");
         Opened += (_, _) => UiHeartbeat.Mark("window-opened");
@@ -426,9 +444,9 @@ public partial class MainWindow : Window
 
     /// <summary>防抖到期:按当前客户端尺寸纠正到固定比例(仅普通状态;Win32 拖动已由
     /// WM_SIZING 子类化全程锁定,此处兜底非 Win32 平台与编程性尺寸变化)。</summary>
-    private void ApplyAspectCorrection()
+    private void ApplyAspectCorrection(bool fitPosition = false, bool center = false)
     {
-        if (IsSystemMaximized() || WindowState != WindowState.Normal)
+        if (_closed || IsSystemMaximized() || WindowState != WindowState.Normal)
         {
             return;
         }
@@ -440,23 +458,34 @@ public partial class MainWindow : Window
             {
                 return;
             }
-            // 内容区(去掉导航栏)保持启动页视频比例
-            var cw = size.Width - ContentNavWidth;
-            if (cw <= 0)
+            if (size.Width <= ContentNavWidth)
             {
                 return;
             }
-            var h = cw / _targetAspectRatio;
-            if (h < MinHeight)
+            var frame = FrameSize;
+            var border = frame.HasValue
+                ? new Size(Math.Max(0, frame.Value.Width - size.Width), Math.Max(0, frame.Value.Height - size.Height))
+                : default;
+            var screen = Screens.ScreenFromWindow(this);
+            var available = screen is null ? Size.Infinity
+                : new Size(screen.WorkingArea.Width / RenderScaling - border.Width,
+                    screen.WorkingArea.Height / RenderScaling - border.Height);
+            var adjusted = FitContentSize(size, new Size(MinWidth, MinHeight), available, _targetAspectRatio);
+            if (Math.Abs(size.Width - adjusted.Width) > 0.5 || Math.Abs(size.Height - adjusted.Height) > 0.5)
             {
-                h = MinHeight;
-                cw = h * _targetAspectRatio;
+                Width = adjusted.Width;
+                Height = adjusted.Height;
             }
-            // 仅在偏离比例超过阈值时纠正,避免抖动
-            if (Math.Abs(cw / size.Height - _targetAspectRatio) > 0.01)
+            if (fitPosition && screen is not null)
             {
-                Width = Math.Max(MinWidth, cw + ContentNavWidth);
-                Height = Math.Max(MinHeight, h);
+                var workArea = screen.WorkingArea;
+                var pixels = new PixelSize((int)Math.Ceiling((adjusted.Width + border.Width) * RenderScaling),
+                    (int)Math.Ceiling((adjusted.Height + border.Height) * RenderScaling));
+                var position = center
+                    ? new PixelPoint(workArea.X + (workArea.Width - pixels.Width) / 2,
+                        workArea.Y + (workArea.Height - pixels.Height) / 2)
+                    : Position;
+                Position = ClampWindowPosition(position, pixels, workArea);
             }
         }
         finally
@@ -464,6 +493,20 @@ public partial class MainWindow : Window
             _applyingAspect = false;
         }
     }
+
+    // 工作区放不下最低布局时保留原有最小尺寸，不能靠压小窗口制造页面裁切。
+    internal static Size FitContentSize(Size preferred, Size minimum, Size available, double aspectRatio)
+    {
+        var minContentWidth = Math.Max(minimum.Width - ContentNavWidth, minimum.Height * aspectRatio);
+        var maxContentWidth = Math.Min(available.Width - ContentNavWidth, available.Height * aspectRatio);
+        var contentWidth = Math.Clamp(preferred.Width - ContentNavWidth, minContentWidth,
+            Math.Max(minContentWidth, maxContentWidth));
+        return new Size(contentWidth + ContentNavWidth, contentWidth / aspectRatio);
+    }
+
+    internal static PixelPoint ClampWindowPosition(PixelPoint position, PixelSize size, PixelRect workArea) => new(
+        Math.Clamp(position.X, workArea.X, Math.Max(workArea.X, workArea.Right - size.Width)),
+        Math.Clamp(position.Y, workArea.Y, Math.Max(workArea.Y, workArea.Bottom - size.Height)));
 
     /// <summary>
     /// 启动页视频解析到实际分辨率后调用:把窗口比例切换到视频内容区比例,
@@ -586,6 +629,8 @@ public partial class MainWindow : Window
     /// 拖动边由系统控制,其对边(或对边对)保持不动,因此窗口不漂移。</summary>
     private void ApplySizingAspect(IntPtr lParam, int hitTest)
     {
+        // 拖到另一块 DPI 不同的屏幕后，边框与导航栏必须按当前缩放换算。
+        MeasureNonClientSize();
         var r = Marshal.PtrToStructure<RECT>(lParam);
         var navPx = (int)Math.Round(ContentNavWidth * _renderScale);
         var inL = r.Left;
@@ -628,6 +673,16 @@ public partial class MainWindow : Window
                 targetW = minCw;
                 targetH = targetW / _targetAspectRatio;
             }
+        }
+
+        if (Screens.ScreenFromWindow(this) is { } screen)
+        {
+            var available = new Size((screen.WorkingArea.Width - _nonClientX) / _renderScale,
+                (screen.WorkingArea.Height - _nonClientY) / _renderScale);
+            var adjusted = FitContentSize(new Size(targetW / _renderScale + ContentNavWidth, targetH / _renderScale),
+                new Size(MinWidth, MinHeight), available, _targetAspectRatio);
+            targetW = (adjusted.Width - ContentNavWidth) * _renderScale;
+            targetH = adjusted.Height * _renderScale;
         }
 
         // 锚定:拖哪条边,那条边就交给系统,其余边保持;
@@ -1020,6 +1075,7 @@ public partial class MainWindow : Window
         // chrome 切换会改变客户区高度:等一次布局后重新量非客户区、重贴启动页比例与胶囊位置
         Dispatcher.UIThread.Post(() =>
         {
+            if (_closed) return;
             MeasureNonClientSize();
             SnapNavPill();
             ApplyAspectCorrection();

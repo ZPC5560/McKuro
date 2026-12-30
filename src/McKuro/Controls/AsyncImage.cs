@@ -3,6 +3,7 @@ using System.Net.Http;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using SkiaSharp;
 
 namespace McKuro.Controls;
 
@@ -139,6 +140,9 @@ public sealed class AsyncImage : Avalonia.Controls.Image
 
     // 在 UI 线程递增和校验。相同 URL 的不同解码尺寸也属于不同请求。
     private long _requestId;
+    private CancellationTokenSource? _loadCancellation;
+    // TintedAsyncImage 的离屏加载器不挂树；仅实际卸载后暂停，保持该用法。
+    private bool _detached;
 
     /// <summary>
     /// 同时设置解码宽高上限,只触发一次重载。
@@ -177,6 +181,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
     private void OnUrlChanged(string url)
     {
         var requestId = ++_requestId; // 清空或同步命中缓存也要作废上一次在途请求
+        CancelLoad();
         if (string.IsNullOrWhiteSpace(url))
         {
             ImageLoaded = false;
@@ -198,7 +203,32 @@ public sealed class AsyncImage : Avalonia.Controls.Image
 
         ImageLoaded = false;
         Source = null;
-        _ = LoadAsync(url, decodeW, decodeH, requestId);
+        if (_detached) return;
+        _loadCancellation = new CancellationTokenSource();
+        _ = LoadAsync(url, decodeW, decodeH, requestId, _loadCancellation.Token);
+    }
+
+    private void CancelLoad()
+    {
+        _loadCancellation?.Cancel();
+        _loadCancellation?.Dispose();
+        _loadCancellation = null;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _detached = true;
+        ++_requestId;
+        CancelLoad();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        var resume = _detached;
+        _detached = false;
+        if (resume && Source is null) OnUrlChanged(ImageUrl);
     }
 
     /// <summary>缓存键:URL + 解码尺寸。同 URL 按不同尺寸解码的版本(大图显示 vs 全尺寸取色)互不污染。</summary>
@@ -209,51 +239,27 @@ public sealed class AsyncImage : Avalonia.Controls.Image
     private static Bitmap DecodeBitmap(byte[] bytes, int maxWidth, int maxHeight)
     {
         using var ms = new MemoryStream(bytes, writable: false);
-        if (maxWidth > 0 && maxHeight > 0)
-        {
-            if (maxWidth == maxHeight)
-            {
-                // 正方形上限:宽高相同时直接按宽降档(横版图宽是约束方向;纵版图不会被放大,
-                // DecodeToWidth 保证缩放后宽不超 maxWidth,高按比例,两者都满足正方形上限)。
-                // 省去全量 probe 解码 + 立即丢弃的额外内存峰值。
-                return Bitmap.DecodeToWidth(ms, maxWidth);
-            }
+        if (maxWidth <= 0 && maxHeight <= 0) return new Bitmap(ms);
 
-            // 两个维度不同:需先读原始尺寸再决定按哪个方向缩放。
-            // probe 在 using 块内,DecodeToWidth 返回前即 Dispose(两者不在同一堆上同时常驻)。
-            using (var probe = new Bitmap(ms))
-            {
-                var srcW = probe.PixelSize.Width;
-                var srcH = probe.PixelSize.Height;
-                if (srcW <= 0 || srcH <= 0)
-                {
-                    ms.Position = 0;
-                    return new Bitmap(ms);
-                }
-                var scale = Math.Min((double)maxWidth / srcW, (double)maxHeight / srcH);
-                if (scale >= 1.0)
-                {
-                    // 源图本来就比显示尺寸小:不必放大,原样解码
-                    ms.Position = 0;
-                    return new Bitmap(ms);
-                }
-                var targetW = Math.Max(1, (int)Math.Round(srcW * scale));
-                ms.Position = 0;
-                return Bitmap.DecodeToWidth(ms, targetW);
-            }
-        }
-        if (maxWidth > 0)
+        // 只读取编码头中的尺寸，避免为了探测边界先完整解码一份大图。
+        using var header = new MemoryStream(bytes, writable: false);
+        using var codec = SKCodec.Create(header)
+            ?? throw new InvalidDataException("Unsupported image format.");
+        var (width, height) = (codec.Info.Width, codec.Info.Height);
+        if (width <= 0 || height <= 0) throw new InvalidDataException("Invalid image dimensions.");
+        if (maxWidth > 0 && width > maxWidth
+            && (maxHeight <= 0 || (long)maxWidth * height <= (long)maxHeight * width))
         {
             return Bitmap.DecodeToWidth(ms, maxWidth);
         }
-        if (maxHeight > 0)
+        if (maxHeight > 0 && height > maxHeight)
         {
             return Bitmap.DecodeToHeight(ms, maxHeight);
         }
         return new Bitmap(ms);
     }
 
-    private async Task LoadAsync(string url, int decodeWidth, int decodeHeight, long requestId)
+    private async Task LoadAsync(string url, int decodeWidth, int decodeHeight, long requestId, CancellationToken ct)
     {
         try
         {
@@ -263,7 +269,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
             byte[] bytes;
             if (isHttp)
             {
-                await DownloadGate.WaitAsync().ConfigureAwait(false);
+                await DownloadGate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
                     // 闸门内再检一次缓存(避免重复下载)
@@ -272,7 +278,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
                         await SetSourceOnUiIfCurrent(requestId, gateCached);
                         return;
                     }
-                    bytes = await DownloadCappedAsync(url).ConfigureAwait(false);
+                    bytes = await DownloadCappedAsync(url, ct).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -281,7 +287,7 @@ public sealed class AsyncImage : Avalonia.Controls.Image
             }
             else
             {
-                bytes = await Task.Run(() => File.ReadAllBytes(url)).ConfigureAwait(false);
+                bytes = await File.ReadAllBytesAsync(url, ct).ConfigureAwait(false);
             }
 
             if (bytes.Length == 0)
@@ -289,10 +295,8 @@ public sealed class AsyncImage : Avalonia.Controls.Image
                 return;
             }
 
-            var bitmap = DecodeBitmap(bytes, decodeWidth, decodeHeight);
-            Cache.Set(CacheKey(url, decodeWidth, decodeHeight), bitmap);
-
-            await SetSourceOnUiIfCurrent(requestId, bitmap);
+            var bitmap = await Task.Run(() => DecodeBitmap(bytes, decodeWidth, decodeHeight), ct).ConfigureAwait(false);
+            await SetSourceOnUiIfCurrent(requestId, bitmap, CacheKey(url, decodeWidth, decodeHeight));
         }
         catch (Exception)
         {
@@ -301,19 +305,19 @@ public sealed class AsyncImage : Avalonia.Controls.Image
     }
 
     /// <summary>下载图片字节,超过 <see cref="MaxImageBytes"/> 时放弃(返回空数组 = 保持空白)。</summary>
-    private static async Task<byte[]> DownloadCappedAsync(string url)
+    private static async Task<byte[]> DownloadCappedAsync(string url, CancellationToken ct)
     {
-        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         if (resp.Content.Headers.ContentLength is long declared && declared > MaxImageBytes)
         {
             return [];
         }
-        await using var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var ms = new MemoryStream();
         var buffer = new byte[81920];
         int n;
-        while ((n = await src.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+        while ((n = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
             if (ms.Length + n > MaxImageBytes)
             {
@@ -325,13 +329,19 @@ public sealed class AsyncImage : Avalonia.Controls.Image
     }
 
     /// <summary>必须在 UI 回调执行时校验，排队期间仍可能换图或切换清晰度。</summary>
-    private async Task SetSourceOnUiIfCurrent(long requestId, Bitmap bitmap)
+    private async Task SetSourceOnUiIfCurrent(long requestId, Bitmap bitmap, string? cacheKey = null)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (requestId == _requestId)
             {
+                if (cacheKey is not null) Cache.Set(cacheKey, bitmap);
                 Source = bitmap;
+            }
+            else if (cacheKey is not null)
+            {
+                // 新解码的过期结果没有共享引用；缓存命中的位图仍可能由其他控件显示。
+                bitmap.Dispose();
             }
         });
     }

@@ -63,7 +63,7 @@
                                                 <Border Width="170" HorizontalAlignment="Left"
                                                         CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="9,2">
                                                     <TextBlock Text="{Binding Key}" FontSize="14" FontWeight="Bold"
-                                                               FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
+                                                               FontFamily="Cascadia Mono,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace" TextTrimming="CharacterEllipsis" />
                                                 </Border>
                                                 <Border CornerRadius="4" Padding="5,1"
                                                         Background="{Binding Valid, Converter={StaticResource ValidBrush}}">
@@ -123,7 +123,7 @@
                                                 <Border Width="170" HorizontalAlignment="Left"
                                                         CornerRadius="{StaticResource McKuroCornerRadius}" Background="{DynamicResource SemiColorBg2}" Padding="9,2">
                                                     <TextBlock Text="{Binding Key}" FontSize="14" FontWeight="Bold"
-                                                               FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
+                                                               FontFamily="Cascadia Mono,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace" TextTrimming="CharacterEllipsis" />
                                                 </Border>
                                                 <Border CornerRadius="4" Padding="5,1"
                                                         Background="{Binding Valid, Converter={StaticResource ValidBrush}}">

@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace McKuro.Controls;
 
@@ -123,6 +125,8 @@ public sealed class RingProgress : Control
     private string? _formattedText;
     private IBrush? _formattedBrush;
     private double _formattedSize = double.NaN;
+    private StreamGeometry? _spinnerGeometry;
+    private double _spinnerRadius = double.NaN;
 
     public override void Render(DrawingContext context)
     {
@@ -148,7 +152,6 @@ public sealed class RingProgress : Control
         // 弱网「获取资源列表」阶段总量未知(Value 恒 0),死画一个 0% 环会像卡死。
         if (IsIndeterminate)
         {
-            EnsureIndeterminateAnimation();
             if (_fgPen is null || !ReferenceEquals(_fgPenBrush, ForegroundBrush) || _fgPenThickness != Thickness)
             {
                 _fgPen = new Pen(ForegroundBrush, Thickness);
@@ -157,26 +160,22 @@ public sealed class RingProgress : Control
             }
 
             // 固定 90° 弧长,整体绕圈匀速旋转(与轨道同色圆环形成"正在转"的观感)
-            const double spinnerSweep = 90.0;
-            var spinnerStart = _spinnerAngle;
-            var spinnerEnd = spinnerStart + spinnerSweep;
-            var spinnerGeo = new StreamGeometry();
-            using (var g = spinnerGeo.Open())
+            if (_spinnerGeometry is null || _spinnerRadius != radius)
             {
-                g.BeginFigure(PointOnCircle(center, radius, spinnerStart), false);
-                g.ArcTo(
-                    PointOnCircle(center, radius, spinnerEnd),
-                    new Size(radius, radius),
-                    0,
-                    spinnerSweep > 180,
-                    SweepDirection.Clockwise);
+                _spinnerGeometry = new StreamGeometry();
+                _spinnerRadius = radius;
+                using var g = _spinnerGeometry.Open();
+                g.BeginFigure(new Point(0, -radius), false);
+                g.ArcTo(new Point(radius, 0), new Size(radius, radius), 0, false, SweepDirection.Clockwise);
                 g.EndFigure(false);
             }
-            context.DrawGeometry(null, _fgPen, spinnerGeo);
+            using (context.PushTransform(Matrix.CreateRotation(_spinnerAngle * Math.PI / 180)
+                * Matrix.CreateTranslation(center.X, center.Y)))
+            {
+                context.DrawGeometry(null, _fgPen, _spinnerGeometry);
+            }
             return;
         }
-
-        StopIndeterminateAnimation();
 
         // 前景弧(从顶部 12 点方向顺时针,按 Value 0-100 画弧)
         var value = Math.Clamp(Value, 0, 100);
@@ -250,10 +249,44 @@ public sealed class RingProgress : Control
     // 用一个仅在不确定态期间存活的 DispatcherTimer 推进角度;
     // 离开不确定态必须停掉,否则控件被卸载后仍在无效重绘。
     private DispatcherTimer? _spinnerTimer;
-    private double _spinnerAngle = -90;
+    private double _spinnerAngle;
+    private TopLevel? _animationRoot;
+    private Visual[] _visibilityAncestors = [];
 
     /// <summary>每帧旋转角度(60ms/帧 × 6° ≈ 100°/秒,足够醒目又不晃眼)。</summary>
     private const double SpinnerStepDegrees = 6.0;
+
+    private void UpdateIndeterminateAnimation()
+    {
+        if (!IsIndeterminate || !IsVisible || _animationRoot is null
+            || !_animationRoot.Classes.Contains("motion")
+            || _animationRoot is Window { WindowState: WindowState.Minimized }
+            || _visibilityAncestors.Any(visual => !visual.IsVisible)
+            || Math.Min(Bounds.Width, Bounds.Height) < Thickness + 2)
+        {
+            StopIndeterminateAnimation();
+            return;
+        }
+
+        EnsureIndeterminateAnimation();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsIndeterminateProperty || change.Property == IsVisibleProperty
+            || change.Property == BoundsProperty || change.Property == ThicknessProperty)
+            UpdateIndeterminateAnimation();
+    }
+
+    private void OnAncestorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == IsVisibleProperty || change.Property == Window.WindowStateProperty)
+            UpdateIndeterminateAnimation();
+    }
+
+    private void OnMotionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        => UpdateIndeterminateAnimation();
 
     private void EnsureIndeterminateAnimation()
     {
@@ -293,6 +326,24 @@ public sealed class RingProgress : Control
     {
         // 控件被移出可视树时停表,避免"看不见还在转"的白耗 CPU。
         StopIndeterminateAnimation();
+        foreach (var ancestor in _visibilityAncestors)
+            ancestor.PropertyChanged -= OnAncestorPropertyChanged;
+        _visibilityAncestors = [];
+        if (_animationRoot is not null)
+            _animationRoot.Classes.CollectionChanged -= OnMotionChanged;
+        _animationRoot = null;
         base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _animationRoot = TopLevel.GetTopLevel(this);
+        _visibilityAncestors = this.GetVisualAncestors().ToArray();
+        foreach (var ancestor in _visibilityAncestors)
+            ancestor.PropertyChanged += OnAncestorPropertyChanged;
+        if (_animationRoot is not null)
+            _animationRoot.Classes.CollectionChanged += OnMotionChanged;
+        UpdateIndeterminateAnimation();
     }
 }

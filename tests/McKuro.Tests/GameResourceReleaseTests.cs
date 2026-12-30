@@ -163,8 +163,8 @@ public sealed class GameResourceReleaseTests
         var increment = change.IndexOf("++_requestId", StringComparison.Ordinal);
         Assert.True(increment >= 0 && increment < change.IndexOf("return;", StringComparison.Ordinal));
         Assert.Contains("SetSourceOnUiIfCurrent(requestId, gateCached)", source);
-        Assert.Contains("SetSourceOnUiIfCurrent(requestId, bitmap)", source);
-        var apply = MethodBody(source, "private async Task SetSourceOnUiIfCurrent(long requestId, Bitmap bitmap)");
+        Assert.Contains("SetSourceOnUiIfCurrent(requestId, bitmap, CacheKey(url, decodeWidth, decodeHeight))", source);
+        var apply = MethodBody(source, "private async Task SetSourceOnUiIfCurrent(long requestId, Bitmap bitmap, string? cacheKey = null)");
         var dispatch = apply.IndexOf("Dispatcher.UIThread.InvokeAsync", StringComparison.Ordinal);
         var guard = apply.IndexOf("if (requestId == _requestId)", StringComparison.Ordinal);
         Assert.True(dispatch >= 0 && guard > dispatch && guard < apply.IndexOf("Source = bitmap;", StringComparison.Ordinal));

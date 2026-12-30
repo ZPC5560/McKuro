@@ -127,6 +127,16 @@ public sealed class HeadlessAppSmokeTests
     }
 
     [AvaloniaFact]
+    public void MainWindow_CloseBeforeQueuedLayout_DoesNotTouchDisposedScreen()
+    {
+        EnsureServicesInitialized();
+        var shell = new MainWindow();
+        try { shell.Show(); }
+        finally { shell.Close(); }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
     public void HiddenWindow_ReleasesContentUntilBothGameSessionsEnd()
     {
         EnsureServicesInitialized();
