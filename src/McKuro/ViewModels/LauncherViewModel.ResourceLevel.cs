@@ -24,7 +24,7 @@ public sealed partial class LauncherViewModel
     /// 对齐官方启动器:默认只显示这个胶囊按钮,点击后才弹出等级卡片列表。
     /// 与下载进度卡同处一列,故下载/切换期间必须隐藏,避免两块面板叠在一起。
     /// </summary>
-    public bool ShowResourceLevelPill => _resourceLevelPanelReady && !IsDownloading && !IsSwitchingResourceLevel;
+    public bool ShowResourceLevelPill => !IsMacAppMode && _resourceLevelPanelReady && !IsDownloading && !IsSwitchingResourceLevel;
 
     /// <summary>用户是否已点开等级卡片列表(官方启动器的展开态)。</summary>
     [ObservableProperty]
@@ -364,7 +364,7 @@ public sealed partial class LauncherViewModel
     private bool _isPackManagerOpen;
 
     /// <summary>面板是否可见(点开 + 未在下载/切换/删除中)。</summary>
-    public bool ShowPackManager => _resourceLevelPanelReady && IsPackManagerOpen
+    public bool ShowPackManager => !IsMacAppMode && _resourceLevelPanelReady && IsPackManagerOpen
         && !IsDownloading && !IsSwitchingResourceLevel && !IsDeletingResourcePack;
 
     partial void OnIsPackManagerOpenChanged(bool value) => OnPropertyChanged(nameof(ShowPackManager));

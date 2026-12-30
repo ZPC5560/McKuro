@@ -21,6 +21,12 @@ public static class GameServerResolver
     /// <summary>按「设置优先、自动检测兜底」解析当前生效渠道。</summary>
     public static GameServerType Resolve(ISettingsService? settings, GamePathResolver paths)
     {
+        // macOS App Store 原生版只有国际服;配置里遗留的官服/B服不能把它带到 Windows 渠道上。
+        if (OperatingSystem.IsMacOS() && paths.UsesMacAppBundle
+            && MacAppStoreGameManager.IsExpectedBundleAt(paths.MacAppBundlePath))
+        {
+            return GameServerType.Global;
+        }
         var configured = settings?.Current.ServerType ?? GameServerType.Unknown;
         return configured != GameServerType.Unknown
             ? configured

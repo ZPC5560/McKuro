@@ -58,16 +58,17 @@
                      <ProgressBar MinWidth="0" Minimum="0" Maximum="100" Value="{Binding Percent}"
                                   Height="5" CornerRadius="2.5"
                                   IsVisible="{Binding HasTotal}" />
-                     <TextBlock Text="{Binding PercentText}" FontSize="11"
+                     <TextBlock Text="{Binding PercentText}" FontSize="11" LineHeight="14"
                                 Foreground="{DynamicResource McKuroTextMuted}"
                                 IsVisible="{Binding HasTotal}" />
                     <!-- 恢复满倒计时(体力/结晶单质:体力未满时结晶单质不显示) -->
                         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"
                                  IsVisible="{Binding CountdownText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
-                            <TextBlock Text="{Binding CountdownText}" FontSize="11" Foreground="{DynamicResource McKuroAccent}" />
+                            <TextBlock Text="{Binding CountdownText}" FontSize="11" LineHeight="14" Foreground="{DynamicResource McKuroAccent}" />
                         </Viewbox>
-                    <!-- 次要说明(电台 "经验: x/x")置于进度条下方 -->
-                    <TextBlock Text="{Binding SubText}" FontSize="11"
+                    <!-- 次要说明(电台 "经验: x/x")置于进度条下方。LineHeight 固定 14:macOS 上中文回退字体(苹方)
+                         默认行高比 Inter 的 11pt 高 2px,会把带 SubText 的卡撑成 159 而无 SubText 的卡仍是 157 -->
+                    <TextBlock Text="{Binding SubText}" FontSize="11" LineHeight="14"
                                Foreground="{DynamicResource McKuroTextMuted}" TextTrimming="CharacterEllipsis"
                                IsVisible="{Binding SubText, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>

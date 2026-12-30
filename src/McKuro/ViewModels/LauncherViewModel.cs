@@ -345,7 +345,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [ObservableProperty]
     private string _topUpSizeText = "";
 
-    public bool ShowTopUpButton => CanTopUpResources && IsInstalled && !HasUpdate && CanStartOperation;
+    public bool ShowTopUpButton => !IsMacAppMode && CanTopUpResources && IsInstalled && !HasUpdate && CanStartOperation;
 
     partial void OnCanTopUpResourcesChanged(bool value) => OnPropertyChanged(nameof(ShowTopUpButton));
 
@@ -439,9 +439,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// <summary>
     /// 检测到可预下载、但尚未开始:只在启动页留一个预下载按键，不显示空的网速/曲线/进度环。
     /// </summary>
-    public bool ShowPredownloadEntry => HasPredownload && !PredownloadCompleted && !IsDownloading;
+    public bool ShowPredownloadEntry => !IsMacAppMode && HasPredownload && !PredownloadCompleted && !IsDownloading;
 
-    public bool ShowPredownloadCompleted => PredownloadCompleted && !IsDownloading;
+    public bool ShowPredownloadCompleted => !IsMacAppMode && PredownloadCompleted && !IsDownloading;
 
     // 点击时读取这次检查的快照,不重新请求清单或触发下载。
     public long? PredownloadInstalledBytes { get; private set; }
@@ -450,7 +450,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 是否显示完整的下载/安装进度卡片:只有任务真正开始后才显示。
     /// 仅检测到预载时改由 <see cref="ShowPredownloadEntry"/> 的单个按键承担入口。
     /// </summary>
-    public bool ShowDownloadCard => IsDownloading;
+    public bool ShowDownloadCard => !IsMacAppMode && IsDownloading;
 
     /// <summary>是否正在预下载/下载:只有任务真正开始后才显示进度环。</summary>
     public bool IsPreDownloadActive => IsDownloading;
@@ -521,7 +521,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// 已安装且有更新:显示「安装更新」按钮(未安装时只显示「下载安装」)。
     /// 预下载进行中不显示安装入口：它只能在预下载停止后操作，避免与后台任务抢写游戏目录。
     /// </summary>
-    public bool ShowInstallUpdate => IsInstalled && HasUpdate && !IsPredownloading;
+    public bool ShowInstallUpdate => !IsMacAppMode && IsInstalled && HasUpdate && !IsPredownloading;
 
     /// <summary>
     /// 无更新时显示「启动游戏」按钮;有更新时由「安装更新」按钮占据同一位置。
@@ -538,9 +538,9 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private bool _launchButtonEnabled = true;
 
     /// <summary>操作区是否显示修复按钮。</summary>
-    public bool ShowRepairButton => NativeGameManagementSupported;
+    public bool ShowRepairButton => NativeGameManagementSupported && !IsMacAppMode;
 
-    public bool ShowInstallButton => NativeGameManagementSupported && !IsInstalled;
+    public bool ShowInstallButton => NativeGameManagementSupported && !IsMacAppMode && !IsInstalled;
 
     partial void OnIsInstalledChanged(bool value)
     {
@@ -880,6 +880,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
             _needsReload = true;
             return;
         }
+        if (IsMacAppMode)
+        {
+            RefreshState();
+            _ = CheckMacAppUpdateCoreAsync(interactive: false);
+            return;
+        }
         RefreshState();
         if (!_hasLoadedOnce)
         {
@@ -990,6 +996,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 下载/修复/画质切换期间不做自动检查:检查结果会改写 HasUpdate/PredownloadCompleted,
         // 可能让预下载按钮在下载途中重新出现(M36)。
         // 三条异步分支只共用本次导航的数据。每次返回启动页都创建新作用域。
+        if (IsMacAppMode)
+        {
+            RefreshState();
+            _ = CheckMacAppUpdateCoreAsync(interactive: false);
+            return;
+        }
         var refresh = new LauncherRefresh(resolved);
         if (NativeGameManagementSupported && !IsOperationRunning && string.IsNullOrWhiteSpace(s.GameRootDir))
         {
@@ -1298,6 +1310,10 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private void RefreshState()
     {
         _lastGameRoot = AppServices.Settings.Current.GameRootDir;
+        if (RefreshMacState())
+        {
+            return;
+        }
         if (!NativeGameManagementSupported)
         {
             IsInstalled = false;
@@ -1424,6 +1440,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private async Task CheckUpdateCoreAsync(bool interactive, bool insideOperation = false, LauncherRefresh? refresh = null)
     {
         if (IsPunishSelected) return;
+        if (IsMacAppMode)
+        {
+            await CheckMacAppUpdateCoreAsync(interactive);
+            return;
+        }
         if (!NativeGameManagementSupported)
         {
             if (interactive)
@@ -1570,6 +1591,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task PreDownloadAsync()
     {
+        if (IsMacAppMode)
+        {
+            StatusText = LanguageService.Get("Launcher.Mac.PlatformNotice");
+            return;
+        }
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -1679,6 +1705,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task InstallAsync()
     {
+        if (IsMacAppMode)
+        {
+            StatusText = LanguageService.Get("Launcher.Mac.PlatformNotice");
+            return;
+        }
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;
@@ -1883,6 +1914,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     [RelayCommand]
     private async Task RepairGameAsync()
     {
+        if (IsMacAppMode)
+        {
+            StatusText = LanguageService.Get("Launcher.Mac.PlatformNotice");
+            return;
+        }
         if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
@@ -1974,6 +2010,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     /// </param>
     private async Task CheckResidueCoreAsync(bool promptAlways, bool skipBusyGuard = false)
     {
+        if (IsMacAppMode)
+        {
+            StatusText = LanguageService.Get("Launcher.Mac.PlatformNotice");
+            return;
+        }
         if (IsPunishSelected) return;
         if (!NativeGameManagementSupported)
         {
@@ -2125,6 +2166,11 @@ public sealed partial class LauncherViewModel : ViewModelBase
     private void Launch()
     {
         if (_suspended || IsPunishSelected) return;
+        if (IsMacAppMode)
+        {
+            if (!LaunchMacApp()) return;
+            return;
+        }
         if (!NativeGameManagementSupported)
         {
             StatusText = PlatformGameNotice;

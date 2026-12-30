@@ -44,6 +44,20 @@ public static class LanguageService
         }
     }
 
+    /// <summary>
+    /// 平台差异文案:优先取当前平台后缀的键(如 Live2D.CoreHint.MacOS),没有时回退原 key。
+    /// 用于「按 Option (Alt)」「Command+V」「libLive2DCubismCore.dylib」这类与操作系统绑定的提示。
+    /// </summary>
+    public static string GetPlatform(string key)
+    {
+        var suffix = OperatingSystem.IsMacOS() ? ".MacOS" : OperatingSystem.IsWindows() ? ".Windows" : OperatingSystem.IsLinux() ? ".Linux" : "";
+        if (suffix.Length > 0 && _strings.TryGetValue(key + suffix, out var value))
+        {
+            return value;
+        }
+        return Get(key);
+    }
+
     /// <summary>格式化字符串(key 对应模板支持 {0} 占位)。</summary>
     public static string Format(string key, params object?[] args)
     {
@@ -65,6 +79,6 @@ public sealed class LocalizeExtension : MarkupExtension
 
     public override object ProvideValue(IServiceProvider serviceProvider)
     {
-        return LanguageService.Get(Key ?? "");
+        return LanguageService.GetPlatform(Key ?? "");
     }
 }

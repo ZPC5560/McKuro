@@ -682,7 +682,17 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
     {
         var runtime = Runtime;
         IsInstalled = runtime.Paths.IsGameInstalled;
-        InstallStateText = IsInstalled ? LanguageService.Format("Launcher.GameReady") : LanguageService.Format("Launcher.NotInstalled");
+        if (!IsPunishHomeSelected && runtime.Paths.UsesMacAppBundle)
+        {
+            var macInfo = MacAppStoreGameManager.ReadInstallation(runtime.Paths.MacAppBundlePath ?? "");
+            InstallStateText = macInfo is not null
+                ? LanguageService.Format("Launcher.Mac.NoticeReadyFormat", macInfo.ShortVersion)
+                : LanguageService.Get("Launcher.Mac.NotInstalled");
+        }
+        else
+        {
+            InstallStateText = IsInstalled ? LanguageService.Format("Launcher.GameReady") : LanguageService.Format("Launcher.NotInstalled");
+        }
         if (!IsBuiltInGame)
         {
             ServerTypeText = runtime.ProfileSettings.ServerType == GameServerType.Unknown

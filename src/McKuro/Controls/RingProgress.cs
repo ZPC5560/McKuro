@@ -154,7 +154,7 @@ public sealed class RingProgress : Control
         {
             if (_fgPen is null || !ReferenceEquals(_fgPenBrush, ForegroundBrush) || _fgPenThickness != Thickness)
             {
-                _fgPen = new Pen(ForegroundBrush, Thickness);
+                _fgPen = new Pen(ForegroundBrush, Thickness, lineCap: PenLineCap.Round);
                 _fgPenBrush = ForegroundBrush;
                 _fgPenThickness = Thickness;
             }
@@ -183,17 +183,27 @@ public sealed class RingProgress : Control
         {
             value = 0;
         }
-        var sweep = value / 100.0 * 360.0;
-        if (sweep < 0.5)
+        if (value >= 99.99)
         {
-            sweep = 0;
+            // 整圆:单段 ArcTo 的起点与终点重合(sweep=360°)时,SvgArc 弦长为 0 会把弧退化成极短一段,
+            // 必须用 DrawEllipse 画完整闭环(实测 99.9% 正常、精确 100% 只剩一小段蓝弧)。
+            if (_fgPen is null || !ReferenceEquals(_fgPenBrush, ForegroundBrush) || _fgPenThickness != Thickness)
+            {
+                _fgPen = new Pen(ForegroundBrush, Thickness, lineCap: PenLineCap.Round);
+                _fgPenBrush = ForegroundBrush;
+                _fgPenThickness = Thickness;
+            }
+            context.DrawEllipse(null, _fgPen, center, radius, radius);
+            DrawCenterText(context, center, value);
+            return;
         }
 
-        if (sweep > 0)
+        var sweep = value / 100.0 * 360.0;
+        if (sweep >= 0.5)
         {
             if (_fgPen is null || !ReferenceEquals(_fgPenBrush, ForegroundBrush) || _fgPenThickness != Thickness)
             {
-                _fgPen = new Pen(ForegroundBrush, Thickness);
+                _fgPen = new Pen(ForegroundBrush, Thickness, lineCap: PenLineCap.Round);
                 _fgPenBrush = ForegroundBrush;
                 _fgPenThickness = Thickness;
             }
@@ -214,27 +224,33 @@ public sealed class RingProgress : Control
             context.DrawGeometry(null, fgPen, geo);
         }
 
+        DrawCenterText(context, center, value);
+    }
+
+    private void DrawCenterText(DrawingContext context, Point center, double value)
+    {
         // 中心百分比
-        if (ShowText)
+        if (!ShowText)
         {
-            var text = $"{value:0}%";
-            var brush = TextBrush ?? ForegroundBrush;
-            if (_formatted is null || _formattedText != text
-                || !ReferenceEquals(_formattedBrush, brush) || _formattedSize != FontSize)
-            {
-                _formatted = new FormattedText(
-                    text, System.Globalization.CultureInfo.CurrentCulture,
-                    FlowDirection.LeftToRight, TextTypeface, FontSize, brush);
-                _formattedText = text;
-                _formattedBrush = brush;
-                _formattedSize = FontSize;
-            }
-            var formatted = _formatted;
-            var textPos = new Point(
-                center.X - formatted.Width / 2,
-                center.Y - formatted.Height / 2);
-            context.DrawText(formatted, textPos);
+            return;
         }
+        var text = $"{value:0}%";
+        var brush = TextBrush ?? ForegroundBrush;
+        if (_formatted is null || _formattedText != text
+            || !ReferenceEquals(_formattedBrush, brush) || _formattedSize != FontSize)
+        {
+            _formatted = new FormattedText(
+                text, System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight, TextTypeface, FontSize, brush);
+            _formattedText = text;
+            _formattedBrush = brush;
+            _formattedSize = FontSize;
+        }
+        var formatted = _formatted;
+        var textPos = new Point(
+            center.X - formatted.Width / 2,
+            center.Y - formatted.Height / 2);
+        context.DrawText(formatted, textPos);
     }
 
     private static Point PointOnCircle(Point center, double radius, double angleDeg)

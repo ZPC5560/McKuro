@@ -36,7 +36,7 @@ public sealed partial class LauncherViewModel
 
     public PunishLauncherViewModel Punish { get; }
     public bool IsPunishSelected => _selectedGame == KuroGame.Punish;
-    public LauncherVersionCard? VersionCard => IsPunishSelected ? Punish.VersionCard
+    public LauncherVersionCard? VersionCard => IsMacAppMode ? null : IsPunishSelected ? Punish.VersionCard
         : HasUpdate ? new(LanguageService.Get("Launcher.Title"), InstallStateText, ServerVersionText, WavesInstalledVersion)
         : HasPredownload && !PredownloadCompleted && _predownloadVersion is { Length: > 0 } next
             ? new(LanguageService.Get("Launcher.Title"), PredownloadStateText, next, WavesInstalledVersion) : null;
@@ -109,6 +109,7 @@ public sealed partial class LauncherViewModel
         IsPackManagerOpen = false;
         OnPropertyChanged();
         OnPropertyChanged(nameof(IsPunishSelected));
+        NotifyMacAppProperties();
         OnPropertyChanged(nameof(VersionCard));
         OnPropertyChanged(nameof(PlayWavesVideo));
         OnPropertyChanged(nameof(CurrentVersionLogoUrl));
@@ -154,6 +155,7 @@ public sealed partial class LauncherViewModel
         _pageVisible = active;
         Punish.SetPageActive(active && IsPunishSelected);
         OnPropertyChanged(nameof(IsPunishSelected));
+        NotifyMacAppProperties();
         OnPropertyChanged(nameof(VersionCard));
         OnPropertyChanged(nameof(CurrentSlideshows));
         OnPropertyChanged(nameof(PlayWavesVideo));

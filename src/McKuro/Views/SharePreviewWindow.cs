@@ -102,7 +102,7 @@ public sealed class SharePreviewWindow : Window
             var clipboard = Clipboard;
             if (clipboard is null)
             {
-                Notify(LanguageService.Get("Roles.Share.CopyFailed"));
+                Notify(LanguageService.Get("Roles.Share.CopyFailed"), isError: true);
                 return;
             }
             // 交给剪贴板的是克隆:它的释放时机(立即序列化 or 惰性读取后释放)不受本窗控制,
@@ -118,13 +118,13 @@ public sealed class SharePreviewWindow : Window
         catch (Exception)
         {
             // 剪贴板不可用(被其它进程占用等):如实告知,引导改用另存为
-            Notify(LanguageService.Get("Roles.Share.CopyFailed"));
+            Notify(LanguageService.Get("Roles.Share.CopyFailed"), isError: true);
         }
     }
 
     /// <summary>向主界面发一条悬浮提示(与项目其它页同一通道)。</summary>
-    private static void Notify(string message)
-        => WeakReferenceMessenger.Default.Send(new ShowToastMessage(message));
+    private static void Notify(string message, bool isError = false)
+        => WeakReferenceMessenger.Default.Send(new ShowToastMessage(message, isError));
 
     /// <summary>
     /// 位图深拷贝(Bgra8888 画布 + <see cref="Bitmap.CopyPixels(ILockedFramebuffer)"/>,

@@ -41,6 +41,13 @@ public static class GameDirValidator
             return GameDirVerdict.NotGameDirectory;
         }
 
+        // macOS 原生 .app 包（或包含 WutheringWaves.app 的目录）视为已安装游戏
+        if (OperatingSystem.IsMacOS() && MacAppStoreGameManager.ResolveAppBundlePath(dir) is { } appBundle
+            && MacAppStoreGameManager.IsExpectedBundleAt(appBundle))
+        {
+            return GameDirVerdict.ExistingInstall;
+        }
+
         // 已装好的游戏:主程序在,直接认
         try
         {

@@ -66,9 +66,11 @@ public static class SystemMaterialService
         }
         else if (OperatingSystem.IsMacOS())
         {
-            // macOS:NSVisualEffectView 毛玻璃(15)/液态玻璃(26,系统按版本自动升级材质样式)
+            // macOS:NSVisualEffectView 毛玻璃(15)/液态玻璃(26,系统按版本自动升级材质样式)。
+            // 注意:Avalonia Native 的 macOS 后端不认 WindowTransparencyLevel.Blur(实测 Actual=None,
+            // 会被 MainWindow.InitSystemMaterial 回退成不透明纯色),原生模糊对应的是 AcrylicBlur。
             Kind = SystemMaterialKind.MacVibrancy;
-            TransparencyLevelHint = [WindowTransparencyLevel.Blur];
+            TransparencyLevelHint = [WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur];
         }
         else
         {

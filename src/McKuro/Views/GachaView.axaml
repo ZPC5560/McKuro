@@ -164,10 +164,10 @@
                 </Grid>
             </Border>
 
-            <!-- 右侧:统计条 + 图表 -->
-            <Grid Grid.Column="1" Margin="5,0,0,10">
-                
-                    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+            <!-- 右侧:统计条 + 图表(外包纵向滚动,矮窗口下「每日抽数」图表可滚动查看而不被裁掉) -->
+            <ScrollViewer Grid.Column="1" Margin="5,0,0,10"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10" MinHeight="430">
                         <!-- 统计条 (8 列) -->
                         <Border CornerRadius="{StaticResource McKuroCornerRadius}" Padding="12,10"
                                 Background="{DynamicResource SemiColorBg2}">
@@ -367,7 +367,7 @@
                             </Grid>
                         </Border>
                     </Grid>
-            </Grid>
+            </ScrollViewer>
             </Grid>
             </TabItem>
 

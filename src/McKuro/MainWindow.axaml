@@ -304,7 +304,7 @@
                                      常态即固定圆角,避免仅在 :pointerover 改圆角导致指针停在四角时
                                      命中区域随圆角收缩/还原反复进出 :pointerover 而闪烁 -->
                                 <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,1" />
+                                <Setter Property="Margin" Value="0" />
                                 <Setter Property="MinHeight" Value="24" />
                                 <Setter Property="MaxHeight" Value="54" />
                                 <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -521,9 +521,15 @@
                     BoxShadow="{DynamicResource McKuroCardShadow}"
                     IsVisible="{Binding ToastVisible}">
                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="16,10">
+                    <!-- 成功用主题色 ✓,失败用危险色 !(以前失败也打蓝色对勾,语义误导) -->
                     <TextBlock Text="✓" FontSize="14" FontWeight="Bold"
                                Foreground="{DynamicResource SemiColorPrimary}"
-                               VerticalAlignment="Center" />
+                               VerticalAlignment="Center"
+                               IsVisible="{Binding !ToastIsError}" />
+                    <TextBlock Text="!" FontSize="14" FontWeight="Bold"
+                               Foreground="{DynamicResource McKuroDanger}"
+                               VerticalAlignment="Center"
+                               IsVisible="{Binding ToastIsError}" />
                     <TextBlock Text="{Binding ToastText}" FontSize="13"
                                Foreground="{DynamicResource SemiColorText1}"
                                TextWrapping="Wrap"

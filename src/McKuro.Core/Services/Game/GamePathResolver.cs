@@ -86,7 +86,39 @@ public sealed class GamePathResolver
 
     public string? GameRootDir => _rootDirGetter();
 
-    public bool IsGameInstalled => File.Exists(RootExePath);
+    /// <summary>
+    /// 是否 macOS（App Store 原生版）语义。缓存一次:平台在进程生命周期内不变。
+    /// 只有鸣潮有 macOS 原生版;战双仍走 Windows 目录约定。
+    /// </summary>
+    private static readonly bool OnMacOS = OperatingSystem.IsMacOS();
+
+    /// <summary>当前（或在 macOS 上）是否应按原生 App 包处理鸣潮。</summary>
+    public bool UsesMacAppBundle => OnMacOS && Profile.Game == KuroGame.Waves;
+
+    /// <summary>macOS 鸣潮的默认 App 包路径（若已关联）。</summary>
+    public string? MacAppBundlePath
+    {
+        get
+        {
+            if (!UsesMacAppBundle) return null;
+            var chosen = GameRootDir;
+            if (string.IsNullOrWhiteSpace(chosen))
+            {
+                // 未手动关联:自动发现 /Applications/WutheringWaves.app
+                return MacAppStoreGameManager.DiscoverDefaultApp();
+            }
+            // 手动配置了路径就只认该路径(避免 Windows 风格目录/测试夹具被自动发现劫持);
+            // 路径不是鸣潮 .app 时返回 null,由调用方按未安装处理。
+            return MacAppStoreGameManager.ResolveAppBundlePath(chosen);
+        }
+    }
+
+    /// <summary>macOS App Store 版的可执行文件名（Info.plist CFBundleExecutable,通常 Client-Mac-Shipping）。</summary>
+    public string MacExecutableName => MacAppStoreGameManager.ReadInstallation(MacAppBundlePath ?? "")?.ExecutableName
+        ?? MacAppStoreGameManager.DefaultProcessName;
+
+    public bool IsGameInstalled => File.Exists(RootExePath)
+        || (UsesMacAppBundle && MacAppStoreGameManager.IsExpectedBundleAt(MacAppBundlePath));
 
     public string? RootExePath => GameRootDir is { Length: > 0 } root ? Path.Combine(root, GameExeName) : null;
 
@@ -254,7 +286,13 @@ public sealed class GamePathResolver
     /// <summary>鸣潮按 SDK 目录检测渠道；战双目录布局尚未验证，须显式选择渠道。</summary>
     public GameServerType DetectServerType()
     {
-        if (Profile.Game != KuroGame.Waves || GameRootDir is not { } root)
+        if (Profile.Game != KuroGame.Waves) return GameServerType.Unknown;
+        if (OnMacOS && MacAppStoreGameManager.IsExpectedBundleAt(MacAppBundlePath))
+        {
+            // Mac App Store 原生版为国际服（com.kurogame.wutheringwaves.global）;未手动选目录时支持自动发现
+            return GameServerType.Global;
+        }
+        if (GameRootDir is not { } root)
         {
             return GameServerType.Unknown;
         }

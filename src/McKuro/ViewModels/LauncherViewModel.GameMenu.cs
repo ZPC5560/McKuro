@@ -102,7 +102,8 @@ public sealed partial class LauncherViewModel
     private async Task OpenGameResourceAsync()
     {
         CloseGameMenu();
-        if (!IsPunishSelected && !NativeGameManagementSupported)
+        var targetRoot = IsPunishSelected ? Punish.GameRootDir : AppServices.Paths.MacAppBundlePath ?? AppServices.Paths.GameRootDir;
+        if (!IsPunishSelected && string.IsNullOrWhiteSpace(targetRoot))
         {
             StatusText = PlatformGameNotice;
             return;
@@ -110,7 +111,7 @@ public sealed partial class LauncherViewModel
 
         var owner = (Avalonia.Application.Current?.ApplicationLifetime
             as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        await McKuro.Views.GameResourceWindow.ShowAsync(owner, IsPunishSelected ? Punish.GameRootDir : AppServices.Paths.GameRootDir);
+        await McKuro.Views.GameResourceWindow.ShowAsync(owner, targetRoot);
     }
 
     /// <summary>创建桌面快捷方式(指向启动器自身)。</summary>
@@ -144,6 +145,8 @@ public sealed partial class LauncherViewModel
 
     /// <summary>游戏是否正在运行(决定「强制退出游戏」是否可用)。</summary>
     public bool CanForceExitGame => IsPunishSelected ? Punish.IsPunishLaunching : GameMonitor.State != GameSessionState.Idle;
+
+    public bool ShowForceExitMenuItem => NativeGameManagementSupported || IsMacAppMode;
 
     /// <summary>强制退出游戏(结束游戏进程)。</summary>
     [RelayCommand]
@@ -180,14 +183,17 @@ public sealed partial class LauncherViewModel
     /// </summary>
     private IReadOnlyList<string> BuildKillableProcessNames()
     {
-        var names = new List<string>
-        {
-            Path.GetFileNameWithoutExtension(GamePathResolver.ExeRootName),
-            Path.GetFileNameWithoutExtension(GamePathResolver.ExeClientRelative),
-        };
+        var names = IsMacAppMode
+            ? new List<string>(MacAppStoreGameManager.ProcessNames)
+            : new List<string>
+            {
+                Path.GetFileNameWithoutExtension(GamePathResolver.ExeRootName),
+                Path.GetFileNameWithoutExtension(GamePathResolver.ExeClientRelative),
+            };
 
         // 自定义启动程序不在此列;普通启动的 exe 只有位于游戏目录内才视为游戏进程
-        if (!AppServices.Settings.Current.CustomLauncherEnabled
+        if (!IsMacAppMode
+            && !AppServices.Settings.Current.CustomLauncherEnabled
             && _gameUpdater.ResolveLaunchExePath() is { Length: > 0 } launched
             && AppServices.Paths.GameRootDir is { Length: > 0 } root
             && IsPathUnderRoot(root, launched))

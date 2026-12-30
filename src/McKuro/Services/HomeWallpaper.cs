@@ -221,7 +221,7 @@ public sealed partial class HomeWallpaper(string dataDir) : ObservableObject, ID
         catch (Exception ex)
         {
             if (_selection == selection)
-                WeakReferenceMessenger.Default.Send(new ShowToastMessage(ex.Message));
+                WeakReferenceMessenger.Default.Send(new ShowToastMessage(ex.Message, isError: true));
         }
         finally { if (_selection == selection) Busy = false; }
     }

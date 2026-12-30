@@ -113,7 +113,8 @@
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   AutomationProperties.Name="{loc:Localize Key=Settings.AutoHideNav}"
-                                  IsChecked="{Binding AutoHideNavRail, Mode=TwoWay}" />
+                                  IsChecked="{Binding AutoHideNavRail, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
             <!-- 窗口操作栏自动隐藏:开启即无边框沉浸,软件内自绘操作栏(即时生效) -->
@@ -129,7 +130,8 @@
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
                                   AutomationProperties.Name="{loc:Localize Key=Settings.AutoHideTitleBar}"
-                                  IsChecked="{Binding AutoHideTitleBar, Mode=TwoWay}" />
+                                  IsChecked="{Binding AutoHideTitleBar, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
             <!-- 开启后的操作提示:操作栏贴顶滑出,窗口拖动/关闭都在自绘栏上 -->
@@ -158,7 +160,8 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.BackgroundVideo}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding BackgroundVideoEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding BackgroundVideoEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
             <!-- 清晰度:1080p / 4K 可选。官方宣传片源是 2280p,原生解码的零拷贝帧池会多占 400~500 MB,
@@ -264,7 +267,8 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.RoleSkillDemo}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding RoleSkillDemoEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding RoleSkillDemoEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
             <!-- 资讯页轮播视频(含 B站/YouTube 内嵌播放器):关闭后不创建解码器与浏览器子进程 -->
@@ -278,7 +282,8 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.WikiBannerVideo}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding WikiBannerVideoEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding WikiBannerVideoEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
         </StackPanel>
@@ -341,7 +346,8 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Live2D.Enable}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding Live2DEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding Live2DEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
 
@@ -356,7 +362,8 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Live2D.FollowMouse}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding Live2DPointerFollow, Mode=TwoWay}" />
+                                  IsChecked="{Binding Live2DPointerFollow, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
 
@@ -547,8 +554,9 @@
                             <DataTemplate x:DataType="vm:SettingsGameOption">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinHeight="44">
                                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                                    <ToggleSwitch Name="{Binding ToggleName}" Grid.Column="1" OnContent="" OffContent=""
-                                                  IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanToggle}" />
+                                    <ToggleSwitch Name="{Binding ToggleName}" Grid.Column="1"
+                                                  IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanToggle}"
+                                                  OnContent="" OffContent="" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -608,8 +616,9 @@
                     </Border>
                     <TextBlock Grid.Column="1" VerticalAlignment="Center" Classes="rowTitle"
                                Text="{loc:Localize Key=P5.UseManagedDiff}" TextWrapping="Wrap" />
-                    <ToggleSwitch Grid.Column="2" OnContent="" OffContent=""
-                                  IsChecked="{Binding UseManagedDiff, Mode=TwoWay}" />
+                    <ToggleSwitch Grid.Column="2"
+                                  IsChecked="{Binding UseManagedDiff, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
 
@@ -637,7 +646,9 @@
                     </Grid>
                     <Grid ColumnDefinitions="*,Auto" Margin="44,0,0,0" ColumnSpacing="12">
                         <TextBlock Text="{loc:Localize Key=Settings.OfficialEndpoints}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <ToggleSwitch Grid.Column="1" OnContent="" OffContent="" IsChecked="{Binding UseOfficialLauncherEndpoints, Mode=TwoWay}" />
+                        
+    <ToggleSwitch Grid.Column="1" IsChecked="{Binding UseOfficialLauncherEndpoints, Mode=TwoWay}"
+    OnContent="" OffContent="" />
                     </Grid>
                     <StackPanel Margin="44,0,0,0" Spacing="4">
                         <TextBlock Text="{Binding OfficialLauncherSourceText}" Classes="rowDesc" TextWrapping="Wrap"
@@ -716,12 +727,14 @@
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding IsWavesSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.Dx11}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
-                                          IsChecked="{Binding UseDx11, Mode=TwoWay}" />
+                                          IsChecked="{Binding UseDx11, Mode=TwoWay}"
+                                          OnContent="" OffContent="" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding IsWavesSelected}">
                             <TextBlock Text="{loc:Localize Key=Launch.DisableDlss}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
-                                          IsChecked="{Binding DisableDlss, Mode=TwoWay}" />
+                                          IsChecked="{Binding DisableDlss, Mode=TwoWay}"
+                                          OnContent="" OffContent="" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Launch.CustomArgs}" FontSize="13" VerticalAlignment="Center" />
@@ -739,7 +752,8 @@
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Launch.CustomLauncher}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
-                                          IsChecked="{Binding CustomLauncherEnabled, Mode=TwoWay}" />
+                                          IsChecked="{Binding CustomLauncherEnabled, Mode=TwoWay}"
+                                          OnContent="" OffContent="" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
                               IsVisible="{Binding CustomLauncherEnabled}">
@@ -776,7 +790,8 @@
                         <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Settings.MinimizeOnLaunch}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding MinimizeOnLaunch, Mode=TwoWay}" />
+                                  IsChecked="{Binding MinimizeOnLaunch, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
             <!-- 最小化位置(仅启用「启动后最小化」时显示) -->
@@ -887,7 +902,8 @@
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.EnableDesc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding NotifEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding NotifEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
         </StackPanel>
@@ -913,7 +929,8 @@
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.ActivityToggleDesc}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding NotifActivityEnabled, Mode=TwoWay}" />
+                                      IsChecked="{Binding NotifActivityEnabled, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
                 <!-- 登录状态提醒 -->
@@ -928,7 +945,8 @@
                             <TextBlock Classes="rowDesc" Text="{Binding LoginDescription}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding NotifLoginEnabled, Mode=TwoWay}" />
+                                      IsChecked="{Binding NotifLoginEnabled, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
                 <!-- 周本收尾提醒 -->
@@ -943,7 +961,8 @@
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.WeeklyToggleDesc}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding NotifWeeklyEnabled, Mode=TwoWay}" />
+                                      IsChecked="{Binding NotifWeeklyEnabled, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
                 <!-- 活跃度提醒 -->
@@ -958,7 +977,8 @@
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.LivenessToggleDesc}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding NotifLivenessEnabled, Mode=TwoWay}" />
+                                      IsChecked="{Binding NotifLivenessEnabled, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
                 <Border Classes="subRow" IsVisible="{Binding IsPunishSelected}">
@@ -970,7 +990,8 @@
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.SerumDesc}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding PunishNotifSerumEnabled, Mode=TwoWay}" />
+                                      IsChecked="{Binding PunishNotifSerumEnabled, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
                 <!-- 深塔/海墟/矩阵赛季临期提醒(三类共用一个开关) -->
@@ -985,7 +1006,8 @@
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.TowerToggleDesc}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding NotifTowerEnabled, Mode=TwoWay}" />
+                                      IsChecked="{Binding NotifTowerEnabled, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
             </StackPanel>
@@ -1008,7 +1030,8 @@
                             <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Notif.ResetToggleDesc}" />
                         </StackPanel>
                         <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                      IsChecked="{Binding NotifResetOnLaunch, Mode=TwoWay}" />
+                                      IsChecked="{Binding NotifResetOnLaunch, Mode=TwoWay}"
+                                      OnContent="" OffContent="" />
                     </Grid>
                 </Border>
             </StackPanel>
@@ -1066,7 +1089,8 @@
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.FastVerify.Desc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding FastVerifyEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding FastVerifyEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
             <!-- 安装后重复文件自检(用户需求 2026-10):多次断连下载后目录会积累备份与半成品 -->
@@ -1081,7 +1105,8 @@
                         <TextBlock Classes="rowDesc" Text="{loc:Localize Key=Settings.ResidueCheck.Desc}" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="2" VerticalAlignment="Center"
-                                  IsChecked="{Binding InstallResidueCheckEnabled, Mode=TwoWay}" />
+                                  IsChecked="{Binding InstallResidueCheckEnabled, Mode=TwoWay}"
+                                  OnContent="" OffContent="" />
                 </Grid>
             </Border>
         </StackPanel>
@@ -1200,18 +1225,21 @@
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Settings.AutoCheckUpdate}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
-                                          IsChecked="{Binding AppUpdateAutoCheck, Mode=TwoWay}" />
+                                          IsChecked="{Binding AppUpdateAutoCheck, Mode=TwoWay}"
+                                          OnContent="" OffContent="" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Settings.AutoInstallUpdate}" FontSize="13" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
-                                          IsChecked="{Binding AppUpdateAutoInstall, Mode=TwoWay}" />
+                                          IsChecked="{Binding AppUpdateAutoInstall, Mode=TwoWay}"
+                                          OnContent="" OffContent="" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Settings.UpdateIpFronting}" FontSize="13"
                                        VerticalAlignment="Center" TextWrapping="Wrap" />
                             <ToggleSwitch Grid.Column="1" HorizontalAlignment="Left"
-                                          IsChecked="{Binding AppUpdateIpFronting, Mode=TwoWay}" />
+                                          IsChecked="{Binding AppUpdateIpFronting, Mode=TwoWay}"
+                                          OnContent="" OffContent="" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                             <TextBlock Text="{loc:Localize Key=Settings.UpdateAccelerator}" FontSize="13" VerticalAlignment="Center" />

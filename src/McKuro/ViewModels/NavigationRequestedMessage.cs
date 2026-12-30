@@ -164,7 +164,11 @@ public sealed class AvatarResolvedMessage(KuroGame game, string localPath) : Val
 /// </summary>
 public sealed class ShowToastMessage : ValueChangedMessage<string>
 {
-    public ShowToastMessage(string text) : base(text)
+    public ShowToastMessage(string text, bool isError = false) : base(text)
     {
+        IsError = isError;
     }
+
+    /// <summary>失败类提示:Toast 用警示色与「!」而不是成功对勾,避免"失败也打勾"的误导。</summary>
+    public bool IsError { get; }
 }

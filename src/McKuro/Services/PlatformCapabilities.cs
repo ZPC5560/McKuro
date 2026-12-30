@@ -15,8 +15,11 @@ public sealed class PlatformCapabilities
     public string PlatformName { get; }
     public string RuntimeDescription { get; } = RuntimeInformation.OSDescription;
 
-    /// <summary>当前版本是否可以直接管理 Windows 游戏安装、修复和启动流程。</summary>
+    /// <summary>是否支持 Windows PC 包的安装、差分更新与修复（仅 Windows）。</summary>
     public bool SupportsNativeGameManagement => IsWindows;
+
+    /// <summary>是否支持启动游戏（Windows 走 exe；macOS 走原生 WutheringWaves.app）。</summary>
+    public bool SupportsGameLaunch => IsWindows || IsMacOS;
 
     /// <summary>当前版本是否可以读取 Windows 游戏本地缓存。</summary>
     public bool SupportsLocalGameCache => IsWindows;
@@ -24,13 +27,7 @@ public sealed class PlatformCapabilities
     /// <summary>应用更新器是否可以直接执行现有安装器。</summary>
     public bool SupportsExecutableInstaller => IsWindows;
 
-    public string GameSupportText => IsWindows
-        ? "Windows 游戏安装、更新、修复和启动功能可用"
-        : IsMacOS
-            ? "macOS 保留数据与启动器功能；官方游戏由 App Store 管理"
-            : IsLinux
-                ? "Linux 保留数据与启动器功能；原生游戏与兼容层需用户自行配置"
-                : "当前平台提供通用数据与界面功能，游戏管理能力有限";
+    public string GameSupportText => LanguageService.GetPlatform("Platform.GameSupportText");
 
     public PlatformCapabilities()
     {

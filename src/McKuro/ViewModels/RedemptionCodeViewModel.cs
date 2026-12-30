@@ -170,7 +170,7 @@ public sealed partial class RedemptionCodeViewModel : ViewModelBase
         }
         var ok = await CopyToClipboardAsync(key).ConfigureAwait(true);
         WeakReferenceMessenger.Default.Send(new ShowToastMessage(
-            ok ? LanguageService.Format("Redeem.CopySuccess") : LanguageService.Format("Redeem.CopyFailed")));
+            ok ? LanguageService.Format("Redeem.CopySuccess") : LanguageService.Format("Redeem.CopyFailed"), isError: !ok));
     }
 
     /// <summary>复制到剪贴板并等待结果;返回是否成功(供 Toast 反馈)。</summary>

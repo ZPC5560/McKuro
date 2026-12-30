@@ -94,6 +94,9 @@ public static class AppServices
     public static HomeWallpaper Wallpaper => Services.GetRequiredService<HomeWallpaper>();
     public static PlatformCapabilities Capabilities => Services.GetRequiredService<PlatformCapabilities>();
 
+    /// <summary>macOS 原生版（Mac App Store WutheringWaves.app）启动与更新查询服务。</summary>
+    public static MacAppStoreGameManager MacApp => Services.GetRequiredService<MacAppStoreGameManager>();
+
     /// <summary>
     /// 提醒通知器(悬浮提醒出口):提醒调度器经 Raise 弹出,
     /// 主窗口 ViewModel 订阅 Raised 事件展示卡片(设置页除外)。
@@ -366,6 +369,9 @@ public static class AppServices
             sp.GetRequiredService<ILoggerFactory>().CreateLogger<SettingsService>(), sp.GetRequiredService<IGameCatalog>()));
         services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SettingsService>());
         services.AddSingleton<PlatformCapabilities>();
+        services.AddSingleton(sp => new MacAppStoreGameManager(
+            () => sp.GetRequiredService<GameInstanceSet>().Waves.Paths.GameRootDir,
+            sp.GetRequiredService<HttpClient>()));
         services.AddSingleton(sp => new HomeWallpaper(dataDir, sp.GetRequiredService<GameRegistry>()));
         // AppDatabase 构造函数需要 dataDir(不可由容器解析),必须工厂注册
         services.AddSingleton(sp => new AppDatabase(dataDir));

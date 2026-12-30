@@ -65,6 +65,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private ViewModelBase? _currentPage;
 
+    /// <summary>当前 Toast 是否为失败类提示(决定图标/颜色:失败用「!」+ 危险色,成功用「✓」+ 主题色)。</summary>
+    public bool ToastIsError { get; private set; }
+
     [ObservableProperty]
     private NavigationItem? _selectedNavigationItem;
 
@@ -80,12 +83,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     partial void OnToastTextChanged(string value) => OnPropertyChanged(nameof(ToastVisible));
 
     /// <summary>显示悬浮通知:立即展示,3 秒后自动关闭;连续触发时重置计时。</summary>
-    public void ShowToast(string text)
+    public void ShowToast(string text, bool isError = false)
     {
         _toastCts?.Cancel();
         _toastCts?.Dispose();
         _toastCts = new CancellationTokenSource();
         ToastText = text;
+        ToastIsError = isError;
 
         var token = _toastCts.Token;
         _ = AutoHideToastAsync(token);
@@ -496,7 +500,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // 悬浮通知(兑换码复制成功等):主窗口统一展示,3 秒自动关闭
         WeakReferenceMessenger.Default.Register<MainWindowViewModel, ShowToastMessage>(this,
-            static (recipient, message) => recipient.ShowToast(message.Value));
+            static (recipient, message) => recipient.ShowToast(message.Value, message.IsError));
 
         // 悬浮提醒(签到/活动/登录/战歌同奏(周本)/活跃度):提醒通知器触发 → 右上角卡片(设置页外显示)
         HookReminders();

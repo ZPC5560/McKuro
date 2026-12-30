@@ -18,7 +18,17 @@ public partial class App : Application
     private ReminderScheduler? _reminderScheduler;
 
     /// <summary>无头 UI 单元测试模式:保留完整的 App.axaml 资源与样式加载,跳过后台调度与网络初始化。</summary>
-    internal static bool HeadlessTestMode { get; set; }
+    private static bool _headlessTestMode;
+    internal static bool HeadlessTestMode
+    {
+        get => _headlessTestMode;
+        set
+        {
+            _headlessTestMode = value;
+            // 无头测试下关闭 macOS 应用自动发现,避免本机安装的真实游戏干扰测试夹具
+            McKuro.Core.Services.Game.MacAppStoreGameManager.AutoDiscoveryEnabled = !value;
+        }
+    }
 
     private static void OnPunishSessionFinished() => Dispatcher.UIThread.Post(static () =>
         WeakReferenceMessenger.Default.Send(new GameSessionEndedMessage(KuroGame.Punish, GameSessionEndReason.Finished)));

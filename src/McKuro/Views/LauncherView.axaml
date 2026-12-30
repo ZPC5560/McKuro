@@ -228,8 +228,8 @@
                 Margin="0,10,16,0" Padding="12,7" CornerRadius="{StaticResource McKuroCornerRadius}"
                 Background="{DynamicResource McKuroGlassFillStrong}"
                 BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1"
-                IsVisible="{Binding !NativeGameManagementSupported}">
-            <TextBlock Text="{Binding PlatformGameNotice}" FontSize="12"
+                IsVisible="{Binding ShowMacPlatformNotice}">
+            <TextBlock Text="{Binding MacPlatformNoticeText}" FontSize="12"
                        Foreground="{DynamicResource McKuroTextOnWallpaper}"
                        TextWrapping="Wrap" MaxWidth="360" />
         </Border>
@@ -243,6 +243,46 @@
             <!-- 上半区:启动器主内容(标题/版本/操作) -->
             <Grid Grid.Row="0" ColumnDefinitions="*,3*" VerticalAlignment="Top" ZIndex="3">
                 <StackPanel Spacing="10">
+                    <!-- macOS 原生版常驻版本卡:本地版本 + App Store 最新版本 + 状态说明 -->
+                    <Border x:Name="MacVersionCard" IsVisible="{Binding !!MacVersionCard}" Margin="44,0,0,0"
+                            Background="{DynamicResource McKuroGlassFill}"
+                            BorderBrush="{DynamicResource McKuroGlassStroke}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="12"
+                            ClipToBounds="True"
+                            VerticalAlignment="Top">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                <Border Width="40" Height="40" CornerRadius="{StaticResource McKuroCornerRadius}"
+                                        Background="{DynamicResource SemiColorBg3}">
+                                    <ic:FluentIcon Icon="Play" IconVariant="Regular" IconSize="Size20"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{Binding MacVersionCard.Title}" FontSize="13" FontWeight="Bold"
+                                               TextWrapping="Wrap" Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                                    <TextBlock Text="{Binding MacVersionCard.State}" FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SemiColorText2}" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="16">
+                                <StackPanel Spacing="1">
+                                    <TextBlock Text="{loc:Localize Key=Launcher.Mac.UpdateButton}" FontSize="9"
+                                               Foreground="{DynamicResource SemiColorText2}" />
+                                    <TextBlock Text="{Binding MacVersionCard.Target}" FontSize="13" FontWeight="Bold"
+                                               Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="1" IsVisible="{Binding MacVersionCard.Local, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <TextBlock Text="{loc:Localize Key=Launcher.LocalVersion}" FontSize="9"
+                                               Foreground="{DynamicResource SemiColorText2}" />
+                                    <TextBlock Text="{Binding MacVersionCard.Local}" FontSize="13" FontWeight="Bold"
+                                               Foreground="{DynamicResource McKuroTextOnWallpaper}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
                     <Border x:Name="LauncherVersionCard" IsVisible="{Binding !!VersionCard}"
                             Background="{DynamicResource McKuroGlassFill}"
                             BorderBrush="{DynamicResource McKuroGlassStroke}"
@@ -298,8 +338,9 @@
                     <Grid Margin="44,58,0,0">
                         <Grid.IsVisible>
                             <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
-                                <Binding Path="NativeGameManagementSupported" />
+                                <Binding Path="HasNativePcPackageManagement" />
                                 <Binding Path="IsPunishSelected" />
+                                <Binding Path="IsMacAppMode" />
                             </MultiBinding>
                         </Grid.IsVisible>
                         <!-- 游戏功能菜单按键:与资源分级、账号切换同一套(mcChrome 透明底 + 半透明图标)。
@@ -334,15 +375,18 @@
                                     </Button>
                                     <!-- 外部渠道(官方启动器)更新后版本记录滞后:手动指定本地实际版本 -->
                                     <Button Classes="menuItem" Command="{Binding SelectVersionCommand}"
+                                            IsVisible="{Binding HasNativePcPackageManagement}"
                                             IsEnabled="{Binding CanStartInstalledOperation}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.SelectVersion}" FontSize="12" />
                                     </Button>
                                     <Button Classes="menuItem" Command="{Binding RepairGameFromMenuCommand}"
+                                            IsVisible="{Binding HasNativePcPackageManagement}"
                                             IsEnabled="{Binding CanStartInstalledOperation}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.Repair}" FontSize="12" />
                                     </Button>
                                     <!-- 手动体积自检:每次断连/修复都会留下备份与半成品,给用户一个随时可用的入口 -->
                                     <Button Classes="menuItem" Command="{Binding CheckResidueFromMenuCommand}"
+                                            IsVisible="{Binding HasNativePcPackageManagement}"
                                             IsEnabled="{Binding CanStartInstalledOperation}">
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.CheckResidue}" FontSize="12" />
                                     </Button>
@@ -361,6 +405,10 @@
                                         <TextBlock Text="{loc:Localize Key=Launcher.Menu.Repair}" FontSize="12" />
                                     </Button>
                                 </StackPanel>
+                                <Button Classes="menuItem" Command="{Binding RevealMacAppInFinderCommand}"
+                                        IsVisible="{Binding IsMacAppMode}">
+                                    <TextBlock Text="在 Finder 中显示" FontSize="12" />
+                                </Button>
                                 <!-- 游戏资源:分类体积(同心圆)+ 设备信息。
                                      与上面的"检查重复文件"是一对——那个负责清理,这个负责看清"到底占在哪"。
                                      不绑 CanStartInstalledOperation:没装游戏时也要能点开,
@@ -369,11 +417,11 @@
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.Resource}" FontSize="12" />
                                 </Button>
                                 <Button Classes="menuItem" Command="{Binding CreateDesktopShortcutCommand}"
-                                        IsVisible="{Binding NativeGameManagementSupported}">
+                                        IsVisible="{Binding HasNativePcPackageManagement}">
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.CreateShortcut}" FontSize="12" />
                                 </Button>
                                 <Button Classes="menuItem" Command="{Binding ForceExitGameCommand}"
-                                        IsVisible="{Binding NativeGameManagementSupported}"
+                                        IsVisible="{Binding ShowForceExitMenuItem}"
                                         IsEnabled="{Binding CanForceExitGame}">
                                     <TextBlock Text="{loc:Localize Key=Launcher.Menu.ForceExit}" FontSize="12" />
                                 </Button>
@@ -831,6 +879,28 @@
                     </Button>
                     <Button x:Name="LaunchGameButton" Classes="launcherPlay" Tag="{Binding WavesInstalledVersion}" Command="{Binding LaunchCommand}"
                             IsEnabled="{Binding LaunchButtonEnabled}" IsVisible="{Binding ShowLaunchButton}" Content="{Binding LaunchButtonText}" />
+                    <!-- macOS 原生版:启动游戏按钮（不受 HasUpdate 遮挡，随时可进游戏） -->
+                    <Button x:Name="MacLaunchGameButton" Classes="launcherPlay" Tag="{Binding MacLocalVersionText}"
+                            Command="{Binding LaunchCommand}"
+                            IsEnabled="{Binding LaunchButtonEnabled}" IsVisible="{Binding ShowMacLaunchButton}"
+                            Content="{Binding LaunchButtonText}" />
+                    <!-- macOS 原生版:App Store 更新按钮（仅检测到 App Store 新版时出现） -->
+                    <Button x:Name="MacAppStoreUpdateButton" Classes="launcherInstall" Command="{Binding UpdateViaAppStoreCommand}"
+                            IsEnabled="{Binding !IsBusy}" IsVisible="{Binding ShowMacAppStoreUpdateButton}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
+                            <ic:FluentIcon Icon="ArrowDownload" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
+                            <TextBlock Text="{loc:Localize Key=Launcher.Mac.UpdateButton}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding MacStoreVersion}" FontSize="11" VerticalAlignment="Center" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Button>
+                    <!-- macOS 原生版:未安装时的「前往 App Store 下载」按钮 -->
+                    <Button x:Name="MacOpenAppStoreButton" Classes="launcherInstall" Command="{Binding OpenMacAppStoreDownloadCommand}"
+                            IsVisible="{Binding ShowMacOpenAppStoreButton}">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
+                            <ic:FluentIcon Icon="ArrowDownload" IconVariant="Regular" IconSize="Size16" VerticalAlignment="Center" />
+                            <TextBlock Text="{loc:Localize Key=Launcher.Mac.OpenAppStore}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <Button Height="52" CornerRadius="26"
                             Padding="0"
                             FontSize="15"

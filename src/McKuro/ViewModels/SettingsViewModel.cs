@@ -1358,8 +1358,11 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
     public bool IsPlatformLinux => AppServices.Capabilities.IsLinux;
 
     /// <summary>平台支持状态徽标文本。</summary>
-    public string PlatformSupportBadgeText =>
-        AppServices.Capabilities.IsWindows ? LanguageService.Format("Badge.NativeSupport") : LanguageService.Format("Badge.PartialSupport");
+    public string PlatformSupportBadgeText => AppServices.Capabilities.IsWindows
+        ? LanguageService.Format("Badge.NativeSupport")
+        : AppServices.Capabilities.IsMacOS
+            ? LanguageService.GetPlatform("Badge.NativeSupport.MacOS")
+            : LanguageService.Format("Badge.PartialSupport");
 
     [RelayCommand]
     private void OpenLogDir()
@@ -1752,6 +1755,26 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
 
         await SelectGameDirectoryAsync(async () =>
         {
+            if (IsWavesSelected && OperatingSystem.IsMacOS())
+            {
+                // macOS:鸣潮是 .app 应用包;先按应用包选择,取消后再退回目录选择(选 /Applications 也可)
+                var files = await topLevel.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+                {
+                    Title = LanguageService.GetPlatform("Settings.PickAppBundleTitle.MacOS"),
+                    AllowMultiple = false,
+                    FileTypeFilter =
+                    [
+                        new Avalonia.Platform.Storage.FilePickerFileType("macOS 应用（.app）")
+                        {
+                            Patterns = ["*.app"],
+                        },
+                    ],
+                });
+                if (files.Count > 0)
+                {
+                    return files[0].Path.LocalPath;
+                }
+            }
             var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
             {
                 Title = IsWavesSelected ? LanguageService.Format("Settings.PickGameDirTitle") : GameContextTitle,
@@ -1786,9 +1809,13 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         }
         GameRootDir = dir; // 触发 OnGameRootDirChanged 写回并保存(含上面的 ServerType 变更)
         // 空目录/新目录 = 准备全新安装,给一句明确反馈(否则用户看到"目录已设置"却仍显示未安装会困惑)
-        StatusText = verdict == GameDirVerdict.NewInstallTarget
-            ? LanguageService.Format("Status.DirSetForNewInstall")
-            : LanguageService.Format("Status.DirSet");
+        var macBundle = IsWavesSelected && OperatingSystem.IsMacOS()
+            ? MacAppStoreGameManager.ResolveAppBundlePath(dir) : null;
+        StatusText = macBundle is not null
+            ? LanguageService.Format("Status.DirSetAppBundle", macBundle)
+            : verdict == GameDirVerdict.NewInstallTarget
+                ? LanguageService.Format("Status.DirSetForNewInstall")
+                : LanguageService.Format("Status.DirSet");
         WeakReferenceMessenger.Default.Send(new GameDirectoryLinkedMessage(_selectedGame, profile.ServerType, dir));
     }
 

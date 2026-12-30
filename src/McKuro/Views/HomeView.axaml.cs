@@ -364,7 +364,7 @@ public partial class HomeView : UserControl
         {
             // 如实告知而不是静默:否则用户点了没反应会以为按钮坏了
             WeakReferenceMessenger.Default.Send(
-                new ShowToastMessage(LanguageService.Format("Common.OperationFailedWith", ex.Message)));
+                new ShowToastMessage(LanguageService.Format("Common.OperationFailedWith", ex.Message), isError: true));
         }
     }
 }
