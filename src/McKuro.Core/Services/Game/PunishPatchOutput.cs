@@ -189,7 +189,7 @@ internal static class PunishPatchOutput
     {
         var attributes = item.Attributes;
         if (!required && attributes == (FileAttributes)(-1)) return false;
-        if ((attributes & FileAttributes.ReparsePoint) != 0
+        if (PathLinkGuard.IsBlockedLink(item)
             || ((attributes & FileAttributes.Directory) != 0) != (item is DirectoryInfo))
             throw new InvalidDataException($"战双补丁路径缺失、类型不符或包含链接：{item.Name}");
         return true;

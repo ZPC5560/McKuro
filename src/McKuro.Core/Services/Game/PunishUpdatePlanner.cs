@@ -53,7 +53,7 @@ internal static class PunishUpdatePlanner
     {
         var attributes = entry.Attributes;
         if (attributes == (FileAttributes)(-1)) return; // 确实缺失，交由补齐计量。
-        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        if (PathLinkGuard.IsBlockedLink(entry))
             throw new InvalidDataException("战双预检不读取符号链接或目录联接");
         if (((attributes & FileAttributes.Directory) != 0) != (entry is DirectoryInfo))
             throw new InvalidDataException("战双本地文件和目录类型与清单不符");

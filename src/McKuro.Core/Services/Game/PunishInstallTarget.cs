@@ -271,7 +271,7 @@ internal sealed class PunishInstallTarget
 
     private static void RejectLink(FileSystemInfo item)
     {
-        if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
+        if (PathLinkGuard.IsBlockedLink(item))
             throw new InvalidDataException($"战双安装路径不能包含链接或重解析点：{item.Name}");
     }
 
