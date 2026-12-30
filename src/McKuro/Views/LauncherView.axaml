@@ -105,6 +105,13 @@
         <Style Selector="Button#LaunchGameButton:disabled /template/ TextBlock">
             <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}, x:DataType=Button}" />
         </Style>
+        <!-- macOS 启动按钮复用同一金色模板:禁用(启动中/游戏中)时同样保留深色文字与波形 -->
+        <Style Selector="Button#MacLaunchGameButton:disabled /template/ Canvas">
+            <Setter Property="Opacity" Value="0.62" />
+        </Style>
+        <Style Selector="Button#MacLaunchGameButton:disabled /template/ TextBlock">
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}, x:DataType=Button}" />
+        </Style>
         <Style Selector="Button.launcherPlay.punish:disabled">
             <Setter Property="BorderBrush" Value="#A64752" />
         </Style>
