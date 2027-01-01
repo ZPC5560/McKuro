@@ -47,6 +47,8 @@
     <ProjectReference Include="..\McKuro.Companion\McKuro.Companion.csproj" />
     <None Include="..\McKuro.Companion\COMPANION-NOTICES.txt" Link="COMPANION-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\McKuro.Companion\licenses\ModelContextProtocol-Apache-2.0.txt" Link="licenses\ModelContextProtocol-Apache-2.0.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\McKuro.Companion\licenses\BouncyCastle-LICENSE.md" Link="licenses\BouncyCastle-LICENSE.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\McKuro.Companion\licenses\QRCoder-LICENSE.txt" Link="licenses\QRCoder-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\skills\mckuro-advisor\**\*.md;..\..\skills\mckuro-advisor\**\*.yaml"
           Link="skills\mckuro-advisor\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="McKuro.Tests" />
@@ -74,6 +76,7 @@
     <PackageReference Include="Semi.Avalonia" />
     <!-- 统一单色线框图标:替代全部 emoji 图标。FluentIcons.Avalonia 2.1.337(依赖 Avalonia 12.0.0,Native AOT 实测 0 警告)。 -->
     <PackageReference Include="FluentIcons.Avalonia" />
+    <PackageReference Include="QRCoder" />
     <!-- 背景视频封面(可选):libmpv 嵌入式渲染 API(MPV_RENDER_API_TYPE_SW)软件渲染到托管位图,
          比 LibVLC vmem 回调稳定(Native AOT 安全:LoadLibrary + GetProcAddress → Marshal.GetDelegateForFunctionPointer,无反射)。
          Windows native 库由 Endpne.LibMPV.Windows 内置(自动拷到输出 libmpv\win-x64\libmpv-2.dll);

@@ -1,17 +1,25 @@
 import 'package:flutter/foundation.dart';
 import 'models/app_models.dart';
 import 'services/advisor.dart';
+import 'services/advisor_data.dart';
 import 'services/companion_client.dart';
 import 'services/local_store.dart';
+import 'services/mcguide.dart';
 
 class AppState extends ChangeNotifier {
   final LocalStore store;
   final CompanionClient companion;
   final Advisor advisor;
-  AppState({LocalStore? store, CompanionClient? companion, Advisor? advisor})
-    : store = store ?? LocalStore(),
-      companion = companion ?? CompanionClient(),
-      advisor = advisor ?? Advisor();
+  final McGuide guides;
+  AppState({
+    LocalStore? store,
+    CompanionClient? companion,
+    Advisor? advisor,
+    McGuide? guides,
+  }) : store = store ?? LocalStore(),
+       companion = companion ?? CompanionClient(),
+       guides = guides ?? McGuide(),
+       advisor = advisor ?? Advisor();
   bool initialized = false;
   bool busy = false;
   String? error;
@@ -235,6 +243,32 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
+  AdvisorContext _context(Map<String, dynamic>? selected) => AdvisorContext(
+    gameId: selected == null ? null : selectedGameId,
+    accounts: games.expand((game) => objectList(game['accounts'])),
+    selected: selected,
+    secrets: [
+      settings.apiKey,
+      settings.searchApiKey,
+      if (_desktop case final desktop?) ...[
+        desktop.token,
+        desktop.deviceId,
+        desktop.deviceName,
+      ],
+    ],
+  );
+
+  GuideFit compareGuide(GuidePlan plan) => GuideFit(
+    plan,
+    selectedGameId == 'waves' ? _context(selectedAccount).roles : const [],
+  );
+
+  Future<String> analyzeGuide(GuidePlan plan) => advisor.guideAdvice(
+    settings: settings,
+    context: _context(settings.shareAccountData ? selectedAccount : null),
+    plan: plan,
+  );
+
   Future<void> sendMessage(String text) async {
     if (chatting || busy || text.trim().isEmpty) return;
     if (settings.shareAccountData && needsAccount) {
@@ -242,19 +276,18 @@ class AppState extends ChangeNotifier {
       _notify();
       return;
     }
+    final context = _context(
+      settings.shareAccountData ? selectedAccount : null,
+    );
+    if (context.blocks(text)) {
+      error = '检测到账号标识、联系方式或凭据，请移除后再发送';
+      _notify();
+      return;
+    }
     error = null;
     chatting = true;
     messages.add(ChatMessage(role: 'user', content: text.trim()));
     _notify();
-    final context = selectedAccount == null
-        ? null
-        : <String, dynamic>{
-            'schemaVersion': snapshot!['schemaVersion'],
-            'generatedAt': snapshot!['generatedAt'],
-            'gameId': selectedGameId,
-            'gameName': selectedGame!['name'],
-            'account': selectedAccount,
-          };
     try {
       final answer = await advisor.reply(
         settings: settings,
@@ -279,6 +312,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _closed = true;
     companion.close();
+    guides.close();
     advisor.close();
     super.dispose();
   }

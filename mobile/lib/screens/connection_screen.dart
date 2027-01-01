@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../models/app_models.dart';
 import '../widgets/companion_widgets.dart';
+import 'kuro_login_screen.dart';
 
 class ConnectionScreen extends StatefulWidget {
   const ConnectionScreen({super.key, required this.state});
@@ -71,6 +72,35 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         const SizedBox(height: 10),
         const Text('桌面管数据，手机随时看'),
         const SizedBox(height: 24),
+        SurfaceCard(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const KuroLoginScreen()),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.qr_code_scanner_rounded, color: brandBlue, size: 26),
+              SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '授权电脑登录',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      '登录库街区后扫码确认，无需配对',
+                      style: TextStyle(fontSize: 13, color: mutedInk),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: mutedInk),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         if (state.isPaired) ...[
           SurfaceCard(
             color: const Color(0xFFEAF0FF),
@@ -434,7 +464,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   title: const Text(
-                    '允许模型读取账号数据',
+                    '仅分享角色养成和挑战数据',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -442,7 +472,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                     ),
                   ),
                   subtitle: const Text(
-                    '发送当前所选账号的游戏数据到你配置的模型服务',
+                    '模型会收到你的提问和最近对话。开启后可读取所选角色档案和挑战记录，不提供身份、每日、抽卡或游玩数据，并暂停联网搜索。',
                     style: TextStyle(fontSize: 12, color: mutedInk),
                   ),
                   value: _shareAccountData,

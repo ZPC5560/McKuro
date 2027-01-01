@@ -239,10 +239,7 @@ public sealed partial class AccountViewModel : ViewModelBase, IGamePage
     [ObservableProperty] private string? _tokenInput;
     [ObservableProperty] private string? _tokenStatus;
 
-    partial void OnKuroLoginMethodChanged(int value)
-    {
-        if (value != 1) ClearTokenLogin();
-    }
+    partial void OnKuroLoginMethodChanged(int value) => ClearTokenLogin();
 
     partial void OnIsKuroLoginOpenChanged(bool value)
     {
@@ -252,14 +249,9 @@ public sealed partial class AccountViewModel : ViewModelBase, IGamePage
     private void ClearTokenLogin()
     {
         LoginWithTokenCommand.Cancel();
+        WaitForPhoneLoginCommand.Cancel();
+        PhoneLoginQr = null;
         TokenInput = TokenDeviceId = TokenUserId = TokenStatus = null;
-    }
-
-    [RelayCommand]
-    private void OpenTokenGuide()
-    {
-        if (!SafeUrl.TryOpen("https://zpc5560.github.io/McKuro/#token-login"))
-            TokenStatus = LanguageService.Get("Status.OpenWebFailed");
     }
 
     [RelayCommand]
@@ -268,15 +260,16 @@ public sealed partial class AccountViewModel : ViewModelBase, IGamePage
         var uid = TokenUserId?.Trim();
         var device = TokenDeviceId?.Trim();
         var token = TokenInput?.Trim();
-        if (string.IsNullOrEmpty(uid) || !long.TryParse(uid, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0
-            || string.IsNullOrEmpty(device) || string.IsNullOrEmpty(token)
+        if (string.IsNullOrEmpty(device) || string.IsNullOrEmpty(token)
+            || (!string.IsNullOrEmpty(uid) && (!long.TryParse(uid, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0))
             || device.Any(c => c is < '!' or > '~') || token.Any(c => c is < '!' or > '~'))
         {
             TokenStatus = LanguageService.Get("Account.TokenInvalid");
             return;
         }
 
-        var account = new KuroAccount { UserId = uid, Token = token, DeviceId = device, IsTokenLogin = true };
+        var account = new KuroAccount { Token = token, DeviceId = device, IsTokenLogin = true };
+        if (!string.IsNullOrEmpty(uid)) account.UserId = uid;
         var generation = _loginGeneration;
         TokenStatus = LanguageService.Get("Account.LoggingIn");
         TokenInput = null;
@@ -297,6 +290,12 @@ public sealed partial class AccountViewModel : ViewModelBase, IGamePage
             TokenStatus = LanguageService.Get("Account.TokenRejected");
             return;
         }
+        SaveVerifiedAccount(account);
+        await FinishTokenLoginAsync(account, generation);
+    }
+
+    private void SaveVerifiedAccount(KuroAccount account)
+    {
         if (_accounts.GetAccounts().FirstOrDefault(a => a.UserId == account.UserId) is { } saved)
         {
             account.Mobile = saved.Mobile;
@@ -307,6 +306,10 @@ public sealed partial class AccountViewModel : ViewModelBase, IGamePage
         ClearKuroSessionExpired(account.UserId);
         RefreshAccounts();
         StatusText = LanguageService.Format("Account.TokenSuccess", account.UserId);
+    }
+
+    private async Task FinishTokenLoginAsync(KuroAccount account, int generation)
+    {
         IsKuroLoginOpen = false;
         if (!IsPunishAccountSelected) InvalidateLocalPlayersAndReload();
         await SyncFirstRoleAsync(account);

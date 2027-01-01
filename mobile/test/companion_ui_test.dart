@@ -105,6 +105,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('desktop approval is separate from snapshot pairing', (
+    tester,
+  ) async {
+    final state = UiState();
+    await mount(tester, state);
+    await tester.tap(find.text('开始配对'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('授权电脑登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('库街区登录'), findsOneWidget);
+    expect(find.text('六位配对码'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('授权电脑登录'), findsOneWidget);
+    expect(state.pairedCode, isNull);
+  });
+
   testWidgets(
     'unpaired flow has no account login and navigates to LAN pairing',
     (tester) async {

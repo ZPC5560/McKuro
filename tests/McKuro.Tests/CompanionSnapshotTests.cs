@@ -1,6 +1,7 @@
 using System.Text.Json;
 using McKuro.Core.Infrastructure;
 using McKuro.Core.Models.Kuro;
+using McKuro.Core.Models.Tower;
 using McKuro.Core.Models.User;
 using McKuro.Core.Services.Companion;
 using Microsoft.Data.Sqlite;
@@ -63,6 +64,38 @@ public sealed class CompanionSnapshotTests : IDisposable
         Assert.Equal(JsonValueKind.Null, account.Roles.Data.Value[0].GetProperty("level").ValueKind);
         Assert.Empty(_service.GetSnapshot("waves", "missing").Games[0].Accounts);
         Assert.Throws<ArgumentOutOfRangeException>(() => _service.GetSnapshot("unknown"));
+    }
+
+    [Fact]
+    public void WavesChallenges_KeepCurrentModesSeparateFromMatrixHistoryAndOtherPlayers()
+    {
+        var tower = new TowerSeasonData
+        {
+            IsUnlock = true,
+            DifficultyList = [new() { DifficultyName = "深境区", TowerAreaList = [new()
+            {
+                AreaName = "试验塔", Star = 0, MaxStar = 12,
+                FloorList = [new() { Floor = 1, RoleList = [new() { RoleId = 1501 }] }],
+            }] }],
+        };
+        var slash = new SlashData
+        {
+            DifficultyList = [new() { AllScore = 3200, ChallengeList = [new() { ChallengeName = "试炼", Score = 3200 }] }],
+        };
+        _service.CaptureWavesChallenges("owner", new(tower, null, slash, null, null, null, "", "player"));
+        _service.CaptureWavesChallenges("other", new(tower, null, null, null, null, null, "failed", "player"));
+        _database.UpsertNewTowerHistory("player", 100, """[{"modeId":0,"score":100}]""");
+        _database.UpsertNewTowerHistory("other-player", 100, """[{"modeId":0,"score":200}]""");
+        var accounts = _service.GetSnapshot("waves").Games[0].Accounts;
+        var records = Assert.Single(accounts, x => x.PlayerId == "player").Challenges.Data!.Value;
+        Assert.Equal(3, records.GetArrayLength());
+        var area = records[0].GetProperty("details").GetProperty("difficultyList")[0].GetProperty("towerAreaList")[0];
+        Assert.Equal("试验塔", area.GetProperty("areaName").GetString());
+        Assert.Equal(0, area.GetProperty("star").GetInt32());
+        Assert.Equal(1501, area.GetProperty("floorList")[0].GetProperty("roleList")[0].GetProperty("roleId").GetInt32());
+        Assert.Equal(3200, records[1].GetProperty("details").GetProperty("difficultyList")[0].GetProperty("challengeList")[0].GetProperty("score").GetInt32());
+        Assert.Equal("newTower", records[2].GetProperty("mode").GetString());
+        Assert.Equal(1, Assert.Single(accounts, x => x.PlayerId == "other-player").Challenges.Data!.Value.GetArrayLength());
     }
 
     [Fact]

@@ -398,6 +398,7 @@ class DataFields extends StatelessWidget {
             (entry) => ![
               'icon',
               'iconUrl',
+              'weaponIcon',
               'imageUrl',
               'avatar',
               'avatarUrl',

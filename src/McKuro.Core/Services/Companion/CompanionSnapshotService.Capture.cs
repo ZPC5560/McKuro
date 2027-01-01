@@ -3,7 +3,9 @@ using System.Text.Json;
 using McKuro.Core.Infrastructure;
 using McKuro.Core.Models.Companion;
 using McKuro.Core.Models.Kuro;
+using McKuro.Core.Models.Tower;
 using McKuro.Core.Models.User;
+using McKuro.Core.Services.Tower;
 
 namespace McKuro.Core.Services.Companion;
 
@@ -39,6 +41,21 @@ public sealed partial class CompanionSnapshotService
         {
             if (item is not null) metrics.Add(new(id, name, item.Cur, item.Total > 0 ? item.Total : null, item.Key, null));
         }
+    }
+
+    public void CaptureWavesChallenges(string accountId, TowerDataResult data)
+    {
+        if (!string.IsNullOrEmpty(data.Error)) return;
+        var now = DateTimeOffset.UtcNow;
+        var records = new List<CompanionChallenge>();
+        if (data.Tower is { DifficultyList.Count: > 0 } tower)
+            records.Add(new("tower", null, now, Project(JsonSerializer.SerializeToElement(tower, TowerJsonContext.Default.TowerSeasonData))));
+        if (data.Slash is { DifficultyList.Count: > 0 } slash)
+            records.Add(new("slash", null, now, Project(JsonSerializer.SerializeToElement(slash, TowerJsonContext.Default.SlashData))));
+        if (records.Count == 0) return;
+        Capture("waves", accountId, data.RoleId, null, null, account => account.Challenges = CompanionSection.Available(
+            JsonSerializer.SerializeToElement(records, CompanionJsonContext.Default.ListCompanionChallenge), now,
+            "desktop-cache/waves-challenge", "深塔和海墟为上次读取的挑战记录"));
     }
 
     public void CapturePunishDaily(string accountId, string serverId, string playerId, PunishDailyData data)

@@ -1,7 +1,7 @@
 name: mckuro_companion
 description: McKuro 随行，局域网同步与角色养成助手
 publish_to: none
-version: 0.1.0+2
+version: 0.1.4+6
 environment:
   sdk: '>=3.9.0 <4.0.0'
 dependencies:
@@ -10,6 +10,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http: ^1.6.0
+  crypto: ^3.0.6
+  mobile_scanner: ^7.2.0
+  webview_flutter: ^4.13.0
   flutter_secure_storage: ^10.0.0
   path_provider: ^2.1.5
   flutter_markdown_plus: ^1.0.7

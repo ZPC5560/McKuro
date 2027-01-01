@@ -4,7 +4,9 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../app_state.dart';
 import '../models/app_models.dart';
+import '../services/advisor.dart' show challengeReviewQuestion;
 import '../widgets/companion_widgets.dart';
+import 'guide_screen.dart';
 
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
@@ -96,8 +98,38 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 ],
               ),
               const SizedBox(height: 5),
-              const Text('结合你的档案与公开攻略，梳理下一步'),
+              const Text('根据养成和挑战记录，梳理下一步'),
               const SizedBox(height: 20),
+              if (state.selectedGameId != 'punish') ...[
+                SurfaceCard(
+                  onTap: () => openWavesGuide(context, state),
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.menu_book_rounded, color: brandBlue),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '鸣潮攻略站',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '配队与养成 · 无需配置模型',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: mutedInk),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SurfaceCard(
                 padding: const EdgeInsets.all(15),
                 color: const Color(0xFFEAF0FF),
@@ -126,8 +158,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            state.settings.searchApiKey.isEmpty
-                                ? '未配置联网搜索 · 当前版本信息无法核查'
+                            state.settings.shareAccountData
+                                ? '仅分享角色养成与挑战记录，不发送账号信息，不联网搜索'
+                                : state.settings.searchApiKey.isEmpty
+                                ? '未配置搜索服务 · 对话仅使用已有资料'
                                 : '已配置联网搜索 · 回答可附攻略来源',
                             style: const TextStyle(
                               fontSize: 11,
@@ -156,7 +190,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               ],
               if (state.messages.isEmpty) ...[
                 const SectionHeading(title: '从一个问题开始'),
-                for (final prompt in const [
+                for (final prompt in [
                   (
                     '养成优先级',
                     '根据我当前的角色和装备，分析接下来最值得投入的养成方向。',
@@ -164,14 +198,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ),
                   (
                     '检查角色短板',
-                    '检查当前账号角色的武器、技能与装备，列出有数据支持的提升点。',
+                    '检查角色的武器、技能与装备，列出有数据支持的提升点。',
                     Icons.fact_check_outlined,
                   ),
-                  (
-                    '查找最新攻略',
-                    '先确认我当前的游戏，再联网核查当前版本的养成攻略，给出来源与适用范围。',
-                    Icons.travel_explore_rounded,
-                  ),
+                  if (state.settings.shareAccountData)
+                    ('挑战复盘', challengeReviewQuestion, Icons.flag_outlined)
+                  else
+                    (
+                      '查找最新攻略',
+                      '先确认我当前的游戏，再联网核查当前版本的养成攻略，给出来源与适用范围。',
+                      Icons.travel_explore_rounded,
+                    ),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -295,7 +332,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (state.needsAccount) return '请先在概览或角色页选择账号';
     final account = state.selectedAccount;
     if (account == null) return '已授权数据读取 · 等待同步账号';
-    return '${state.selectedGame!['name']} · ${state.accountLabel(account)}';
+    return '${state.selectedGame!['name']} · 个性化分析';
   }
 }
 

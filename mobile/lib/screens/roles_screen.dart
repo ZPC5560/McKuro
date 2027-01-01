@@ -1,8 +1,11 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../app_state.dart';
+import '../services/game_images.dart';
 import '../widgets/account_selector.dart';
 import '../widgets/companion_widgets.dart';
+import '../widgets/game_art.dart';
+import 'guide_screen.dart';
 
 class RolesScreen extends StatefulWidget {
   const RolesScreen({super.key, required this.state, required this.navigate});
@@ -97,6 +100,17 @@ class _RolesScreenState extends State<RolesScreen> {
                               pageBuilder: (_, _, _) => RoleDetailScreen(
                                 role: role,
                                 isPunish: state.selectedGameId == 'punish',
+                                onGuide: state.selectedGameId == 'waves'
+                                    ? () => openWavesGuide(
+                                        context,
+                                        state,
+                                        roleName:
+                                            role['name'] == '漂泊者' &&
+                                                role['element'] != null
+                                            ? '漂泊者·${role['element']}'
+                                            : role['name'] as String,
+                                      )
+                                    : null,
                                 capturedAt:
                                     (state.selectedAccount?['roles']
                                         as Map?)?['capturedAt'],
@@ -230,7 +244,9 @@ class RoleDetailScreen extends StatelessWidget {
     required this.isPunish,
     required this.capturedAt,
     this.sourceNote,
+    this.onGuide,
   });
+  final VoidCallback? onGuide;
   final Map<String, dynamic> role;
   final bool isPunish;
   final Object? capturedAt;
@@ -294,6 +310,12 @@ class RoleDetailScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
+                if (!isPunish && onGuide != null)
+                  ActionButton(
+                    label: '配队与养成攻略',
+                    icon: Icons.menu_book_rounded,
+                    onPressed: onGuide,
+                  ),
               ],
             ),
           ),
@@ -316,11 +338,118 @@ class RoleDetailScreen extends StatelessWidget {
             SectionHeading(title: '机体配置', caption: '机体编号 ${role['id']}'),
             _PunishEquipment(details: details, weapon: role['weapon'] as Map?),
           ] else ...[
+            _WavesPictures(role: role),
             const SectionHeading(title: '养成明细', caption: '缺失项目需先在桌面端加载角色详情'),
             SurfaceCard(child: DataFields(value: detailFields)),
           ],
         ],
       ),
+    );
+  }
+}
+
+class _WavesPictures extends StatelessWidget {
+  const _WavesPictures({required this.role});
+  final Map<String, dynamic> role;
+
+  @override
+  Widget build(BuildContext context) {
+    final weapon = role['weapon'];
+    final echoes = <NamedArt>[];
+    final skills = <NamedArt>[];
+    if (role['echoes'] case final List list) {
+      for (final item in list) {
+        if (item case {'phantomProp': {'name': final String name}}) {
+          echoes.add(
+            NamedArt(
+              kind: ArtKind.echo,
+              name: name,
+              url: profileImage(item['phantomProp']['iconUrl'], 'phantom_icon'),
+              detail: item['level'] == null ? null : 'Lv. ${item['level']}',
+            ),
+          );
+        }
+      }
+    }
+    if (role['skills'] case final List list) {
+      for (final item in list) {
+        if (item case {'skill': {'name': final String name}}) {
+          skills.add(
+            NamedArt(
+              kind: ArtKind.skill,
+              name: name,
+              size: 56,
+              skillType: item['skill']['type'] as String?,
+              url: profileImage(item['skill']['iconUrl'], 'role_skill_icon'),
+              detail: item['level'] == null ? null : 'Lv. ${item['level']}',
+            ),
+          );
+        }
+      }
+    }
+    if (weapon?['weapon']?['weaponName'] == null &&
+        echoes.isEmpty &&
+        skills.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeading(title: '当前装备与技能'),
+        SurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (weapon case {
+                'weapon': {'weaponName': final String name},
+              }) ...[
+                Row(
+                  children: [
+                    GameArt(
+                      kind: ArtKind.weapon,
+                      name: name,
+                      size: 64,
+                      url: profileImage(
+                        weapon['weapon']['weaponIcon'],
+                        'weapon_icon',
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            [
+                              '武器',
+                              if (weapon['level'] != null)
+                                'Lv. ${weapon['level']}',
+                              if (weapon['resonLevel'] != null)
+                                '谐振 ${weapon['resonLevel']}',
+                            ].join(' · '),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              for (final (label, items) in [('声骸', echoes), ('技能', skills)])
+                if (items.isNotEmpty) ...[
+                  const Divider(height: 26),
+                  Text(label, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 14),
+                  ArtGrid(items: items),
+                ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 }

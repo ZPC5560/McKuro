@@ -1434,6 +1434,9 @@ public sealed partial class TowerViewModel : ViewModelBase, IGamePage
                 return;
             }
 
+            if (!string.IsNullOrEmpty(_loadingKey) && _loadingKey == CurrentLoadKey() && !string.IsNullOrWhiteSpace(roleId))
+                AppServices.CompanionSnapshots?.CaptureWavesChallenges(_loadingKey, data);
+
             // ---- 逆境深塔(towerDataDetail,对齐 TowerDataDetailTask/TowerViewModel) ----
             if (tower is not null)
             {

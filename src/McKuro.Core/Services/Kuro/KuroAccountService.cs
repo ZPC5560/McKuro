@@ -1,3 +1,4 @@
+using System.Globalization;
 using McKuro.Core.Models.Kuro;
 using McKuro.Core.Services.Game;
 using McKuro.Core.Services.Settings;
@@ -107,15 +108,25 @@ public sealed class KuroAccountService
         return account;
     }
 
-    public async Task<bool> VerifyTokenAsync(IKuroClient client, KuroAccount account, CancellationToken ct)
+    /// <summary>从登录态的绑定角色确认库街区用户 ID。手填 ID 必须匹配，留空时仅在校验通过后补全。</summary>
+    public async Task<bool> VerifyTokenAsync(IKuroClient client, KuroAccount account, CancellationToken ct, string? expectedRoleId = null)
     {
         var game = _settings.Profile(SelectedGame).CommunityGameId
             ?? throw new NotSupportedException($"未配置库街区游戏编号: {SelectedGame}");
-        if (!await client.IsLoginAsync(account, ct)) return false;
-        // mineV2 可以查询其他用户的主页，必须用当前登录态绑定的角色确认身份。
+        // mineV2 也能查询他人主页。只能从当前会话的角色列表取 userId，不能用游戏特征码 roleId。
         var result = await client.GetGamerAsync(account, game, ct);
-        return result is { Code: 200, Success: not false, Data: { Count: > 0 } roles }
-            && roles.All(role => role.GameId == game && role.UserId == account.UserId && !string.IsNullOrWhiteSpace(role.RoleId));
+        if (result is not { Code: 200, Success: not false, Data: { Count: > 0 } roles }) return false;
+        var owner = roles[0]?.UserId;
+        if (!long.TryParse(owner, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0
+            || (account.UserId.Length > 0 && account.UserId != owner)
+            || roles.Any(role => role is null || role.GameId != game || role.UserId != owner || string.IsNullOrWhiteSpace(role.RoleId))
+            || (expectedRoleId is not null && !roles.Any(role => role.RoleId == expectedRoleId)))
+            return false;
+
+        var candidate = new KuroAccount { UserId = owner, Token = account.Token, DeviceId = account.DeviceId, IsTokenLogin = true };
+        if (await client.GetWavesMineAsync(candidate, ct) is not { Code: 200, Success: true }) return false;
+        account.UserId = owner;
+        return true;
     }
 
     public void AddOrUpdate(KuroAccount account)

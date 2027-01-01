@@ -15,6 +15,8 @@ using McKuro.Core.Services.Wiki;
 using McKuro.Services;
 using McKuro.ViewModels;
 using McKuro.Views;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace McKuro.UiTests;
 
@@ -345,6 +347,49 @@ public sealed class PunishHomeAndAccountTests
             WeeklyFrameData = new() { Name = "周度游历" },
         });
         Assert.Equal(["结晶波片", "周度游历"], vm.DailyItems.Select(i => i.Name));
+    }
+
+    [AvaloniaFact]
+    public async Task TokenLogin_RejectsGameUidThenSignsInWithOnlyTokenAndDid()
+    {
+        var dir = Directory.CreateTempSubdirectory("mckuro-token-");
+        var services = new ServiceCollection();
+        AppServices.RegisterCore(services, dir.FullName, NullLoggerFactory.Instance, dir.FullName);
+        using var http = new HttpClient(new FakeHandler((url, _) => url switch
+        {
+            "https://api.kurobbs.com/gamer/role/list" => CommandersJson,
+            "https://api.kurobbs.com/user/mineV2" => """{"code":200,"success":true}""",
+            _ => throw new InvalidOperationException()
+        }));
+        services.AddSingleton<IKuroClient>(new KuroClient(http));
+        try
+        {
+            using var provider = services.BuildServiceProvider();
+            await AppServices.RunHeadlessAsync(dir.FullName, provider, async () =>
+            {
+                AppServices.Settings.Current.SelectedGame = 1;
+                var page = new AccountViewModel { KuroLoginMethod = 1, TokenUserId = "46218962", TokenDeviceId = "test-did", TokenInput = "fixture" };
+                await page.LoginWithTokenCommand.ExecuteAsync(null);
+                Assert.Null(AppServices.KuroAccounts.Current);
+                Assert.Equal(LanguageService.Get("Account.TokenRejected"), page.TokenStatus);
+
+                page.TokenUserId = null;
+                page.TokenInput = "fixture";
+                await page.LoginWithTokenCommand.ExecuteAsync(null);
+                var saved = Assert.Single(AppServices.KuroAccounts.GetAccounts());
+                Assert.Equal("710", saved.UserId);
+                Assert.Equal("test-did", saved.DeviceId);
+                Assert.True(saved.IsTokenLogin);
+                Assert.False(page.IsKuroLoginOpen);
+                Assert.Null(page.TokenInput);
+                Assert.Null(page.TokenDeviceId);
+            });
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            dir.Delete(true);
+        }
     }
 
     [AvaloniaFact]

@@ -209,7 +209,7 @@ class OverviewScreen extends StatelessWidget {
                       ),
                       SizedBox(height: 5),
                       Text(
-                        '结合角色数据与最新攻略，制定养成计划',
+                        '结合角色养成与挑战记录，制定提升计划',
                         style: TextStyle(fontSize: 12, color: mutedInk),
                       ),
                     ],

@@ -136,7 +136,7 @@ public sealed partial class CompanionSnapshotService
             if (game == "waves")
             {
                 account.Gacha = ReadGacha(connection, player);
-                account.Challenges = ReadTower(connection, player);
+                account.Challenges = ReadTower(connection, player, account.Challenges);
             }
         }
     }
@@ -178,7 +178,7 @@ public sealed partial class CompanionSnapshotService
             capturedAt, "desktop-cache/gacha_records", timestamp is null ? "未保存导入时间，capturedAt 使用最后一条抽卡时间；记录可能不完整" : "仅代表已导入的记录范围，不推断完整历史或未来出货");
     }
 
-    private static CompanionSection ReadTower(SqliteConnection connection, string player)
+    private static CompanionSection ReadTower(SqliteConnection connection, string player, CompanionSection captured)
     {
         var records = new List<CompanionChallenge>();
         using var command = connection.CreateCommand();
@@ -190,9 +190,12 @@ public sealed partial class CompanionSnapshotService
             using var document = JsonDocument.Parse(reader.GetString(1));
             records.Add(new("newTower", reader.GetInt64(0), ParseTimestamp(reader.GetString(2)), Project(document.RootElement)));
         }
-        if (records.Count == 0) return CompanionSection.Missing("没有已缓存的挑战记录");
+        if (records.Count == 0) return captured;
+        if (captured.Data is { } data)
+            records.InsertRange(0, JsonSerializer.Deserialize(data, CompanionJsonContext.Default.ListCompanionChallenge)
+                ?? throw new JsonException("挑战列表缺失"));
         return CompanionSection.Available(JsonSerializer.SerializeToElement(records, CompanionJsonContext.Default.ListCompanionChallenge),
-            records.Max(r => r.CapturedAt), "desktop-cache/new_tower_history", "终焉矩阵历史快照，不能当作当前赛季实时进度");
+            records.Max(r => r.CapturedAt), "desktop-cache/waves-challenge", "终焉矩阵为历史快照，各模式按各自的采集时间查看");
     }
 
     private static DateTimeOffset ParseTimestamp(string value)

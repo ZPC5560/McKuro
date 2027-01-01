@@ -66,19 +66,22 @@ public class KuroAccountServiceTests : IDisposable
 
     private sealed class TokenHandler(string mine, string roles) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public List<string> Forms { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             Assert.Equal("api.kurobbs.com", request.RequestUri!.Host);
             Assert.Equal("test-token", Assert.Single(request.Headers.GetValues("token")));
             Assert.Equal("test-device", Assert.Single(request.Headers.GetValues("devCode")));
+            Forms.Add(await request.Content!.ReadAsStringAsync(ct));
             var json = request.RequestUri.AbsolutePath switch
             {
                 "/user/mineV2" => mine,
                 "/gamer/role/list" => roles,
                 _ => throw new InvalidOperationException()
             };
-            return Task.FromResult(new HttpResponseMessage { Content = new StringContent(json) });
+            return new HttpResponseMessage { Content = new StringContent(json) };
         }
     }
 
@@ -86,6 +89,7 @@ public class KuroAccountServiceTests : IDisposable
     [InlineData(KuroGame.Punish, 2, 42, 200, true)]
     [InlineData(KuroGame.Waves, 3, 42, 200, true)]
     [InlineData(KuroGame.Waves, 3, 43, 200, false)]
+    [InlineData(KuroGame.Punish, 2, 43, 200, false)]
     [InlineData(KuroGame.Waves, 2, 42, 200, false)]
     [InlineData(KuroGame.Punish, 2, 42, 401, false)]
     public async Task TokenLogin_RequiresCurrentGameAndMatchingIdentity(KuroGame game, int gameId, int user, int code, bool expected)
@@ -96,6 +100,76 @@ public class KuroAccountServiceTests : IDisposable
             $$"""{"code":200,"data":[{"gameId":{{gameId}},"userId":{{user}},"roleId":"123"}]}"""));
         var service = CreateService().ForManagement(game);
         Assert.Equal(expected, await service.VerifyTokenAsync(new KuroClient(http), account, CancellationToken.None));
+        Assert.Empty(service.GetAccounts());
+    }
+
+    [Theory]
+    [InlineData(KuroGame.Waves, 3)]
+    [InlineData(KuroGame.Punish, 2)]
+    public async Task TokenLogin_TokenAndDidIdentifyCommunityAccountFromBoundRoles(KuroGame game, int gameId)
+    {
+        var account = new KuroAccount { Token = "test-token", DeviceId = "test-device", IsTokenLogin = true };
+        var handler = new TokenHandler("""{"code":200,"success":true}""",
+            $$"""{"code":200,"data":[{"gameId":{{gameId}},"userId":42,"roleId":"123"},{"gameId":{{gameId}},"userId":"42","roleId":"456"}]}""");
+        using var http = new HttpClient(handler);
+        var service = CreateService().ForManagement(game);
+
+        Assert.True(await service.VerifyTokenAsync(new KuroClient(http), account, CancellationToken.None));
+        Assert.Equal([$"gameId={gameId}", "otherUserId=42"], handler.Forms);
+        Assert.Equal("42", account.UserId);
+        Assert.Empty(service.GetAccounts());
+        service.AddOrUpdate(account);
+        Assert.Equal("42", service.Current!.UserId);
+        Assert.Equal("test-device", service.Current.DeviceId);
+    }
+
+    [Theory]
+    [InlineData("""{"code":220}""")]
+    [InlineData("""{"code":200,"data":[]}""")]
+    [InlineData("""{"code":200,"success":false,"data":[{"gameId":2,"userId":42,"roleId":"123"}]}""")]
+    [InlineData("""{"code":200,"data":[null]}""")]
+    [InlineData("""{"code":200,"data":[{"gameId":2,"roleId":"123"}]}""")]
+    [InlineData("""{"code":200,"data":[{"gameId":2,"userId":"0","roleId":"123"}]}""")]
+    [InlineData("""{"code":200,"data":[{"gameId":2,"userId":42,"roleId":""}]}""")]
+    [InlineData("""{"code":200,"data":[{"gameId":3,"userId":42,"roleId":"123"}]}""")]
+    [InlineData("""{"code":200,"data":[{"gameId":2,"userId":42,"roleId":"123"},{"gameId":2,"userId":43,"roleId":"456"}]}""")]
+    public async Task TokenLogin_RejectsUnverifiedRoleOwnerBeforeLookingUpProfile(string roles)
+    {
+        var account = new KuroAccount { Token = "test-token", DeviceId = "test-device", IsTokenLogin = true };
+        var handler = new TokenHandler("""{"code":200,"success":true}""", roles);
+        using var http = new HttpClient(handler);
+        var service = CreateService().ForManagement(KuroGame.Punish);
+        Assert.False(await service.VerifyTokenAsync(new KuroClient(http), account, CancellationToken.None));
+        Assert.Equal("gameId=2", Assert.Single(handler.Forms));
+        Assert.Empty(account.UserId);
+        Assert.Empty(service.GetAccounts());
+    }
+
+    [Fact]
+    public async Task TokenLogin_FailedProfileCheckDoesNotAssignInferredId()
+    {
+        var account = new KuroAccount { Token = "test-token", DeviceId = "test-device", IsTokenLogin = true };
+        using var http = new HttpClient(new TokenHandler("""{"code":200,"success":false}""",
+            """{"code":200,"data":[{"gameId":3,"userId":42,"roleId":"123"}]}"""));
+        var service = CreateService().ForManagement(KuroGame.Waves);
+        Assert.False(await service.VerifyTokenAsync(new KuroClient(http), account, CancellationToken.None));
+        Assert.Empty(account.UserId);
+        Assert.Empty(service.GetAccounts());
+    }
+
+    [Theory]
+    [InlineData("123", true)]
+    [InlineData("456", true)]
+    [InlineData("42", false)]
+    [InlineData("789", false)]
+    public async Task PhoneLogin_RequiresSelectedRoleOnTheAuthenticatedAccount(string roleId, bool expected)
+    {
+        var account = new KuroAccount { Token = "test-token", DeviceId = "test-device", IsTokenLogin = true };
+        using var http = new HttpClient(new TokenHandler("""{"code":200,"success":true}""",
+            """{"code":200,"data":[{"gameId":3,"userId":42,"roleId":"123"},{"gameId":3,"userId":42,"roleId":"456"}]}"""));
+        var service = CreateService().ForManagement(KuroGame.Waves);
+        Assert.Equal(expected, await service.VerifyTokenAsync(new KuroClient(http), account, CancellationToken.None, roleId));
+        Assert.Equal(expected ? "42" : "", account.UserId);
         Assert.Empty(service.GetAccounts());
     }
 

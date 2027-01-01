@@ -597,6 +597,31 @@ public sealed class UnifiedGameSwitcherTests
             Assert.Equal(LanguageService.Get("Account.TokenLogin"), tokenTab.Header);
             Click(tokenTab);
             Assert.True(view.FindControl<TextBox>("TokenBox")!.IsEffectivelyVisible);
+            var guide = view.FindControl<Button>("CustomTokenGuide")!;
+            Click(guide);
+            Assert.True(guide.Flyout!.IsOpen);
+            guide.Flyout.Hide();
+            var submit = view.GetVisualDescendants().OfType<Button>().Single(b => b.Command == page.LoginWithTokenCommand);
+            submit.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var bottom = submit.TranslatePoint(new Point(0, submit.Bounds.Height), window)!.Value.Y;
+            Assert.InRange(bottom, submit.Bounds.Height, window.ClientSize.Height);
+            if (Environment.GetEnvironmentVariable("MCKURO_TOKEN_UI_CAPTURE") is { Length: > 0 } path)
+            {
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame.Save(Path.Combine(path, $"token-{game}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
+            page.TokenInput = "test-token";
+            page.TokenDeviceId = "test-did";
+            var phoneTab = Assert.IsType<TabItem>(tabs.Items[2]);
+            Click(phoneTab);
+            Assert.Equal(2, page.KuroLoginMethod);
+            Assert.Null(page.TokenInput);
+            Assert.Null(page.TokenDeviceId);
+            Assert.Null(page.PhoneLoginQr);
+            Assert.False(page.WaitForPhoneLoginCommand.IsRunning);
             Assert.Same(saved, accounts.Current);
         }
         finally

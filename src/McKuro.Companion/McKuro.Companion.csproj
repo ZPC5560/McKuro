@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <InternalsVisibleTo Include="McKuro.Tests" />
   </ItemGroup>

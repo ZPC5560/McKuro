@@ -24,6 +24,7 @@ public sealed partial class CompanionSnapshotService
         "roleList", "buffId", "buffName", "buffIcon", "picUrl", "maxScore", "maxStar", "star", "floor", "floorList",
         "challengeId", "challengeName", "allScore", "halfList", "halfType", "mode", "modePicUrl", "teams", "roles", "buffs",
         "passBoss", "bossCount", "round", "rank", "hasRecord", "desc",
+        "difficultyList", "towerAreaList", "areaName", "challengeList",
     };
 
     private static CompanionRole ReadWavesRole(JsonElement value)

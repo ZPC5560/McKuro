@@ -185,31 +185,61 @@
                                 </TabItem>
                                 <TabItem Header="{loc:Localize Key=Account.TokenLogin}" IsEnabled="{Binding !SmsSending}">
                                     <StackPanel Spacing="12" Margin="0,10,0,0" IsEnabled="{Binding !LoginWithTokenCommand.IsRunning}">
-                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                                             <TextBlock Text="{loc:Localize Key=Account.TokenHint}" FontSize="13" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
-                                            <Button Grid.Column="1" Content="{loc:Localize Key=Account.TokenGuide}" Command="{Binding OpenTokenGuideCommand}" />
-                                        </Grid>
-                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-                                            <StackPanel Spacing="7">
-                                                <TextBlock Text="{loc:Localize Key=Account.TokenUid}" FontSize="13" />
-                                                <TextBox x:Name="TokenUidBox" Text="{Binding TokenUserId}" MaxLength="19"
-                                                         PlaceholderText="{loc:Localize Key=Account.TokenUidHint}" IsUndoEnabled="False" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="1" Spacing="7">
-                                                <TextBlock Text="{loc:Localize Key=Account.TokenDevice}" FontSize="13" />
-                                                <TextBox x:Name="TokenDeviceBox" Text="{Binding TokenDeviceId}" PasswordChar="●" IsUndoEnabled="False" />
-                                            </StackPanel>
+                                            <Button Grid.Column="1" x:Name="CustomTokenGuide" Content="{loc:Localize Key=Account.TokenCustomGuide}">
+                                                <Button.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedRight">
+                                                        <ScrollViewer MaxHeight="260" MaxWidth="380">
+                                                            <StackPanel Spacing="10">
+                                                                <TextBlock Text="{loc:Localize Key=Account.TokenCustomTitle}" FontWeight="Bold" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{loc:Localize Key=Account.TokenCustomOpen}" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{loc:Localize Key=Account.TokenCustomCopy}" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{loc:Localize Key=Account.TokenCustomVerify}" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </ScrollViewer>
+                                                    </Flyout>
+                                                </Button.Flyout>
+                                            </Button>
                                         </Grid>
                                         <StackPanel Spacing="7">
                                             <TextBlock Text="Token" FontSize="13" />
                                             <TextBox x:Name="TokenBox" Text="{Binding TokenInput}" PasswordChar="●" IsUndoEnabled="False" />
                                         </StackPanel>
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                                            <StackPanel Spacing="7">
+                                                <TextBlock Text="{loc:Localize Key=Account.TokenDevice}" FontSize="13" />
+                                                <TextBox x:Name="TokenDeviceBox" Text="{Binding TokenDeviceId}" PasswordChar="●" IsUndoEnabled="False" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Spacing="7">
+                                                <TextBlock Text="{loc:Localize Key=Account.TokenUid}" FontSize="13" />
+                                                <TextBox x:Name="TokenUidBox" Text="{Binding TokenUserId}" MaxLength="19"
+                                                         PlaceholderText="{loc:Localize Key=Account.TokenUidHint}" IsUndoEnabled="False" />
+                                            </StackPanel>
+                                        </Grid>
                                         <Button Content="{loc:Localize Key=Account.TokenLogin}" Classes="primary" Command="{Binding LoginWithTokenCommand}"
                                                 HorizontalAlignment="Stretch" />
                                         <TextBlock Text="{Binding TokenStatus}" FontSize="12" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource SemiColorText2}" />
                                     </StackPanel>
+                                </TabItem>
+                                <TabItem Header="{loc:Localize Key=Account.PhoneApproval}" IsEnabled="{Binding !SmsSending}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18" Margin="0,10,0,0">
+                                        <Image Source="{Binding PhoneLoginQr}" IsVisible="{Binding !!PhoneLoginQr}"
+                                               Width="218" Height="218" RenderOptions.BitmapInterpolationMode="None" />
+                                        <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding GameName}" FontWeight="Bold" />
+                                            <TextBlock Text="{loc:Localize Key=Account.PhoneApprovalHint}" FontSize="13"
+                                                       Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" />
+                                            <Button Classes="primary" Content="{loc:Localize Key=Account.PhoneApprovalStart}"
+                                                    IsVisible="{Binding !WaitForPhoneLoginCommand.IsRunning}" Command="{Binding WaitForPhoneLoginCommand}" />
+                                            <Button Content="{loc:Localize Key=Account.PhoneApprovalStop}"
+                                                    IsVisible="{Binding WaitForPhoneLoginCommand.IsRunning}" Command="{Binding WaitForPhoneLoginCancelCommand}" />
+                                            <TextBlock Text="{Binding TokenStatus}" FontSize="12" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource SemiColorText2}" />
+                                        </StackPanel>
+                                    </Grid>
                                 </TabItem>
                             </TabControl>
                         </StackPanel>

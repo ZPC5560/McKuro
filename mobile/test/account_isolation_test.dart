@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mckuro_companion/app_state.dart';
 import 'package:mckuro_companion/models/app_models.dart';
 import 'package:mckuro_companion/services/advisor.dart';
+import 'package:mckuro_companion/services/advisor_data.dart';
 import 'package:mckuro_companion/services/companion_client.dart';
 import 'package:mckuro_companion/services/local_store.dart';
 
@@ -38,15 +39,15 @@ class FixtureClient extends CompanionClient {
 
 class PausingAdvisor extends Advisor {
   final answer = Completer<String>();
-  late Map<String, dynamic> received;
+  late List<Map<String, dynamic>> received;
   @override
   Future<String> reply({
     required AppSettings settings,
     required List<ChatMessage> history,
-    required Map<String, dynamic>? context,
+    required AdvisorContext context,
     required void Function(String) onStatus,
   }) {
-    received = context!;
+    received = context.roles;
     return answer.future;
   }
 }
@@ -118,6 +119,17 @@ void main() {
       expect(state.selectedAccountId, 'punish:b:1000:42');
       final payload = jsonEncode(advisor.received);
       expect(payload, contains('乙号武器'));
+      for (final blocked in [
+        'punish:',
+        'playerId',
+        'serverId',
+        '同名',
+        'daily',
+        '1000',
+        'marker',
+      ]) {
+        expect(payload, isNot(contains(blocked)));
+      }
       expect(payload, isNot(contains('甲号武器')));
       expect(payload, isNot(contains('异服武器')));
       advisor.answer.complete('乙号建议');
@@ -130,6 +142,28 @@ void main() {
       await state.sync();
       expect(state.selectedAccount, isNull);
       expect(state.roles, isEmpty);
+    },
+  );
+
+  test(
+    'refuses identities and paired secrets before saving or invoking the advisor',
+    () async {
+      await state.initialize();
+      client.next = snapshot([first, second, otherServer]);
+      await state.sync();
+      state.selectAccount('punish:b:1000:42');
+      for (final input in [
+        '查询同名的战绩',
+        'UID=123456789',
+        '手机 13800000000',
+        desktop.token,
+        desktop.deviceId,
+      ]) {
+        await state.sendMessage(input).timeout(const Duration(seconds: 1));
+        expect(state.error, contains('请移除'));
+        expect(state.messages, isEmpty);
+        expect(state.chatting, isFalse);
+      }
     },
   );
 

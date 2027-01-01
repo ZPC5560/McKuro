@@ -19,6 +19,8 @@
     <PackageVersion Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
     <PackageVersion Include="Semi.Avalonia" Version="12.1.0.1" />
     <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.337" />
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageVersion Include="QRCoder" Version="1.10.0" />
 
     <!-- MVVM / 原生封装 -->
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
