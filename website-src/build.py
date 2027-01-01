@@ -223,8 +223,8 @@ def pages():
     home_head = head.substitute(
         title="McKuro · 鸣潮与战双帕弥什桌面启动器", path="", home="",
         home_current=' aria-current="location"', log_current="",
-        description="McKuro 是面向《鸣潮》和《战双帕弥什》的开源桌面启动器。管理安装与预下载，查看角色养成、活动日程和周期挑战。提供 Windows、macOS 和 Linux 客户端，双游戏功能在开发版中提供。",
-        og_description="从波片到血清，在一个窗口切换游戏、管理更新、查看角色和挑战记录。双游戏功能现已进入开发版。")
+        description="McKuro 是面向《鸣潮》和《战双帕弥什》的开源桌面启动器。管理安装与预下载，查看角色养成、活动日程和周期挑战。提供 Windows、macOS、Linux 客户端和 Android 随行端。",
+        og_description="从波片到血清，在一个窗口切换游戏、管理更新、查看角色和挑战记录，也能通过局域网同步到手机。")
     description = "按版本查看 McKuro 的新增功能、变更和修复记录。"
     log_head = head.substitute(
         title="更新日志 · McKuro", path="changelog.html", home="index.html",

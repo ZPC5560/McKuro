@@ -19,9 +19,11 @@ internal sealed class KuroScalarConverter : JsonConverter<string>
         writer.WriteStringValue(value);
 }
 
-/// <summary>战双小组件快照。缺失的计数和签到状态均为未知，不用 0 或 false 兜底。</summary>
+/// <summary>战双每日数据。缺失的计数和签到状态均为未知，不用 0 或 false 兜底。</summary>
 public sealed class PunishDailyData
 {
+    [JsonIgnore] public bool FromLauncher { get; init; }
+    [JsonIgnore] public int? Level { get; init; }
     [JsonPropertyName("gameId")] public int GameId { get; init; }
     [JsonPropertyName("userId"), JsonConverter(typeof(KuroScalarConverter))] public string? UserId { get; init; }
     [JsonPropertyName("serverId"), JsonConverter(typeof(KuroScalarConverter))] public string? ServerId { get; init; }
@@ -36,6 +38,10 @@ public sealed class PunishDailyData
     [JsonPropertyName("dormData")] public PunishProgress? Dorm { get; init; }
     [JsonPropertyName("activeData")] public PunishProgress? Activity { get; init; }
     [JsonPropertyName("bossData")] public List<PunishProgress?>? Challenges { get; init; }
+
+    // 每日活跃可以超出奖励上限。奖励进度封顶，原始累计值仍留在 Activity.Current。
+    [JsonIgnore] public int? ActivityProgress => Activity is { Current: { } current, Total: > 0 } activity
+        ? Math.Min(current, activity.Total.Value) : Activity?.Current;
 }
 
 public sealed class PunishProgress

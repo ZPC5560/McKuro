@@ -33,6 +33,13 @@ async function main() {
     fs.writeFileSync(path.join(assets, 'app-1024.png'), await render(dark, 1024, true));
     fs.writeFileSync(path.join(assets, 'tacet-light.png'), await render(svg, 128));
     fs.writeFileSync(path.join(assets, 'tacet-dark.png'), await render(dark, 128));
+
+    const android = path.resolve(__dirname, '../mobile/android/app/src/main/res');
+    fs.writeFileSync(path.resolve(__dirname, '../mobile/assets/app-256.png'), frames.at(-1));
+    for (const [density, size] of Object.entries({mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192})) {
+        fs.writeFileSync(path.join(android, `mipmap-${density}`, 'ic_launcher.png'), await render(dark, size, true));
+    }
+    fs.writeFileSync(path.join(android, 'drawable-xxxhdpi', 'tacet_wing.png'), await render(dark, 256));
 }
 
 main();

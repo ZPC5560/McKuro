@@ -3,7 +3,6 @@ using McKuro.Core.Models.Kuro;
 using McKuro.Core.Models.Wiki;
 using McKuro.Core.Services.Gacha;
 using McKuro.Core.Services.Game;
-using McKuro.Core.Services.Kuro;
 using McKuro.Core.Services.Notification;
 using McKuro.Core.Services.Tower;
 using McKuro.ViewModels;
@@ -315,6 +314,7 @@ public sealed class ReminderScheduler : IDisposable
         var settings = AppServices.Settings.Current;
         var boundKey = settings.HomeBoundAccountId;
         var accountId = settings.CurrentKuroUserId;
+        var selectedRoleId = string.IsNullOrWhiteSpace(accountId) ? null : settings.RoleId;
         if (!(settings.NotifLivenessEnabled && ReminderWindows.IsLivenessReminderTime(requestedAt))
             && !(settings.NotifWeeklyEnabled && ReminderWindows.IsWeeklyLastDay(requestedAt)))
         {
@@ -323,17 +323,19 @@ public sealed class ReminderScheduler : IDisposable
 
         // 与首页一致:绑定时只查该角色,不能在查询失败时拿其他角色的未完成数据发提醒。
         var data = string.IsNullOrEmpty(boundKey)
-            ? await AppServices.LocalDaily.GetDailyDataAsync(ct).ConfigureAwait(false)
+            ? await AppServices.LocalDaily.GetDailyDataAsync(ct, selectedRoleId).ConfigureAwait(false)
               ?? await AppServices.DailyData.GetDailyDataAsync(ct).ConfigureAwait(false)
             : await AppServices.LocalDaily.GetDailyDataForAsync(boundKey, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var current = AppServices.Settings.Current;
-        if (data is null || current.HomeBoundAccountId != boundKey || current.CurrentKuroUserId != accountId)
+        if (data is null || current.HomeBoundAccountId != boundKey || current.CurrentKuroUserId != accountId
+            || selectedRoleId is not null && current.RoleId != selectedRoleId)
         {
             return;
         }
         var now = DateTime.Now;
 
+        var owner = $"{data.LauncherAccountId ?? accountId}:{data.ServerName}:{data.RoleId}";
         // 每日活跃度:19 点后仍为 0 提醒(按天去重)
         var liveness = data.LivenessData;
         if (liveness is not null
@@ -345,7 +347,7 @@ public sealed class ReminderScheduler : IDisposable
             var limit = data.LivenessLimit > 0 ? data.LivenessLimit : 100;
             AppServices.Reminders.Raise(
                 // 按游戏日(服务器 UTC+8、4 点重置)去重,与本机时区无关
-                $"progress:liveness:{ReminderWindows.DayKey(now)}",
+                $"progress:liveness:{owner}:{ReminderWindows.DayKey(now)}",
                 NotificationKind.DailyLiveness,
                 LanguageService.Format("Notif.LivenessTitle"),
                 LanguageService.Format("Notif.LivenessMessage", limit),
@@ -357,7 +359,7 @@ public sealed class ReminderScheduler : IDisposable
             && WeeklyReminderPolicy.RemainingToRemind(data, requestedAt, now) is { } remaining)
         {
             AppServices.Reminders.Raise(
-                $"progress:weekly:{ReminderWindows.WeekKey(now)}:{data.RoleId}",
+                $"progress:weekly:{owner}:{ReminderWindows.WeekKey(now)}",
                 NotificationKind.WeeklyBoss,
                 LanguageService.Format("Notif.WeeklyTitle"),
                 LanguageService.Format("Notif.WeeklyMessage", remaining),
@@ -374,32 +376,12 @@ public sealed class ReminderScheduler : IDisposable
         var bound = settings.PunishHomeBoundCommanderId;
         var commander = settings.PunishSelectedCommanderId;
         var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
-        PunishProgress? activity;
-        PunishProgress? serum;
-        string owner;
-        if (bound.StartsWith("loc:", StringComparison.Ordinal))
-        {
-            var local = await AppServices.LocalPunishDaily.GetDailyDataForAsync(bound[4..], ct).ConfigureAwait(false);
-            if (local is null) return;
-            owner = bound;
-            activity = local.ActivenessUnlocked
-                ? new PunishProgress { Current = local.Activeness, Total = local.ActivenessTotal } : null;
-            serum = new PunishProgress { Current = local.ActionPoint, Total = local.ActionPointTotal };
-        }
-        else
-        {
-            if (account is null) return;
-            var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
-            var selected = bound.StartsWith("cmd:", StringComparison.Ordinal)
-                ? commanders?.FirstOrDefault(role => PunishCommanderService.KeyOf(role) == bound[4..])
-                : AppServices.PunishCommanders.SelectedFrom(commanders);
-            if (selected is null) return;
-            var daily = await AppServices.Kuro.GetPunishDailyAsync(account, selected, ct).ConfigureAwait(false);
-            if (daily is null) return;
-            owner = PunishCommanderService.KeyOf(selected);
-            activity = daily.Activity;
-            serum = daily.Serum;
-        }
+        var daily = await AppServices.PunishCommanders.GetDailyAsync(account, AppServices.LocalPunishDaily, ct).ConfigureAwait(false);
+        if (daily is null) return;
+        var activity = daily.Activity;
+        var serum = daily.Serum;
+        var owner = bound.StartsWith("loc:", StringComparison.Ordinal) ? bound
+            : $"{daily.UserId}|{daily.ServerId}|{daily.RoleId}";
         var now = DateTime.Now;
         var current = AppServices.Settings.Current;
         if (AppServices.KuroAccounts.ForGame(KuroGame.Punish) != account

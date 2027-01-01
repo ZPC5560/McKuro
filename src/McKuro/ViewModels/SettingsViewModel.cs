@@ -17,6 +17,7 @@ namespace McKuro.ViewModels;
 public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
 {
     public HomeWallpaper Wallpaper => AppServices.Wallpaper;
+    public CompanionController Companion => AppServices.Companion;
 
     private readonly IMessenger _messenger;
     private KuroGame _selectedGame = KuroGame.Waves;
@@ -123,6 +124,16 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
             GameRootDir = settings.GameRootDir;
             StartGameArguments = settings.StartGameArguments;
             StartGameExeName = settings.StartGameExeName;
+            var punish = settings as PunishGameSettings;
+            MinimizeOnLaunch = punish is null ? appSettings.MinimizeOnLaunch : punish.MinimizeOnLaunch;
+            var location = punish is null ? appSettings.MinimizeLocationOnLaunch : punish.MinimizeLocationOnLaunch;
+            MinimizeLocationIndex = location == "Tray" ? 1 : 0;
+            AfterGameExitIndex = (punish is null ? appSettings.AfterGameExitAction : punish.AfterGameExitAction) switch
+            {
+                "ShowMainWindow" => 1,
+                "ExitApp" => 2,
+                _ => 0,
+            };
 
             ServerTypes.Clear();
             if (game == KuroGame.Waves)
@@ -389,7 +400,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
 
     partial void OnMinimizeOnLaunchChanged(bool value)
     {
-        AppServices.Settings.Current.MinimizeOnLaunch = value;
+        if (_syncingGameSettings || !IsBuiltInGame) return;
+        if (CurrentGameSettings is PunishGameSettings punish) punish.MinimizeOnLaunch = value;
+        else AppServices.Settings.Current.MinimizeOnLaunch = value;
         AppServices.Settings.Save();
         OnPropertyChanged(nameof(ShowMinimizeLocationSetting));
     }
@@ -405,7 +418,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         [LanguageService.Format("AfterExit.Keep"), LanguageService.Format("AfterExit.Show"), LanguageService.Format("AfterExit.Exit")];
 
     /// <summary>最小化位置行是否显示:仅启用「启动游戏后最小化主窗口」时显示。</summary>
-    public bool ShowMinimizeLocationSetting => IsWavesSelected && MinimizeOnLaunch;
+    public bool ShowMinimizeLocationSetting => IsBuiltInGame && MinimizeOnLaunch;
 
     /// <summary>最小化位置:0=任务栏,1=系统托盘。</summary>
     [ObservableProperty]
@@ -414,7 +427,10 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
     /// <summary>最小化位置即时保存(无需点保存)。</summary>
     partial void OnMinimizeLocationIndexChanged(int value)
     {
-        AppServices.Settings.Current.MinimizeLocationOnLaunch = value == 1 ? "Tray" : "Taskbar";
+        if (_syncingGameSettings || !IsBuiltInGame || value is < 0 or > 1) return;
+        var location = value == 1 ? "Tray" : "Taskbar";
+        if (CurrentGameSettings is PunishGameSettings punish) punish.MinimizeLocationOnLaunch = location;
+        else AppServices.Settings.Current.MinimizeLocationOnLaunch = location;
         AppServices.Settings.Save();
     }
 
@@ -425,12 +441,15 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
     /// <summary>游戏结束后窗口状态即时保存(无需点保存)。</summary>
     partial void OnAfterGameExitIndexChanged(int value)
     {
-        AppServices.Settings.Current.AfterGameExitAction = value switch
+        if (_syncingGameSettings || !IsBuiltInGame || value is < 0 or > 2) return;
+        var action = value switch
         {
             1 => "ShowMainWindow",
             2 => "ExitApp",
             _ => "KeepCurrent",
         };
+        if (CurrentGameSettings is PunishGameSettings punish) punish.AfterGameExitAction = action;
+        else AppServices.Settings.Current.AfterGameExitAction = action;
         AppServices.Settings.Save();
     }
 
@@ -1535,6 +1554,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
     public bool IsDownloadActive =>
         IsCategoryPanelActive(SettingsCategoryKeys.Download, SettingsCategoryKeys.Single);
 
+    public bool IsCompanionActive =>
+        IsCategoryPanelActive(SettingsCategoryKeys.Companion, SettingsCategoryKeys.Single);
+
     public bool IsAboutPlatformActive =>
         IsCategoryPanelActive(SettingsCategoryKeys.About, SettingsCategoryKeys.AboutPlatform);
 
@@ -1552,6 +1574,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         nameof(IsGameRepairActive),
         nameof(IsNotificationsActive),
         nameof(IsDownloadActive),
+        nameof(IsCompanionActive),
         nameof(IsAboutPlatformActive),
         nameof(IsAboutUpdateActive),
         // 派生自 IsAppearanceVideoActive:离开视频子页即停掉自定义视频预览
@@ -1620,6 +1643,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         download.SubTabs.Add(new SettingsSubTabItem { Key = SettingsCategoryKeys.Single, Title = LanguageService.Format("Section.Download") });
 
         var about = Category(SettingsCategoryKeys.About, "Section.About", FluentIcons.Common.Icon.Info);
+        var companion = Category(SettingsCategoryKeys.Companion, "Section.Companion", FluentIcons.Common.Icon.Phone);
+        companion.SubTabs.Add(new SettingsSubTabItem { Key = SettingsCategoryKeys.Single, Title = LanguageService.Format("Section.Companion") });
         about.SubTabs.Add(new SettingsSubTabItem { Key = SettingsCategoryKeys.AboutPlatform, Title = LanguageService.Format("Settings.SubTab.Platform") });
         about.SubTabs.Add(new SettingsSubTabItem { Key = SettingsCategoryKeys.AboutUpdate, Title = LanguageService.Format("Settings.SubTab.Update") });
 
@@ -1628,6 +1653,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         Categories.Add(game);
         Categories.Add(notifications);
         Categories.Add(download);
+        Categories.Add(companion);
         Categories.Add(about);
         SelectedCategory = Categories[0];
     }
@@ -1651,14 +1677,6 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         _customLauncherEnabled = s.CustomLauncherEnabled;
         _customLauncherPath = s.CustomLauncherPath;
         _customLauncherArguments = s.CustomLauncherArguments;
-        _minimizeOnLaunch = s.MinimizeOnLaunch;
-        _minimizeLocationIndex = s.MinimizeLocationOnLaunch == "Tray" ? 1 : 0;
-        _afterGameExitIndex = s.AfterGameExitAction switch
-        {
-            "ShowMainWindow" => 1,
-            "ExitApp" => 2,
-            _ => 0,
-        };
         _backgroundVideoEnabled = s.BackgroundVideoEnabled;
         _backgroundVideoMode = s.BackgroundVideoMode;
         _customBackgroundVideoPath = s.CustomBackgroundVideoPath;

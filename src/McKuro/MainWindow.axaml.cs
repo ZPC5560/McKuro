@@ -15,6 +15,8 @@ using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using McKuro.Core.Services.Game;
+using McKuro.Core.Services.Settings;
 using McKuro.Services;
 
 namespace McKuro;
@@ -384,12 +386,18 @@ public partial class MainWindow : Window
 
         // 最小化位置=系统托盘 且游戏会话进行中(启动中/游戏中):点击最小化 → 隐藏到托盘,
         // 从托盘恢复后再最小化仍回托盘;游戏进程结束(会话空闲)后恢复为常规任务栏最小化。
-        if (state == WindowState.Minimized
-            && AppServices.Settings.Current.MinimizeLocationOnLaunch == "Tray"
-            && AppServices.GameMonitor.State != GameSessionState.Idle)
+        if (state == WindowState.Minimized && AppServices.IsGameSessionActive)
         {
-            HideToTray();
-            return;
+            var settings = AppServices.Settings.Current;
+            var usePunish = AppServices.PunishMonitor.State != GameSessionState.Idle
+                && (AppServices.GameMonitor.State == GameSessionState.Idle || settings.SelectedGame == (int)KuroGame.Punish);
+            var location = usePunish ? ((PunishGameSettings)settings.ForGame(KuroGame.Punish)).MinimizeLocationOnLaunch
+                : settings.MinimizeLocationOnLaunch;
+            if (location == "Tray")
+            {
+                HideToTray();
+                return;
+            }
         }
 
         // 从最大化/最小化切回普通状态时,系统已恢复之前的窗口矩形;

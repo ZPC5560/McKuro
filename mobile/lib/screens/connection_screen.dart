@@ -1,0 +1,489 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../app_state.dart';
+import '../models/app_models.dart';
+import '../widgets/companion_widgets.dart';
+
+class ConnectionScreen extends StatefulWidget {
+  const ConnectionScreen({super.key, required this.state});
+  final AppState state;
+
+  @override
+  State<ConnectionScreen> createState() => _ConnectionScreenState();
+}
+
+class _ConnectionScreenState extends State<ConnectionScreen> {
+  final _pairForm = GlobalKey<FormState>();
+  final _settingsForm = GlobalKey<FormState>();
+  final _host = TextEditingController();
+  final _port = TextEditingController(text: '24680');
+  final _code = TextEditingController();
+  final _codeFocus = FocusNode();
+  late final TextEditingController _baseUrl;
+  late final TextEditingController _apiKey;
+  late final TextEditingController _model;
+  late final TextEditingController _searchApiKey;
+  late String _searchProvider;
+  late bool _shareAccountData;
+  bool _showModelKey = false;
+  bool _showSearchKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final settings = widget.state.settings;
+    _baseUrl = TextEditingController(text: settings.baseUrl);
+    _apiKey = TextEditingController(text: settings.apiKey);
+    _model = TextEditingController(text: settings.model);
+    _searchApiKey = TextEditingController(text: settings.searchApiKey);
+    _searchProvider = settings.searchProvider;
+    _shareAccountData = settings.shareAccountData;
+    final host = widget.state.connectionHost;
+    if (host != null) _host.text = host;
+    _port.text = widget.state.connectionPort.toString();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _host,
+      _port,
+      _code,
+      _baseUrl,
+      _apiKey,
+      _model,
+      _searchApiKey,
+    ]) {
+      controller.dispose();
+    }
+    _codeFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      children: [
+        Text('连接你的\n养成工作台', style: Theme.of(context).textTheme.headlineLarge),
+        const SizedBox(height: 10),
+        const Text('桌面管数据，手机随时看'),
+        const SizedBox(height: 24),
+        if (state.isPaired) ...[
+          SurfaceCard(
+            color: const Color(0xFFEAF0FF),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.desktop_windows_rounded,
+                      color: brandBlue,
+                      size: 26,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        state.desktopName!,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                    const StatusPill(label: '已配对', active: true),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${state.connectionHost}:${state.connectionPort}',
+                  style: const TextStyle(fontSize: 13, color: mutedInk),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  state.syncedAt == null
+                      ? '尚未同步'
+                      : '同步于 ${displayTime(state.syncedAt)}',
+                  style: const TextStyle(fontSize: 12, color: mutedInk),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    ActionButton(
+                      label: '立即同步',
+                      icon: Icons.refresh_rounded,
+                      onPressed: state.busy || state.chatting ? null : state.sync,
+                    ),
+                    PressScale(
+                      child: TextButton(
+                        onPressed: state.busy || state.chatting ? null : state.disconnect,
+                        child: const Text('解除配对'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+        SectionHeading(
+          title: '附近的桌面',
+          caption: '电脑和手机连接同一局域网',
+          action: PressScale(
+            child: IconButton(
+              onPressed: state.busy || state.chatting ? null : state.discover,
+              tooltip: '发现局域网设备',
+              icon: const Icon(Icons.radar_rounded),
+            ),
+          ),
+        ),
+        if (state.devices.isEmpty)
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '在桌面设置中开启手机同步',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  '开启后点击发现设备，再输入桌面显示的配对码。',
+                  style: TextStyle(fontSize: 13, color: mutedInk),
+                ),
+                const SizedBox(height: 16),
+                ActionButton(
+                  label: '发现设备',
+                  icon: Icons.radar_rounded,
+                  tonal: true,
+                  onPressed: state.busy || state.chatting ? null : state.discover,
+                ),
+              ],
+            ),
+          )
+        else ...[
+          for (final device in state.devices)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SurfaceCard(
+                onTap: () {
+                  _host.text = device.host;
+                  _port.text = device.port.toString();
+                  _codeFocus.requestFocus();
+                },
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.computer_rounded,
+                      color: brandBlue,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 15),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            device.deviceName,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: ink,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            '${device.host}:${device.port}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: mutedInk),
+                  ],
+                ),
+              ),
+            ),
+        ],
+        const SizedBox(height: 20),
+        const SectionHeading(title: '配对桌面', caption: '发现不到时，可手动输入桌面地址'),
+        SurfaceCard(
+          child: Form(
+            key: _pairForm,
+            child: Column(
+              children: [
+                TextFormField(
+                  controller: _host,
+                  style: const TextStyle(fontSize: 16),
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: '桌面 IP 地址',
+                    hintText: '192.168.1.100',
+                    prefixIcon: Icon(Icons.lan_outlined),
+                  ),
+                  validator: (value) =>
+                      value == null || value.trim().isEmpty ? '请输入桌面地址' : null,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: _port,
+                        style: const TextStyle(fontSize: 16),
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(labelText: '端口'),
+                        validator: (value) {
+                          final port = int.tryParse(value ?? '');
+                          return port == null || port < 1 || port > 65535
+                              ? '端口无效'
+                              : null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: _code,
+                        focusNode: _codeFocus,
+                        style: const TextStyle(fontSize: 18, letterSpacing: 3),
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: '六位配对码',
+                          counterText: '',
+                        ),
+                        validator: (value) =>
+                            value?.length == 6 ? null : '请输入六位配对码',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ActionButton(
+                    label: '配对并同步',
+                    icon: Icons.link_rounded,
+                    onPressed: state.busy || state.chatting
+                        ? null
+                        : () {
+                            if (!_pairForm.currentState!.validate()) return;
+                            FocusScope.of(context).unfocus();
+                            state.pair(
+                              host: _host.text.trim(),
+                              port: int.parse(_port.text),
+                              code: _code.text,
+                            );
+                          },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  '仅在可信局域网使用。手机不需要库街区账号或密码。',
+                  style: TextStyle(fontSize: 11, color: mutedInk),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 28),
+        const SectionHeading(title: '模型服务', caption: '接入支持工具调用的 OpenAI 兼容接口'),
+        SurfaceCard(
+          child: Form(
+            key: _settingsForm,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: _baseUrl,
+                  style: const TextStyle(fontSize: 16),
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'API 地址',
+                    hintText: 'https://api.example.com/v1',
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) return null;
+                    final uri = Uri.tryParse(value.trim());
+                    return uri == null ||
+                            !['https', 'http'].contains(uri.scheme) ||
+                            uri.host.isEmpty
+                        ? '请输入完整的 API 地址'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _apiKey,
+                  style: const TextStyle(fontSize: 16),
+                  obscureText: !_showModelKey,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: 'API Key',
+                    suffixIcon: PressScale(
+                      child: IconButton(
+                        onPressed: () =>
+                            setState(() => _showModelKey = !_showModelKey),
+                        tooltip: _showModelKey ? '隐藏模型密钥' : '显示模型密钥',
+                        icon: Icon(
+                          _showModelKey
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _model,
+                  style: const TextStyle(fontSize: 16),
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: '模型名称',
+                    hintText: '服务商提供的模型 ID',
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Divider(),
+                const SizedBox(height: 14),
+                const Text(
+                  '联网搜索',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '为模型补充攻略来源、版本信息和当前数据。',
+                  style: TextStyle(fontSize: 12, color: mutedInk),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _searchProvider,
+                  decoration: const InputDecoration(labelText: '搜索服务'),
+                  style: const TextStyle(
+                    fontFamily: 'Roboto',
+                    fontSize: 16,
+                    color: ink,
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'brave',
+                      child: Text('Brave Search'),
+                    ),
+                    DropdownMenuItem(value: 'tavily', child: Text('Tavily')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => _searchProvider = value);
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _searchApiKey,
+                  style: const TextStyle(fontSize: 16),
+                  obscureText: !_showSearchKey,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: '搜索 API Key',
+                    suffixIcon: PressScale(
+                      child: IconButton(
+                        onPressed: () =>
+                            setState(() => _showSearchKey = !_showSearchKey),
+                        tooltip: _showSearchKey ? '隐藏搜索密钥' : '显示搜索密钥',
+                        icon: Icon(
+                          _showSearchKey
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Divider(),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    '允许模型读取账号数据',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: ink,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    '发送当前所选账号的游戏数据到你配置的模型服务',
+                    style: TextStyle(fontSize: 12, color: mutedInk),
+                  ),
+                  value: _shareAccountData,
+                  onChanged: (value) =>
+                      setState(() => _shareAccountData = value),
+                ),
+                const SizedBox(height: 10),
+                ActionButton(
+                  label: '保存服务配置',
+                  icon: Icons.check_rounded,
+                  onPressed: state.busy || state.chatting
+                      ? null
+                      : () async {
+                          if (!_settingsForm.currentState!.validate()) return;
+                          FocusScope.of(context).unfocus();
+                          await state.saveSettings(
+                            AppSettings(
+                              baseUrl: _baseUrl.text.trim(),
+                              apiKey: _apiKey.text.trim(),
+                              model: _model.text.trim(),
+                              searchProvider: _searchProvider,
+                              searchApiKey: _searchApiKey.text.trim(),
+                              shareAccountData: _shareAccountData,
+                            ),
+                          );
+                          if (!context.mounted || state.error != null) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('服务配置已保存')),
+                          );
+                        },
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  '密钥保存在本机安全存储中，不会同步到桌面。',
+                  style: TextStyle(fontSize: 11, color: mutedInk),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

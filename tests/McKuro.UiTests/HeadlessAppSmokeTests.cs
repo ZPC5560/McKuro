@@ -657,6 +657,7 @@ public sealed class HeadlessAppSmokeTests
             [("game", "repair")] = "Repair.Title",
             [("notifications", "main")] = "Notif.Enable",
             [("download", "main")] = "Settings.Concurrency",
+            [("companion", "main")] = "Section.Companion",
             [("about", "platform")] = "Settings.CurrentPlatform",
             [("about", "update")] = "Settings.SelfUpdate",
         };

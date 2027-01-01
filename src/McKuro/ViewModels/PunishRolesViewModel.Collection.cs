@@ -11,13 +11,18 @@ public sealed record PunishInfoRow(string Name, string? Value, string? Icon = nu
     public string? ImageUrl => PunishRolesViewModel.HttpsImage(Icon);
 }
 
+public sealed record PunishEquipmentSection(string Title, IReadOnlyList<PunishInfoRow> Items, string? Note = null);
+
 public sealed record OwnedFrame(PunishFrame Frame)
 {
     public string? ImageUrl => PunishRolesViewModel.HttpsImage(Frame.IconUrl);
     public string[] Categories { get; } = string.Join(',', Frame.Element, Frame.Effect, Frame.Career, Frame.Grade)
         .Split([',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    public string Summary => string.Join("  ·  ", new[] { Frame.Grade, Frame.Level is { } level ? $"Lv. {level}" : null,
-        Frame.FightAbility is { } score ? LanguageService.Format("Punish.Power", score) : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    public string? Power => Frame.FightAbility is { } score ? LanguageService.Format("Punish.Power", score) : null;
+    public string? Level => Frame.Level is { } level ? $"Lv. {level}" : null;
+    public string Summary => string.Join("  ·  ", new[] { Frame.Grade, Level }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    public string Attributes => string.Join("  ·  ", new[] { Frame.Element, Frame.Effect }
+        .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
 }
 
 public sealed partial class PunishRolesViewModel
@@ -33,7 +38,8 @@ public sealed partial class PunishRolesViewModel
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SkinRows))]
     private int _skinColumns = 4;
     public IEnumerable<PunishInfoRow[]> SkinRows => Skins.Chunk(SkinColumns);
-    [ObservableProperty] private IReadOnlyList<PunishInfoRow> _equipment = [];
+    [ObservableProperty] private IReadOnlyList<PunishEquipmentSection> _equipment = [];
+    [ObservableProperty] private string? _frameCareer;
     [ObservableProperty] private string? _collectionStatus;
     [ObservableProperty] private string? _buildStatus;
     [ObservableProperty] private string? _collectionCount;
@@ -73,6 +79,7 @@ public sealed partial class PunishRolesViewModel
         _collectionRequest = null;
         if (SetProperty(ref _pickedFrame, null, nameof(PickedFrame))) OnPropertyChanged(nameof(HasPickedFrame));
         Equipment = [];
+        FrameCareer = null;
         BuildStatus = null;
     }
 
@@ -109,6 +116,7 @@ public sealed partial class PunishRolesViewModel
         {
             _collectionRequest?.Cancel();
             Equipment = [];
+            FrameCareer = frame.Frame.Career;
             BuildStatus = LanguageService.Get("Punish.Loading");
         }
         _collectionRequest = request;
@@ -135,7 +143,9 @@ public sealed partial class PunishRolesViewModel
                 case { Show: false }:
                     Error("Punish.Private");
                     break;
-                case PunishRoster { CharacterList: { } list }:
+                case PunishRoster { CharacterList: { } list } roster:
+                    if (selected.Role.ServerId is { Length: > 0 } rosterServer && selected.Role.RoleId is { Length: > 0 } rosterPlayer)
+                        AppServices.CompanionSnapshots?.CapturePunishRoster(owner.UserId, rosterServer, rosterPlayer, selected.Role.RoleName, roster);
                     _roster = list.Where(c => c is { BodyId: > 0 } && !string.IsNullOrWhiteSpace(c.BodyName))
                         .DistinctBy(c => c.BodyId).OrderByDescending(c => c.FightAbility).Select(c => new OwnedFrame(c)).ToArray();
                     Frames = _roster;
@@ -158,16 +168,20 @@ public sealed partial class PunishRolesViewModel
                     }
                     CollectionStatus = Skins.Count > 0 ? null : LanguageService.Get(skins.Count > 0 ? "Punish.BoxFailed" : "Punish.NoItems");
                     break;
-                case PunishBuild { Character: { } character }:
+                case PunishBuild { Character: { } character } build:
+                    if (selected.Role.ServerId is { Length: > 0 } buildServer && selected.Role.RoleId is { Length: > 0 } buildPlayer)
+                        AppServices.CompanionSnapshots?.CapturePunishBuild(owner.UserId, buildServer, buildPlayer, selected.Role.RoleName, build, frame?.Frame);
+                    if (character.Body?.Career is { Length: > 0 } career) FrameCareer = career;
                     Equipment = ToEquipment(character);
-                    BuildStatus = Equipment.Count > 0 ? null : LanguageService.Get("Punish.NoItems");
+                    BuildStatus = Equipment.Count > 0 || !string.IsNullOrWhiteSpace(FrameCareer)
+                        ? null : LanguageService.Get("Punish.NoItems");
                     break;
                 default:
                     Error("Punish.BoxFailed");
                     break;
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException or IOException or ArgumentException)
         {
             if (IsCurrent()) Error("Punish.BoxFailed");
         }
@@ -181,30 +195,38 @@ public sealed partial class PunishRolesViewModel
         }
     }
 
-    private static List<PunishInfoRow> ToEquipment(PunishCharacter character)
+    private static List<PunishEquipmentSection> ToEquipment(PunishCharacter character)
     {
-        var rows = new List<PunishInfoRow>();
-        if (character.Body?.Career is { Length: > 0 } career)
-            rows.Add(new(LanguageService.Get("Punish.Catalogue.FrameType"), career));
+        var sections = new List<PunishEquipmentSection>();
         if (character.WeaponInfo is { } weapon)
         {
-            if (weapon.Weapon?.Name is { Length: > 0 } name)
-                rows.Add(new(LanguageService.Get("Punish.Weapon"), name, weapon.Weapon.IconUrl));
-            if (weapon.OverRunLevel is { } level)
-                rows.Add(new(LanguageService.Get("Punish.Overrun"), level.ToString()));
-            foreach (var resonance in weapon.ResonanceList ?? [])
-                if (resonance?.Name is { Length: > 0 } skill)
-                    rows.Add(new(LanguageService.Get("Punish.Resonance"), skill, resonance.IconUrl));
+            var title = LanguageService.Get("Punish.Weapon");
+            var note = weapon.OverRunLevel is { } level ? $"{LanguageService.Get("Punish.Overrun")} {level}" : null;
+            if (weapon.Weapon is { Name: { Length: > 0 } name } item)
+                sections.Add(new(title, [new(title, name, item.IconUrl)], note));
+            else if (note is not null)
+                sections.Add(new(title, [], note));
+            AddGroup("Punish.Resonance", weapon.ResonanceList, showCount: false);
         }
-        foreach (var suit in character.ChipSuitList ?? [])
-            if (suit?.Name is { Length: > 0 } chip)
-                rows.Add(new(LanguageService.Get("Punish.Chip"), suit.Num is { } count ? $"{chip} × {count}" : chip, suit.IconUrl));
+        AddGroup("Punish.Chip", character.ChipSuitList, showCount: true);
         if (character.Partner is { Partner.Name: { Length: > 0 } partner } pet)
         {
             var text = string.Join("  ", new[] { partner, pet.Grade, pet.Level is { } lv ? $"Lv. {lv}" : null }
                 .Where(x => !string.IsNullOrWhiteSpace(x)));
-            rows.Add(new(LanguageService.Get("Punish.Partner"), text, pet.Partner.IconUrl));
+            var title = LanguageService.Get("Punish.Partner");
+            sections.Add(new(title, [new(title, text, pet.Partner.IconUrl)]));
         }
-        return rows;
+        return sections;
+
+        void AddGroup(string key, List<PunishGear>? gear, bool showCount)
+        {
+            if (gear is null) return;
+            var title = LanguageService.Get(key);
+            var items = new List<PunishInfoRow>();
+            foreach (var item in gear)
+                if (item?.Name is { Length: > 0 } name)
+                    items.Add(new(title, showCount && item.Num is { } count ? $"{name} × {count}" : name, item.IconUrl));
+            if (items.Count > 0) sections.Add(new(title, items));
+        }
     }
 }

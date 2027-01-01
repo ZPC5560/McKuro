@@ -13,6 +13,7 @@ public static class SettingsCategoryKeys
     public const string Game = "game";
     public const string Notifications = "notifications";
     public const string Download = "download";
+    public const string Companion = "companion";
     public const string About = "about";
 
     // ---- 二级子标签 ----

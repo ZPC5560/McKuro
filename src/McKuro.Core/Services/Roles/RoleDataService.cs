@@ -99,12 +99,13 @@ public sealed class RoleDataService : IRoleDataService
         try
         {
             await EnsurePublicIpAsync(ct).ConfigureAwait(false);
-            var deviceId = _accounts.ForGame(KuroGame.Waves)?.DeviceId ?? Guid.NewGuid().ToString("N");
+            var active = _accounts.ForGame(KuroGame.Waves);
+            var deviceId = active?.DeviceId ?? Guid.NewGuid().ToString("N");
 
             // 1. 通过角色列表接口确认角色条目存在,并取库街区 userId(requestToken 需要)
             //    (对齐 WutheringWavesTool: serverId/gameId 用固定官方值,只需条目 roleId + userId)
             var gamer = await _kuro.GetGamerAsync(
-                new KuroAccount { Token = token, DeviceId = deviceId },
+                new KuroAccount { Token = token, DeviceId = deviceId, UserId = active?.Token == token ? active.UserId : "" },
                 (int)KuroGameType.Waves,
                 ct).ConfigureAwait(false);
             // token 失效(如账号在其他设备登录)时 Code != 200 → 明确提示重新登录
@@ -118,8 +119,8 @@ public sealed class RoleDataService : IRoleDataService
                     Message = CoreStrings.F("Core.Roles.LoginExpired", $"登录已失效(账号可能已在其他设备登录),请重新登录 ({gamer.Msg ?? $"code={gamer.Code}"})", gamer.Msg ?? $"code={gamer.Code}"),
                 };
             }
-            var item = gamer?.Data?.FirstOrDefault(r => r.RoleId == roleId);
-            if (item is null)
+            var item = FindWavesRole(gamer, roleId);
+            if (item?.UserId is not { Length: > 0 } userId)
             {
                 _logger.LogWarning("未找到角色条目(角色 ID 与账号不匹配): roleId={RoleId}", roleId);
                 return new RoleDataLoadResult
@@ -128,8 +129,6 @@ public sealed class RoleDataService : IRoleDataService
                     Message = CoreStrings.T("Core.Roles.RoleNotFound", "未找到该角色条目(请确认角色 ID 与当前账号一致)"),
                 };
             }
-            var userId = item.UserId ?? _accounts.ForGame(KuroGame.Waves)?.UserId ?? "";
-
             // 2. requestToken 换 B-At 令牌(对齐 WutheringWavesTool BaseTask.requestToken)
             var accessToken = await _api.GetAccessTokenAsync(
                 token, deviceId, roleId, userId, "android", ct).ConfigureAwait(false);
@@ -208,14 +207,17 @@ public sealed class RoleDataService : IRoleDataService
         try
         {
             await EnsurePublicIpAsync(ct).ConfigureAwait(false);
-            var deviceId = _accounts.ForGame(KuroGame.Waves)?.DeviceId ?? Guid.NewGuid().ToString("N");
+            var active = _accounts.ForGame(KuroGame.Waves);
+            var deviceId = active?.DeviceId ?? Guid.NewGuid().ToString("N");
+            var owner = active?.Token == token ? active.UserId : "";
 
             // 1. 复用在用的访问会话(列表同步后点击);会话须属于同一登录 token + 同一角色条目,
             //    否则(换号/换角色后)完整走 getGamer → requestToken
             var session = Volatile.Read(ref _session);
-            if (session is null || session.LoginToken != token || session.RoleId != roleId)
+            if (session is null || session.LoginToken != token || session.RoleId != roleId
+                || owner.Length > 0 && session.UserId != owner)
             {
-                session = await EnsureAccessTokenAsync(token, roleId, deviceId, ct).ConfigureAwait(false);
+                session = await EnsureAccessTokenAsync(token, roleId, deviceId, owner, ct).ConfigureAwait(false);
                 if (session is null)
                 {
                     return new KujiequApiClient.RoleDetailResult(null, false);
@@ -227,6 +229,7 @@ public sealed class RoleDataService : IRoleDataService
                 session.AccessToken, deviceId, roleId, targetRoleId, "android", ct).ConfigureAwait(false);
             if (result.Detail is not null)
             {
+                if (result.Detail.Role?.RoleId != targetRoleId) return new(null, false);
                 UpdateCacheRole(session.UserId, roleId, result.Detail);
                 return result;
             }
@@ -241,7 +244,7 @@ public sealed class RoleDataService : IRoleDataService
             ct.ThrowIfCancellationRequested();
             // 只清掉"本次用过的那个"会话:并发的列表同步可能已换上新会话,不能误清
             Interlocked.CompareExchange(ref _session, null, session);
-            var renewed = await EnsureAccessTokenAsync(token, roleId, deviceId, ct).ConfigureAwait(false);
+            var renewed = await EnsureAccessTokenAsync(token, roleId, deviceId, owner, ct).ConfigureAwait(false);
             if (renewed is not null)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
@@ -249,6 +252,7 @@ public sealed class RoleDataService : IRoleDataService
                     renewed.AccessToken, deviceId, roleId, targetRoleId, "android", ct).ConfigureAwait(false);
                 if (result.Detail is not null)
                 {
+                    if (result.Detail.Role?.RoleId != targetRoleId) return new(null, false);
                     UpdateCacheRole(renewed.UserId, roleId, result.Detail);
                 }
             }
@@ -282,11 +286,18 @@ public sealed class RoleDataService : IRoleDataService
         _api.PublicIp = _kuro.Ip;
     }
 
+    private static GameRoilDataItem? FindWavesRole(GamerRoil? gamer, string roleId)
+    {
+        var matches = gamer?.Data?.Where(r => r.GameId == (int)KuroGameType.Waves && r.RoleId == roleId)
+            .Take(2).ToArray();
+        return matches is [var role] ? role : null;
+    }
+
     /// <summary>getGamer → 校验角色条目 → requestToken;成功写入并返回新的 <see cref="AccessSession"/>,失败返回 null。</summary>
-    private async Task<AccessSession?> EnsureAccessTokenAsync(string token, string roleId, string deviceId, CancellationToken ct)
+    private async Task<AccessSession?> EnsureAccessTokenAsync(string token, string roleId, string deviceId, string owner, CancellationToken ct)
     {
         var gamer = await _kuro.GetGamerAsync(
-            new KuroAccount { Token = token, DeviceId = deviceId },
+            new KuroAccount { Token = token, DeviceId = deviceId, UserId = owner },
             (int)KuroGameType.Waves,
             ct).ConfigureAwait(false);
         if (gamer is not null && gamer.Code != 200)
@@ -295,13 +306,12 @@ public sealed class RoleDataService : IRoleDataService
                 gamer.Code, gamer.Msg);
             return null;
         }
-        var item = gamer?.Data?.FirstOrDefault(r => r.RoleId == roleId);
-        if (item is null)
+        var item = FindWavesRole(gamer, roleId);
+        if (item?.UserId is not { Length: > 0 } userId)
         {
             _logger.LogWarning("未找到角色条目(角色 ID 与账号不匹配): roleId={RoleId}", roleId);
             return null;
         }
-        var userId = item.UserId ?? _accounts.ForGame(KuroGame.Waves)?.UserId ?? "";
         var accessToken = await _api.GetAccessTokenAsync(
             token, deviceId, roleId, userId, "android", ct).ConfigureAwait(false);
         if (string.IsNullOrEmpty(accessToken))
@@ -336,7 +346,7 @@ public sealed class RoleDataService : IRoleDataService
         // 读-合并-写整体持有连接闸门(评审反馈):读与写分别加锁时,并发的详情回写
         // (UpdateCacheRole)可能夹在中间,随后这里的写回会把那份详情覆盖丢失。闸门可重入,内部读写照常取锁。
         using var _gate = _db.Enter();
-        var cached = ReadCacheRoles(userId, roleId) ?? ReadCacheRoles("", roleId) ?? [];
+        var cached = ReadCacheRoles(userId, roleId) ?? ReadLegacyRoles(userId, roleId) ?? [];
         var cachedByCardId = new Dictionary<int, RoleDetail>();
         foreach (var r in cached)
         {
@@ -363,7 +373,7 @@ public sealed class RoleDataService : IRoleDataService
     /// <summary>把缓存中已同步过的角色详情合并进新拉取的列表项(按 cardRoleId 匹配;保留列表已有的最新基础信息)。</summary>
     private void MergeCachedDetails(IReadOnlyList<RoleDetail> freshList, string userId, string roleId)
     {
-        var cached = ReadCacheRoles(userId, roleId) ?? ReadCacheRoles("", roleId);
+        var cached = ReadCacheRoles(userId, roleId) ?? ReadLegacyRoles(userId, roleId);
         if (cached is not { Count: > 0 })
         {
             return;
@@ -476,7 +486,7 @@ public sealed class RoleDataService : IRoleDataService
         }
         // 读-合并-写整体持有连接闸门(同 MergeListIntoCachedRoles):防止并发合并互相覆盖丢详情
         using var _gate = _db.Enter();
-        var roles = ReadCacheRoles(userId, roleId) ?? ReadCacheRoles("", roleId) ?? new List<RoleDetail>();
+        var roles = ReadCacheRoles(userId, roleId) ?? ReadLegacyRoles(userId, roleId) ?? new List<RoleDetail>();
         var idx = roles.FindIndex(r => (r.Role?.RoleId ?? 0) == cardId);
         if (idx >= 0)
         {
@@ -509,14 +519,15 @@ public sealed class RoleDataService : IRoleDataService
         }
         try
         {
-            var roles = ReadCacheRoles(accountId ?? "", playerId);
+            using var gate = _db.Enter();
+            var roles = ReadCacheRoles(accountId, playerId);
             if (roles is not null)
             {
                 // 当前账号行以列表同步写入,天然含有只有基础信息的角色(详情按点击补),
                 // 因此不能再用"整行是否全部完整"来决定是否换成旧的空账号键缓存 ——
                 // 那会把刚同步到的整份角色列表换回旧版那几条(表现为"重开又退回几个角色")。
                 // 正确做法:以当前账号行为准(它是最新的角色集合),仅用旧版缓存**补全详情**。
-                var merged = MergeLegacyDetailInto(roles, ReadCacheRoles("", playerId));
+                var merged = MergeLegacyDetailInto(roles, ReadLegacyRoles(accountId, playerId));
                 var usedLegacy = merged is not null;
                 return new RoleDataLoadResult
                 {
@@ -529,8 +540,8 @@ public sealed class RoleDataService : IRoleDataService
             }
 
             // 兼容旧版:早期账号登录态未持久化时缓存以空账号键保存,同一玩家数据仍有效
-            var legacyRow = ReadCompleteCacheRoles("", playerId);
-            if (legacyRow is not null)
+            var legacyRow = ReadLegacyRoles(accountId, playerId);
+            if (legacyRow is { Count: > 0 } && legacyRow.All(static r => r.IsDetailComplete))
             {
                 return new RoleDataLoadResult
                 {
@@ -538,19 +549,14 @@ public sealed class RoleDataService : IRoleDataService
                 };
             }
 
-            // 账号键漂移兜底:账号被登出/自动移除(如 token 过期时签到页会移除失效账号)后
-            // CurrentKuroUserId 会变空,而缓存仍写在真实账号键下。此时按 playerId 取最近写入的一行,
-            // 否则「同步失败 → 回读缓存」这条路会报"无缓存(或账号不一致)",页面永远停在旧列表上
-            // (用户看到的现象就是"点了同步还是之前的缓存")。playerId 本身即账号下的角色 ID,
-            // 足以区分账号,按它兜底不会串号。
-            var driftedRow = ReadNewestCacheRolesForPlayer(playerId);
+            // 仅在登录过期、账号键为空且这个角色的缓存归属唯一时保留离线读取。
+            var driftedRow = string.IsNullOrEmpty(accountId) ? ReadSoleOwnerRoles(playerId) : null;
             if (driftedRow is not null)
             {
-                var merged = MergeLegacyDetailInto(driftedRow, ReadCacheRoles("", playerId));
                 return new RoleDataLoadResult
                 {
                     Source = RoleDataSource.Local,
-                    Roles = merged ?? driftedRow,
+                    Roles = driftedRow,
                     Message = CoreStrings.T("Core.Roles.FromCache", "来自本地缓存"),
                 };
             }
@@ -635,19 +641,19 @@ public sealed class RoleDataService : IRoleDataService
         }
     }
 
-    /// <summary>读缓存并校验详情齐全;缺失/不完整返回 null。</summary>
-    private List<RoleDetail>? ReadCompleteCacheRoles(string accountId, string playerId)
+    /// <summary>只有角色没有其他已知归属时，才允许从旧版无账号行补齐详情。</summary>
+    private List<RoleDetail>? ReadLegacyRoles(string accountId, string playerId)
     {
-        var roles = ReadCacheRoles(accountId, playerId);
-        return roles is { Count: > 0 } && roles.All(static r => r.IsDetailComplete) ? roles : null;
+        if (string.IsNullOrEmpty(accountId)) return null;
+        using var gate = _db.Enter();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM role_cache WHERE player_id = $player AND account_id NOT IN ('', $account) LIMIT 1";
+        cmd.Parameters.AddWithValue("$account", accountId);
+        cmd.Parameters.AddWithValue("$player", playerId);
+        return cmd.ExecuteScalar() is null ? ReadCacheRoles("", playerId) : null;
     }
 
-    /// <summary>
-    /// 按 playerId 取最近写入的一行缓存(忽略 account_id)。
-    /// <para>用于账号键漂移的兜底:token 失效后账号被自动移除,CurrentKuroUserId 变空,
-    /// 但缓存仍写在真实账号键下;此时不应报"无缓存"。</para>
-    /// </summary>
-    private List<RoleDetail>? ReadNewestCacheRolesForPlayer(string playerId)
+    private List<RoleDetail>? ReadSoleOwnerRoles(string playerId)
     {
         if (string.IsNullOrWhiteSpace(playerId))
         {
@@ -658,16 +664,14 @@ public sealed class RoleDataService : IRoleDataService
         cmd.CommandText =
             """
             SELECT json FROM role_cache
-            WHERE player_id = $playerId
-            ORDER BY update_time DESC
-            LIMIT 1
+            WHERE player_id = $playerId AND account_id <> ''
+            LIMIT 2
             """;
         cmd.Parameters.AddWithValue("$playerId", playerId);
-        var json = cmd.ExecuteScalar() as string;
-        if (string.IsNullOrEmpty(json))
-        {
-            return null;
-        }
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read()) return null;
+        var json = reader.GetString(0);
+        if (reader.Read()) return null;
         var roles = DeserializeCacheRow(json, playerId);
         return roles is { Count: > 0 } ? roles : null;
     }

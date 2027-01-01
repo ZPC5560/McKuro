@@ -1,4 +1,5 @@
 using McKuro.Core.Infrastructure;
+using McKuro.Core.Services.Companion;
 using McKuro.Core.Models.Game;
 using McKuro.Core.Services.CloudGame;
 using McKuro.Core.Services.Gacha;
@@ -48,6 +49,8 @@ public static class AppServices
 
     public static ISettingsService Settings => Services.GetRequiredService<ISettingsService>();
     public static AppDatabase Database => Services.GetRequiredService<AppDatabase>();
+    public static CompanionSnapshotService? CompanionSnapshots => Services?.GetRequiredService<CompanionSnapshotService>();
+    public static CompanionController Companion => Services.GetRequiredService<CompanionController>();
     public static HttpClient Http => Services.GetRequiredService<HttpClient>();
 
     /// <summary>大文件下载客户端(无总超时、不解压;挂死保护由调用方的空闲超时负责)。</summary>
@@ -375,6 +378,8 @@ public static class AppServices
         services.AddSingleton(sp => new HomeWallpaper(dataDir, sp.GetRequiredService<GameRegistry>()));
         // AppDatabase 构造函数需要 dataDir(不可由容器解析),必须工厂注册
         services.AddSingleton(sp => new AppDatabase(dataDir));
+        services.AddSingleton(sp => new CompanionSnapshotService(sp.GetRequiredService<AppDatabase>(), dataDir));
+        services.AddSingleton(sp => new CompanionController(dataDir, sp.GetRequiredService<CompanionSnapshotService>()));
         foreach (var module in GameRegistry.Default.Modules) services.AddSingleton(module);
         services.AddSingleton<GameRegistry>();
         services.AddSingleton(sp => new OfficialLauncherGameCatalog(

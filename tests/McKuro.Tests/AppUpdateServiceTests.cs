@@ -11,6 +11,8 @@ public class AppUpdateServiceTests
     [InlineData("1.0.0", "1.0.0", false)]
     [InlineData("1.0.0", "1.0.0.0", false)]
     [InlineData("1.0.0", "1.2.0", true)]
+    [InlineData("1.4.0", "1.4.0.1", true)]
+    [InlineData("1.4.1", "1.4.0.1", false)]
     [InlineData("1.2.0", "1.0.0", false)]
     [InlineData("1.5.0", "2.0.0", true)]
     public void IsNewer_Compares_Versions(string current, string remote, bool expected)
@@ -27,6 +29,7 @@ public class AppUpdateServiceTests
     [InlineData(1, 3, 3, 1, "1.3.3.1")]    // 补丁版:不得截断
     [InlineData(1, 3, 3, 2, "1.3.3.2")]
     [InlineData(1, 4, 0, 0, "1.4.0")]
+    [InlineData(1, 4, 0, 1, "1.4.0.1")]
     [InlineData(2, 0, 0, 1, "2.0.0.1")]
     public void FormatVersion_Keeps_Four_Segments(int major, int minor, int build, int revision, string expected)
     {

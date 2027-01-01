@@ -9,6 +9,19 @@ namespace McKuro.Tests;
 public sealed class LocalLauncherAccountTests
 {
     [Fact]
+    public void AccountIsolation_UsesTheRequestedRegionOrPlayerAndRejectsAmbiguousSdkReplies()
+    {
+        var response = new PcRoleInfoResponse { Code = 0, Data = new() { ["other"] = "wrong", ["China"] = "right" } };
+        Assert.Equal("right", LocalGameDailyDataService.MatchRolePayload(response, "42", "China"));
+        Assert.Null(LocalGameDailyDataService.MatchRolePayload(response, "42", "Japan"));
+        response.Data.Add("42", "by-player");
+        Assert.Null(LocalGameDailyDataService.MatchRolePayload(response, "42", "China"));
+        Assert.Equal("by-player", LocalGameDailyDataService.MatchRolePayload(response, "42", "Japan"));
+        response.Code = 1005;
+        Assert.Null(LocalGameDailyDataService.MatchRolePayload(response, "42", "Japan"));
+    }
+
+    [Fact]
     public void ToUid_RendersIntegerWithoutDecimalPoint()
     {
         // 缓存里 id 是 JSON 数字(Haiyu 用 double 接收),直接 ToString 会变成 "526781653" 或带小数

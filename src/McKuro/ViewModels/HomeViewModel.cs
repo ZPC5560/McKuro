@@ -465,13 +465,11 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
     private DateTime _lastDailyLoadedAt = DateTime.MinValue;
 
     // 测试注入点（仅战双分支读取，默认回落到 AppServices，不影响鸣潮全局服务）。
-    internal IKuroClient? TestKuroClient { get; set; }
     internal KuroAccount? TestAccount { get; set; }
     internal PunishCommanderService? TestCommanderService { get; set; }
     internal LocalPunishDailyService? TestLocalPunishService { get; set; }
     internal Action<string>? TestNotify { get; set; }
 
-    private IKuroClient PunishKuro => TestKuroClient ?? AppServices.Kuro;
     private PunishCommanderService PunishCommandersSvc => TestCommanderService ?? AppServices.PunishCommanders;
     private LocalPunishDailyService LocalPunishSvc => TestLocalPunishService ?? AppServices.LocalPunishDaily;
     private KuroAccount? CurrentPunishAccount => TestAccount ?? AppServices.KuroAccounts.ForGame(KuroGame.Punish);
@@ -853,14 +851,14 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
         var account = CurrentPunishAccount;
         if (account is not null)
         {
-            var commanders = await PunishCommandersSvc.GetCommandersAsync(account, forceRefresh, default);
+            var commanders = await PunishCommandersSvc.GetDailyCommandersAsync(account, forceRefresh, default);
             if (generation != _dailyGeneration || !ReferenceEquals(CurrentPunishAccount, account)) return false;
             if (commanders is not null)
             {
                 _punishCommanders = commanders;
                 ok = true;
             }
-            else if (_punishCommanders.Any(c => c.UserId != account.UserId))
+            else
             {
                 _punishCommanders = [];
             }
@@ -1169,11 +1167,15 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
                 return;
             }
             var boundKey = AppServices.Settings.Current.HomeBoundAccountId;
+            var dailyAccount = AppServices.KuroAccounts.ForGame(KuroGame.Waves);
+            var selectedRoleId = dailyAccount is null ? null : AppServices.Settings.Current.RoleId;
             // await 返回后绑定已变:本次结果属于旧账号,不填卡片(finally 中按新绑定重拉)
             bool IsStale()
             {
                 if (generation != _dailyGeneration) return true;
-                if (!IsPunishHomeSelected && AppServices.Settings.Current.HomeBoundAccountId == boundKey)
+                if (!IsPunishHomeSelected && AppServices.Settings.Current.HomeBoundAccountId == boundKey
+                    && ReferenceEquals(dailyAccount, AppServices.KuroAccounts.ForGame(KuroGame.Waves))
+                    && (dailyAccount is null || selectedRoleId == AppServices.Settings.Current.RoleId))
                 {
                     return false;
                 }
@@ -1201,12 +1203,13 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
                     return;
                 }
                 ApplyDailyData(boundData);
+                AppServices.CompanionSnapshots?.CaptureLocalWavesDaily(boundData);
                 await ResolveAvatarAsync(boundData.HeadUrl, boundData.RoleId);
                 return;
             }
 
             // ① 优先本地游戏缓存 + PC 启动器 SDK(不依赖库街区登录)
-            var local = await AppServices.LocalDaily.GetDailyDataAsync();
+            var local = await AppServices.LocalDaily.GetDailyDataAsync(selectedRoleId: selectedRoleId);
             if (IsStale())
             {
                 return;
@@ -1214,6 +1217,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
             if (local is not null)
             {
                 ApplyDailyData(local);
+                AppServices.CompanionSnapshots?.CaptureLocalWavesDaily(local);
                 // 本地 SDK 数据不含头像 URL:从库街区 gamer 接口补齐并落盘缓存
                 await ResolveAvatarAsync(local.HeadUrl, local.RoleId);
                 return;
@@ -1227,7 +1231,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
                 DailyItems.Clear();
                 return;
             }
-            var data = await AppServices.DailyData.GetDailyDataAsync();
+            var data = await AppServices.DailyData.GetDailyDataAsync(dailyAccount);
             if (IsStale())
             {
                 return;
@@ -1240,6 +1244,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
                 return;
             }
             ApplyDailyData(data);
+            if (dailyAccount is not null) AppServices.CompanionSnapshots?.CaptureWavesDaily(dailyAccount.UserId, data);
             // 库街区路径 HeadUrl 已含头像:只需确保落盘缓存并切换为本地路径
             await ResolveAvatarAsync(data.HeadUrl, data.RoleId);
         }
@@ -1332,223 +1337,91 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
             || commander != CurrentCommander;
         if (Stale()) return;
 
-        // 绑定本地凭证角色：直接用本地 SDK queryRole 拉血清/活跃/囚笼/战区。
-        if (bound.StartsWith("loc:", StringComparison.Ordinal))
-        {
-            var bindKey = bound[4..];
-            var local = await LocalPunishSvc.GetDailyDataForAsync(bindKey);
-            if (Stale()) return;
-            if (local is null)
-            {
-                ClearProfile();
-                DailyItems.Clear();
-                NotifyUser(LanguageService.Format("Home.FetchDailyFailed"));
-                return;
-            }
-            ApplyPunishLocalProfile(local, bound);
-            ApplyPunishLocalCards(local);
-            var player = _localPunishPlayers.FirstOrDefault(p => p.BindKey == bindKey);
-            await ResolvePunishAvatarAsync(local.RoleId, player?.ServerId);
-            return;
-        }
-
         var account = CurrentPunishAccount;
-        if (account is not null)
-        {
-            var commanders = _punishCommanders.Count > 0 ? _punishCommanders
-                : (await PunishCommandersSvc.GetCommandersAsync(account)) ?? [];
-            if (Stale()) return;
-            _punishCommanders = commanders;
-            GameRoilDataItem? role;
-            if (bound.StartsWith("cmd:", StringComparison.Ordinal))
-                role = commanders.FirstOrDefault(c => PunishCommanderService.KeyOf(c) == bound[4..]);
-            else
-            {
-                // 自动模式优先跟随账号页/角色页已选指挥官
-                role = PunishCommandersSvc.SelectedFrom(commanders);
-            }
-            if (role is not null)
-            {
-                var daily = await PunishKuro.GetPunishDailyAsync(account, role);
-                if (Stale()) return;
-                if (daily is not null)
-                {
-                    ApplyPunishWidgetProfile(role, daily, bound);
-                    ApplyPunishWidgetCards(daily);
-                    await ResolvePunishAvatarAsync(role.RoleId, daily.ServerId, role);
-                    return;
-                }
-            }
-        }
-
-        // 已指定角色时，不用另一位本地指挥官的数据冒充。
-        if (bound.StartsWith("cmd:", StringComparison.Ordinal))
+        var daily = await PunishCommandersSvc.GetDailyAsync(account, LocalPunishSvc,
+            commanders: _punishCommanders, players: _localPunishPlayers);
+        if (Stale()) return;
+        if (daily is null)
         {
             ClearProfile();
             DailyItems.Clear();
+            if (bound.Length != 0) NotifyUser(LanguageService.Get("Home.FetchDailyFailed"));
             return;
         }
-        // 自动模式可使用本地凭证角色。
-        if (_localPunishPlayers.Count == 0)
-            _localPunishPlayers = await LocalPunishSvc.GetPlayersCachedAsync();
-        var firstLocal = _localPunishPlayers.FirstOrDefault();
-        if (firstLocal is not null)
-        {
-            var local = await LocalPunishSvc.GetDailyDataForAsync(firstLocal.BindKey);
-            if (Stale()) return;
-            if (local is not null)
-            {
-                ApplyPunishLocalProfile(local, "loc:" + firstLocal.BindKey);
-                ApplyPunishLocalCards(local);
-                await ResolvePunishAvatarAsync(local.RoleId, firstLocal.ServerId);
-                return;
-            }
-        }
 
-        if (Stale()) return;
-        ClearProfile();
-        DailyItems.Clear();
+        var role = _punishCommanders.FirstOrDefault(c =>
+            c.UserId == daily.UserId && c.ServerId == daily.ServerId && c.RoleId == daily.RoleId);
+        ApplyPunishProfile(role, daily, bound);
+        ApplyPunishCards(daily);
+        if (daily.UserId is { Length: > 0 } owner && daily.ServerId is { Length: > 0 } serverId && daily.RoleId is { Length: > 0 } playerId)
+            AppServices.CompanionSnapshots?.CapturePunishDaily(owner, serverId, playerId, daily);
+        await ResolvePunishAvatarAsync(daily.RoleId, daily.ServerId, role);
     }
 
-    private void ApplyPunishWidgetProfile(GameRoilDataItem role, PunishDailyData daily, string boundKey)
+    private void ApplyPunishProfile(GameRoilDataItem? role, PunishDailyData daily, string boundKey)
     {
-        var name = daily.RoleName ?? role.RoleName ?? "";
-        RoleNameText = string.IsNullOrWhiteSpace(name) ? (role.RoleId ?? "") : name;
-        RoleIdText = string.IsNullOrWhiteSpace(role.RoleId) ? "" : $"ID: {role.RoleId}";
-        LevelText = !string.IsNullOrWhiteSpace(role.GameLevel) ? $"LV.{role.GameLevel}" : "";
-        PlayDaysText = string.IsNullOrWhiteSpace(daily.ServerName ?? role.ServerName)
-            ? (daily.ServerId ?? role.ServerId ?? "")
-            : (daily.ServerName ?? role.ServerName)!;
-        RegisterText = string.IsNullOrWhiteSpace(role.RoleScore) ? ""
+        var name = string.IsNullOrWhiteSpace(daily.RoleName) ? role?.RoleName : daily.RoleName;
+        RoleNameText = string.IsNullOrWhiteSpace(name) ? daily.RoleId! : name;
+        RoleIdText = $"ID: {daily.RoleId}";
+        var level = daily.Level?.ToString() ?? role?.GameLevel;
+        LevelText = string.IsNullOrWhiteSpace(level) ? "" : $"LV.{level}";
+        PlayDaysText = daily.ServerName ?? role?.ServerName ?? daily.ServerId ?? "";
+        RegisterText = string.IsNullOrWhiteSpace(role?.RoleScore) ? ""
             : LanguageService.Format("Home.Punish.ScoreBadge", role.RoleScore);
         IsLaunchPlayer = false;
         HasProfile = true;
-        if (string.IsNullOrEmpty(boundKey))
+        if (boundKey.Length == 0)
         {
-            _autoShownRole = (RoleNameText, role.RoleId);
+            _autoShownRole = (RoleNameText, daily.RoleId);
             var auto = HomeAccountOptions.FirstOrDefault(o => o.Key.Length == 0);
-            if (auto is not null) auto.RoleIdText = role.RoleId;
+            if (auto is not null) auto.RoleIdText = daily.RoleId;
         }
-    }
-
-    private void ApplyPunishLocalProfile(LocalPunishRoleData data, string boundKey)
-    {
-        RoleNameText = string.IsNullOrWhiteSpace(data.RoleName) ? data.RoleId : data.RoleName;
-        RoleIdText = $"ID: {data.RoleId}";
-        LevelText = data.Level > 0 ? $"LV.{data.Level}" : "";
-        PlayDaysText = data.ServerName;
-        RegisterText = "";
-        IsLaunchPlayer = false;
-        HasProfile = true;
-        _autoShownRole = (RoleNameText, data.RoleId);
     }
 
     /// <summary>战双官方小组件图标目录（Assets/pgr/*.png，已拷入输出目录）。</summary>
     private static string PgrIcon(string fileName)
         => Path.Combine(AppContext.BaseDirectory, "Assets", "pgr", fileName);
 
-    private void ApplyPunishWidgetCards(PunishDailyData daily)
+    private void ApplyPunishCards(PunishDailyData daily)
     {
         DailyItems.Clear();
-        // 与官方小组件一致的固定图标，即使接口返回的 actionData.name 为空或挑战名为未解锁占位，也按玩法类别归一图标。
-        AddPunishItem(daily.Serum, LanguageService.Get("Punish.Serum"), "actionIcon.png",
-            totalFallback: 0, badgeKind: "", useKuroUrlFirst: false);
-        if (daily.HasSignIn is true && DailyItems.Count > 0)
+        AddPunishItem(daily.Serum, "Punish.Serum", "actionIcon.png", badge: daily.HasSignIn is true ? "check" : "",
+            showRecovery: true);
+        AddPunishItem(daily.Activity, "Punish.Active", "activeIcon.png", progress: daily.ActivityProgress);
+        AddPunishItem(daily.Dorm, "Punish.Dorm", "dormIcon.png");
+        foreach (var challenge in daily.Challenges ?? [])
         {
-            // 官方小组件右上角圆圈勾表示每日补给已领取：挂在血清卡右上角或首卡右上角
-            DailyItems[0] = DailyItems[0].WithBadge("check");
-        }
-        if (daily.Activity is not null)
-            AddPunishItem(daily.Activity, LanguageService.Get("Punish.Active"), "activeIcon.png", totalFallback: 100);
-        if (daily.Dorm is not null)
-            AddPunishItem(daily.Dorm, LanguageService.Get("Punish.Dorm"), "dormIcon.png");
-        if (daily.Challenges is { Count: > 0 })
-        {
-            foreach (var c in daily.Challenges)
-            {
-                if (c is null) continue;
-                var name = !string.IsNullOrWhiteSpace(c.Name) ? c.Name! : LanguageService.Get("Punish.WeeklyCycleFallback");
-                if (name.Contains("映射") || name.Contains("诺曼") || name.Contains("矿区")) continue;
-                AddPunishItem(c, name, ResolvePunishIconFile(name), badgeKind: c.Status == 1 ? "lock" : "", useKuroUrlFirst: false);
-            }
+            if (challenge is null) continue;
+            var name = challenge.Name;
+            if (name is not null && (name.Contains("映射") || name.Contains("诺曼") || name.Contains("矿区"))) continue;
+            var arena = name is not null && (name.Contains("战区") || name.Contains("纷争")
+                || name.Contains("arena", StringComparison.OrdinalIgnoreCase) || name.Contains("War Zone", StringComparison.OrdinalIgnoreCase));
+            AddPunishItem(challenge, "Punish.WeeklyCycleFallback", arena ? "arenaIcon.png" : "bossIcon.png");
         }
     }
 
-    /// <summary>按战双玩法名称映射官方小组件对应图标文件（囚笼骷髅头、战区旗帜、宿舍箱）。</summary>
-    private static string ResolvePunishIconFile(string name)
-    {
-        if (name.Contains("囚笼", StringComparison.Ordinal) || name.Contains("boss", StringComparison.OrdinalIgnoreCase)) return "bossIcon.png";
-        if (name.Contains("战区", StringComparison.Ordinal) || name.Contains("纷争", StringComparison.Ordinal)) return "arenaIcon.png";
-        if (name.Contains("宿舍", StringComparison.Ordinal) || name.Contains("委托", StringComparison.Ordinal)) return "dormIcon.png";
-        if (name.Contains("活跃", StringComparison.Ordinal)) return "activeIcon.png";
-        return "bossIcon.png";
-    }
-
-    private void AddPunishItem(PunishProgress? item, string fallbackName, string iconFile,
-        int totalFallback = 0, string badgeKind = "", bool useKuroUrlFirst = true)
+    private void AddPunishItem(PunishProgress? item, string nameKey, string iconFile,
+        int? progress = null, string badge = "", bool showRecovery = false)
     {
         if (item is null) return;
-        var cur = item.Current ?? 0;
-        var total = item.Total > 0 ? item.Total.Value : totalFallback;
-        var value = item.Display ?? item.Value ?? (item.Current is { } c ? c.ToString() : "—");
-        long? fullAt = item.RefreshTimeStamp is > 0 ? item.RefreshTimeStamp : null;
-        // 官方图标优先用接口给的官方 URL，无 URL 或需固定官方素材时用本地官方图标（同套素材离线一致）。
-        var kuroUrl = useKuroUrlFirst && item.ImageUrl is { Length: > 0 } url
-            && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? url : null;
+        var current = progress ?? item.Current;
+        var hasProgress = current is >= 0 && item.Total is > 0;
+        var value = hasProgress ? $"{current} / {item.Total}" : !string.IsNullOrWhiteSpace(item.Value)
+            ? item.Value : current is { } number ? number.ToString() : "—";
+        var detail = progress < item.Current ? LanguageService.Format("Punish.ActivityEarned", item.Current)
+            : item.Unit is { Length: > 0 } unit && !value.Contains(unit, StringComparison.Ordinal) && unit != item.Name ? unit : null;
         DailyItems.Add(new DailyItem
         {
             Icon = Icon.Flash,
-            ImageUrl = kuroUrl ?? PgrIcon(iconFile),
-            Name = string.IsNullOrWhiteSpace(item.Name) ? fallbackName : item.Name!,
-            ValueText = value,
-            Cur = Math.Max(0, cur),
-            Total = total,
-            SubText = item.Unit is { Length: > 0 } unit && !value.Contains(unit, StringComparison.Ordinal) ? unit : null,
-            BadgeKind = badgeKind,
-            FullAtUnixSeconds = total > 0 && cur < total ? fullAt : null,
-        });
-    }
-
-    /// <summary>
-    /// 与官方库街区小组件布局一致：血清 + 固定四项（每日活跃、幻痛囚笼、纷争战区、宿舍委托）+ 其余已解锁玩法，
-    /// 未解锁的玩法也展示其官方图标并带右上角小锁角标（而不是把未解锁项整项隐藏），与截图2的官方排版对应。
-    /// </summary>
-    private void ApplyPunishLocalCards(LocalPunishRoleData data)
-    {
-        DailyItems.Clear();
-        long? serumFull = data.ActionPointNextExpiredMs > 0 ? data.ActionPointNextExpiredMs / 1000 : null;
-        DailyItems.Add(new DailyItem
-        {
-            ImageUrl = PgrIcon("actionIcon.png"),
-            Icon = Icon.Flash,
-            Name = LanguageService.Get("Punish.Serum"),
-            ValueText = data.ActionPoint >= data.ActionPointTotal ? $"{data.ActionPoint}/{data.ActionPointTotal}" : $"{data.ActionPoint}/{data.ActionPointTotal}",
-            SubText = data.ActionPoint >= data.ActionPointTotal ? LanguageService.Get("Punish.FullLabel") : null,
-            Cur = data.ActionPoint,
-            Total = data.ActionPointTotal,
-            FullAtUnixSeconds = data.ActionPoint < data.ActionPointTotal ? serumFull : null,
-        });
-        AddLocalCycleCard("activeIcon.png", LanguageService.Get("Punish.Active"), data.ActivenessUnlocked,
-            data.Activeness, data.ActivenessTotal > 0 ? data.ActivenessTotal : 100, showProgressTotal: data.ActivenessTotal > 0 || data.ActivenessUnlocked);
-        AddLocalCycleCard("bossIcon.png", LanguageService.Get("Punish.BossSingle"), data.BossSingleUnlocked,
-            data.BossSingleRewardCount, data.BossSingleRewardCountTotal, showProgressTotal: data.BossSingleRewardCountTotal > 0);
-        AddLocalCycleCard("arenaIcon.png", LanguageService.Get("Punish.Arena"), data.ArenaUnlocked,
-            data.ArenaRewardCount, data.ArenaRewardCountTotal, showProgressTotal: data.ArenaRewardCountTotal > 0);
-        AddLocalCycleCard("dormIcon.png", LanguageService.Get("Punish.Dorm"), data.DormQuestUnlocked,
-            data.DormQuestAchievedCount, 0, showProgressTotal: false);
-    }
-
-    private void AddLocalCycleCard(string iconFile, string name, bool unlocked, int cur, int total, bool showProgressTotal)
-    {
-        DailyItems.Add(new DailyItem
-        {
             ImageUrl = PgrIcon(iconFile),
-            Icon = Icon.Flash,
-            Name = name,
-            ValueText = unlocked ? (total > 0 ? $"{cur}/{total}" : $"{cur}") : "—",
-            Cur = unlocked ? cur : 0,
-            Total = unlocked && showProgressTotal ? total : 0,
-            BadgeKind = unlocked ? "" : "lock",
+            Name = string.IsNullOrWhiteSpace(item.Name) ? LanguageService.Get(nameKey) : item.Name,
+            ValueText = value,
+            Cur = current is >= 0 ? current.Value : 0,
+            Total = hasProgress ? item.Total!.Value : 0,
+            SubText = detail,
+            BadgeKind = item.Status == 1 ? "lock" : badge,
+            FullAtUnixSeconds = showRecovery && hasProgress && current < item.Total && item.RefreshTimeStamp > 0
+                ? item.RefreshTimeStamp : null,
         });
     }
 
@@ -1565,14 +1438,6 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
         try
         {
             var url = known is not null ? known.HeadPhotoUrl ?? known.GameHeadUrl : null;
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                var account = CurrentPunishAccount;
-                if (account is null) return;
-                var list = await PunishKuro.GetPunishCommandersAsync(account);
-                var role = list?.FirstOrDefault(r => r.RoleId == roleId && r.ServerId == serverIdHint);
-                url = role is not null ? role.HeadPhotoUrl ?? role.GameHeadUrl : null;
-            }
             if (string.IsNullOrWhiteSpace(url)) return;
             await AppServices.IconCache.CacheUrlAsync(AvatarCacheCategory, key, url);
             if (generation != _dailyGeneration || !IsPunishHomeSelected || commander != CurrentCommander || binding != CurrentHomeBoundKey) return;
@@ -1642,7 +1507,7 @@ public sealed partial class HomeViewModel : ViewModelBase, IGamePage
     private void PrefillAvatarFromCache(string boundKey)
     {
         var separator = boundKey.IndexOf('|');
-        var roleId = separator > 0 ? boundKey[(separator + 1)..] : _autoShownRole.RoleId;
+        var roleId = separator > 0 ? boundKey.Split('|', 3)[1] : _autoShownRole.RoleId;
         var key = !string.IsNullOrWhiteSpace(roleId)
             ? roleId
             : AppServices.KuroAccounts.ForGame(KuroGame.Waves)?.UserId;

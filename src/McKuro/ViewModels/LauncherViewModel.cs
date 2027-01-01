@@ -825,6 +825,7 @@ public sealed partial class LauncherViewModel : ViewModelBase
                 : null);
         Punish = punish ?? new PunishLauncherViewModel(AppServices.Settings, AppServices.PunishVersions,
             NativeGameManagementSupported ? AppServices.PunishInstaller : null);
+        Punish.SessionEnded += OnPunishSessionEnded;
         Punish.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(Punish.VersionCard) && IsPunishSelected) OnPropertyChanged(nameof(VersionCard));
@@ -2192,12 +2193,17 @@ public sealed partial class LauncherViewModel : ViewModelBase
         GameMonitor.BeginLaunch(BuildGameProcessNames(), AppServices.Paths.GameRootDir);
 
         // 对齐 Haiyu 的"启动后可关闭主界面":可选最小化主窗口(任务栏 / 系统托盘)
-        if (AppServices.Settings.Current.MinimizeOnLaunch
-            && Avalonia.Application.Current?.ApplicationLifetime
+        if (AppServices.Settings.Current.MinimizeOnLaunch)
+            MinimizeMainWindow(AppServices.Settings.Current.MinimizeLocationOnLaunch);
+    }
+
+    internal static void MinimizeMainWindow(string location)
+    {
+        if (Avalonia.Application.Current?.ApplicationLifetime
                 is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime
                 { MainWindow: MainWindow w })
         {
-            if (AppServices.Settings.Current.MinimizeLocationOnLaunch == "Tray")
+            if (location == "Tray")
             {
                 w.HideToTray();
             }
@@ -2302,6 +2308,19 @@ public sealed partial class LauncherViewModel : ViewModelBase
     internal bool CanApplyWavesExitAction => AppServices.Settings.Current.SelectedGame == (int)KuroGame.Waves
         && !IsPunishSelected && !Punish.IsPunishLaunching && !Punish.IsInstalling;
 
+    internal bool CanApplyPunishExitAction => AppServices.Settings.Current.SelectedGame == (int)KuroGame.Punish
+        && IsPunishSelected && GameMonitor.State == GameSessionState.Idle && !Punish.IsInstalling
+        && !IsBusy && !IsDownloading && !IsSwitchingResourceLevel && !IsDeletingResourcePack;
+
+    private void OnPunishSessionEnded(GameSessionEndReason reason)
+    {
+        if (!CanApplyPunishExitAction) return;
+        if (reason is GameSessionEndReason.Failed or GameSessionEndReason.RestartFailed)
+            ShowMainWindowFromHidden();
+        else
+            ApplyGameExitAction(((PunishGameSettings)AppServices.Settings.Current.ForGame(KuroGame.Punish)).AfterGameExitAction);
+    }
+
     /// <summary>
     /// 游戏会话结束:提前退出视为启动失败(恢复主窗口便于查看原因);
     /// 正常结束按「游戏结束后软件窗口状态」设置处理(保持原样/显示主窗口/自动退出)。
@@ -2324,7 +2343,12 @@ public sealed partial class LauncherViewModel : ViewModelBase
         // 广播会话结束(主页重拉今日数据、游玩统计页重新解析日志刷新今日游玩时间)
         WeakReferenceMessenger.Default.Send(new GameSessionEndedMessage(KuroGame.Waves, reason));
         if (!CanApplyWavesExitAction) return;
-        switch (AppServices.Settings.Current.AfterGameExitAction)
+        ApplyGameExitAction(AppServices.Settings.Current.AfterGameExitAction);
+    }
+
+    private static void ApplyGameExitAction(string action)
+    {
+        switch (action)
         {
             case "ExitApp":
                 AppServices.Settings.Save();

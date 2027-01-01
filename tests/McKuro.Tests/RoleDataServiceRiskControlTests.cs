@@ -70,7 +70,7 @@ public class RoleDataServiceRiskControlTests : IDisposable
             var responseBody = path switch
             {
                 "/gamer/role/list" =>
-                    """{"code":200,"success":true,"data":[{"roleId":"103242935","userId":"u-1","gameId":2,"serverId":"s-1","roleName":"秧秧"}]}""",
+                    """{"code":200,"success":true,"data":[{"roleId":"103242935","userId":"u-1","gameId":3,"serverId":"s-1","roleName":"秧秧"}]}""",
                 "/aki/roleBox/requestToken" =>
                     """{"code":200,"data":"{\"accessToken\":\"at-abc\"}","msg":"成功","success":true}""",
                 "/aki/roleBox/akiBox/roleData" =>

@@ -53,3 +53,4 @@ __pycache__/
 
 # 本地验证产物(安装包等),不入库
 .verify/
+/output/

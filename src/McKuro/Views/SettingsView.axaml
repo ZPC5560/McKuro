@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:McKuro.ViewModels"
+             xmlns:views="using:McKuro.Views"
              xmlns:ic="using:FluentIcons.Avalonia"
              xmlns:controls="clr-namespace:McKuro.Controls"
              xmlns:wp="clr-namespace:McKuro.Core.Services.Wallpaper;assembly=McKuro.Core"
@@ -11,6 +12,9 @@
              x:Class="McKuro.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
     <UserControl.Resources>
+        <DataTemplate x:Key="IsCompanionActive" x:DataType="vm:SettingsViewModel">
+            <views:CompanionSettingsView DataContext="{Binding Companion}" />
+        </DataTemplate>
         <vm:Live2DFloatTextConverter x:Key="Live2DFloatText" />
         <DataTemplate x:Key="SettingsGamePicker" x:DataType="vm:SettingsViewModel">
             <Border Background="{DynamicResource McKuroSwitchChipFill}" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="3" Margin="4"
@@ -780,7 +784,7 @@
             </Border>
 
             <!-- 启动后最小化 -->
-            <Border Classes="row" IsVisible="{Binding IsWavesSelected}">
+            <Border Classes="row" IsVisible="{Binding IsBuiltInGame}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                     <Border Classes="tile">
                         <ic:FluentIcon Icon="ArrowMinimize" IconVariant="Regular" IconSize="Size20"
@@ -810,7 +814,7 @@
                 </Grid>
             </Border>
             <!-- 游戏结束后窗口状态 -->
-            <Border Classes="row" IsVisible="{Binding IsWavesSelected}">
+            <Border Classes="row" IsVisible="{Binding IsBuiltInGame}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                     <Border Classes="tile">
                         <ic:FluentIcon Icon="Stop" IconVariant="Regular" IconSize="Size20"
@@ -1578,6 +1582,7 @@
                                 Classes.IsGameRepairActive="{Binding IsGameRepairActive}"
                                 Classes.IsNotificationsActive="{Binding IsNotificationsActive}"
                                 Classes.IsDownloadActive="{Binding IsDownloadActive}"
+                                Classes.IsCompanionActive="{Binding IsCompanionActive}"
                                 Classes.IsAboutPlatformActive="{Binding IsAboutPlatformActive}"
                                 Classes.IsAboutUpdateActive="{Binding IsAboutUpdateActive}">
                     <ContentControl.Styles>
@@ -1604,6 +1609,9 @@
                         </Style>
                         <Style Selector="ContentControl.IsDownloadActive">
                             <Setter Property="ContentTemplate" Value="{StaticResource IsDownloadActive}" />
+                        </Style>
+                        <Style Selector="ContentControl.IsCompanionActive">
+                            <Setter Property="ContentTemplate" Value="{StaticResource IsCompanionActive}" />
                         </Style>
                         <Style Selector="ContentControl.IsAboutPlatformActive">
                             <Setter Property="ContentTemplate" Value="{StaticResource IsAboutPlatformActive}" />

@@ -41,6 +41,56 @@
 
 单语命令仍可单独取：`extract <版本>` 出中文（历史行为不变），`extract <版本> --lang en` 出英文（缺失时回退中文并向 stderr 告警），`has-lang <版本> en` 用退出码回答该版有没有英文（CI 用它决定是否拼双语）。
 
+## [1.4.0.1] - 2027-01-01
+
+### Added
+
+- **鸣潮与战双帕弥什** 可在主页切换，也可只启用其中一款。每款游戏独立管理安装、账号、角色、每日数据和游玩记录。macOS 支持识别并启动 Mac App Store 版鸣潮。
+- **Android 随行端 0.1.0** 可在同一可信局域网发现桌面端，输入六位配对码后同步角色、装备、资源和挑战快照，离线也可查看。手机无需登录库街区。
+- **养成助手** 支持带工具调用的 OpenAI 兼容服务，可选 Brave Search 或 Tavily 检索攻略。允许模型读取当前账号数据的开关默认关闭。
+- **桌面端 MCP 和 Agent Skill** 可按游戏与账号只读查询快照。手机同步和 MCP 分别控制，默认都关闭。仅开启 MCP 时只监听本机。
+
+### Changed
+
+- **Windows 覆盖安装** 请先退出旧版，再运行安装包并确认原安装目录。无需先卸载，安装时保留自行添加的 Live2D 模型、日志和其他文件。1.4.1 用户需手动安装，自动更新不会降级到 1.4.0.1。
+- **战双机体详情** 桌面和手机按武器、共鸣、意识套装和辅助机分组显示，长名称可换行。桌面端随窗口调整列数，手机端使用与桌面端相同的应用图标。
+- **多账号选择** 手机同步到同一游戏的多个账号时需先选择，切换后清空对话。升级旧测试版后请重新同步一次，离线缓存会与配对电脑绑定。MCP 匹配多个账号时先列出候选身份，指定账号后才返回养成明细。
+- **战双游戏内补丁** 启动前检查补丁目录能否写入，受限时给出处理提示，并防止重复启动。若从受限目录运行，请下载正式安装包并安装到默认目录。
+- **手机和 Agent 数据时效** 每个区块分别记录来源、采集时间和缺失原因，便于区分未采集的数据与真实零值。
+
+### Fixed
+
+- **战双今日数据** 优先使用官方启动器中区服和角色都匹配的数据。修复血清回满时间、每日活跃、幻痛囚笼和纷争战区奖励进度显示，超出活跃奖励上限时单独列出实际获得值。
+- **战双窗口设置** 启动成功后默认最小化到任务栏，退出游戏后恢复主窗口。可在「设置 → 游戏 → 游戏启动」单独关闭或改到托盘，不影响鸣潮。
+- **账号隔离** 修复鸣潮按同一角色编号误读其他账号缓存、战双在缺少归属信息时误选本地角色的问题。无法确认归属的记录保持独立。
+- **跨平台显示与性能** 改进图片加载和后台动画处理，修复 macOS 启动按钮、窗口显示及路径检查问题。
+
+<!--en-->
+
+### Added
+
+- **Wuthering Waves and Punishing: Gray Raven** can be enabled together or separately. Each game has its own installation, accounts, characters, daily data and play history. On macOS the launcher can detect and start the Mac App Store edition of Wuthering Waves.
+- **Android companion 0.1.0** discovers the desktop on a trusted LAN. Pair with a six-digit code to sync characters, equipment, resources and challenge snapshots for offline viewing. No KuroBBS sign-in is needed on the phone.
+- **Build advice** supports OpenAI-compatible services with tool calling and optional Brave Search or Tavily web search. Sharing data from the selected account with the model is off by default.
+- **Desktop MCP and Agent Skill** provide read-only access to snapshots filtered by game and account. LAN sync and MCP are independent and off by default. With only MCP enabled, the server listens on loopback.
+
+### Changed
+
+- **Windows installation** preserves custom Live2D models, logs and other personal files. Close the old launcher and install into its existing folder without uninstalling first. Users of 1.4.1 need the manual installer because automatic updates do not downgrade to 1.4.0.1.
+- **PGR frame details** group weapons, resonances, memory sets and CUBs on desktop and Android. Long names wrap and desktop columns adapt to the window. The Android icon now matches the desktop icon.
+- **Account selection** is required when multiple accounts are available for a game. Switching clears chat history. Sync once after updating an earlier test APK to bind the offline cache to the paired desktop. MCP lists candidates before returning individual account details.
+- **PGR in-game patches** now have a write access check before launch. McKuro explains access failures and prevents duplicate game starts. If running from a restricted folder, use the release installer and its default location.
+- **Snapshot freshness** is reported per section with its source, capture time and any reason for missing data. Missing values remain distinct from zero.
+
+### Fixed
+
+- **PGR daily data** now prefers an exact server and character match from the official launcher. Serum recovery time, activity and Pain Cage and War Zone rewards display correctly. Activity earned above the reward cap is shown separately.
+- **PGR launch behavior** now defaults to minimizing to the taskbar on launch and restoring the window on exit. Choose the tray or turn this off under Game Launch without changing Wuthering Waves settings.
+- **Account isolation** prevents Wuthering Waves from reading another owner's cached roster with the same player ID and PGR from guessing a local player when ownership is unclear. Ambiguous history stays separate.
+- **Desktop rendering and performance** improve with changes to image loading and background animation. This release also fixes macOS window rendering, launch button contrast and path checks.
+
+<!--/en-->
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

@@ -355,16 +355,10 @@ public sealed partial class ActivityViewModel : ViewModelBase, IGamePage
             : (IsServicesReady() && AppServices.Settings.Current.SelectedGame == 1);
     }
 
-    /// <summary>生产路径个人周期进度：当前库街区账号的共享选中指挥官（或默认指挥官）。</summary>
-    private static async Task<PunishDailyData?> DefaultPunishProgressLoaderAsync(CancellationToken ct)
-    {
-        var account = AppServices.KuroAccounts.ForGame(KuroGame.Punish);
-        if (account is null) return null;
-        var commanders = await AppServices.PunishCommanders.GetCommandersAsync(account, false, ct).ConfigureAwait(false);
-        var selected = AppServices.PunishCommanders.SelectedFrom(commanders);
-        if (selected is null) return null;
-        return await AppServices.Kuro.GetPunishDailyAsync(account, selected, ct).ConfigureAwait(false);
-    }
+    /// <summary>与首页一致的指挥官和周期奖励数据。</summary>
+    private static Task<PunishDailyData?> DefaultPunishProgressLoaderAsync(CancellationToken ct)
+        => AppServices.PunishCommanders.GetDailyAsync(
+            AppServices.KuroAccounts.ForGame(KuroGame.Punish), AppServices.LocalPunishDaily, ct);
 
     public override void OnNavigatedTo()
     {

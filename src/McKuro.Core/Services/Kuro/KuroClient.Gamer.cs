@@ -10,6 +10,7 @@ public sealed partial class KuroClient
     /// <summary>获取账号在某游戏下的角色列表。</summary>
     public async Task<GamerRoil?> GetGamerAsync(KuroAccount account, int gameId, CancellationToken ct = default)
     {
+        var owner = account.UserId;
         using var request = BuildPost(
             BaseUrl + "/gamer/role/list",
             GetDeviceHeader(account),
@@ -17,7 +18,14 @@ public sealed partial class KuroClient
         using var response = await _inner.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return JsonSerializer.Deserialize(json, KuroJsonContext.Default.GamerRoil);
+        var result = JsonSerializer.Deserialize(json, KuroJsonContext.Default.GamerRoil);
+        if (gameId == (int)KuroGameType.Waves && result?.Data is { Count: > 0 } roles)
+        {
+            if (roles.Any(r => r is null || r.GameId != gameId || string.IsNullOrWhiteSpace(r.UserId)
+                || (!string.IsNullOrEmpty(owner) && r.UserId != owner) || string.IsNullOrWhiteSpace(r.RoleId))
+                || roles.Select(r => r.UserId).Distinct().Skip(1).Any()) return null;
+        }
+        return result;
     }
 
     /// <summary>游戏签到(encourage/signIn/v2)。code 0/1511 表示成功(已签到/今日已签)。</summary>

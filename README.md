@@ -4,7 +4,9 @@
 
 McKuro 是为《鸣潮》和《战双帕弥什》玩家开发的非官方开源启动器。可以只启用一款游戏，也可以在主页切换两款游戏，分别管理安装目录、版本、账号和游玩记录。
 
-> **选择版本**：已发布的 [v1.4.0](https://github.com/ZPC5560/McKuro/releases/tag/v1.4.0) 面向鸣潮。下文介绍的是[双游戏开发分支](https://github.com/ZPC5560/McKuro/tree/feature/game-registry-ui)，体验战双或库街区 Token 登录请先[从源码构建](#快速开始)。
+> [下载桌面版 v1.4.0.1](https://github.com/ZPC5560/McKuro/releases/tag/v1.4.0.1) · [Android 随行端 0.1.0](https://github.com/ZPC5560/McKuro/releases/download/v1.4.0.1/McKuro-Companion-0.1.0.apk) · [Agent Skill](https://github.com/ZPC5560/McKuro/releases/download/v1.4.0.1/mckuro-advisor-skill.zip)
+>
+> Windows 用户可以退出旧版后直接覆盖安装，确认安装目录指向原有的 `McKuro.exe`。手机端不需要登录库街区。在桌面「设置 → 手机与 Agent」开启局域网同步，生成一次性配对码即可。MCP 独立控制，两项服务默认都关闭。
 
 | 鸣潮 · Wuthering Waves | 战双帕弥什 · Punishing: Gray Raven |
 | --- | --- |
@@ -21,6 +23,8 @@ McKuro 是为《鸣潮》和《战双帕弥什》玩家开发的非官方开源�
 3. 在主页选择游戏，再进入「账号」登录。壁纸、今日数据、资讯、活动和挑战记录会跟着游戏切换。抽卡分析和兑换码只在鸣潮下显示。
 4. 检查版本和预下载期间可以切换游戏，回到原游戏查看进度或继续下载。安装、修复和资源删除期间仍会锁定普通切换。
 
+战双启动后默认最小化到任务栏，退出游戏后恢复窗口。可在「设置 → 游戏 → 游戏启动」选择托盘或关闭最小化。若提示无法写入战双补丁目录，请从[发行页](https://github.com/ZPC5560/McKuro/releases/tag/v1.4.0.1)下载安装包，安装到正常的应用目录，并确认当前用户能写入游戏的 `PGR_Data\StreamingAssets` 目录。无需删除游戏资源。
+
 开发者可参考[接入说明](examples/game-integration.md)、[示例模块](examples/NextGameModule.cs)和[多游戏界面测试](tests/McKuro.UiTests/ModuleIntegrationTests.cs)。
 
 [![Release](https://img.shields.io/github/v/release/ZPC5560/McKuro?label=Release&color=blue)](https://github.com/ZPC5560/McKuro/releases/latest)
@@ -29,7 +33,7 @@ McKuro 是为《鸣潮》和《战双帕弥什》玩家开发的非官方开源�
 
 ## 环境要求
 
-- 启动器提供 Windows x64、macOS（Apple 芯片 / Intel）和 Linux x64 安装包。游戏安装、修复和启动面向 Windows PC 客户端。macOS 和 Linux 可查看账号、角色、活动与资讯，不代表本项目支持启动相应系统的原生游戏。
+- 启动器提供 Windows x64、macOS（Apple 芯片 / Intel）和 Linux x64 安装包。游戏安装和修复面向 Windows PC 客户端。macOS 可启动 Mac App Store 版鸣潮并查询更新，macOS 和 Linux 均可查看账号、角色、活动与资讯。
 - 源码构建需要 .NET 11 SDK（见 [global.json](global.json)）。安装发行包无需另装开发工具。
 
 ## 快速开始
@@ -55,6 +59,8 @@ dotnet publish src/McKuro -c Release -r linux-x64 --self-contained  # Linux 本�
 Windows 发布会按 RID 条件带上 `Endpne.LibMPV.Windows`(libmpv-2.dll),不要求用户另装 VLC。Linux 使用系统 `libmpv`;macOS/Linux 找不到可用媒体运行库时,启动器会保留官方静态首帧,不影响其他页面。
 
 ## 项目结构
+
+手机配对、数据时效和可选 MCP 详见[集成说明](mobile/companion.md)。[Android 构建说明](mobile/README.md)和 [Agent Skill](skills/mckuro-advisor/SKILL.md)也随源码提供。
 
 ```
 McKuro/
@@ -137,7 +143,7 @@ Cubism Core 运行时已内置,角色模型不随包分发。请将模型文件�
 解压类资产 `chmod +x McKuro` 后运行。本地编译安装包(需安装 Inno Setup 6):
 
 ```bash
-ISCC.exe installer\setup.iss /DMyAppVersion=1.3.5
+ISCC.exe /DMyAppVersion=1.4.0.1 installer\setup.iss
 ```
 
 ## 应用自更新

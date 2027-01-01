@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -32,6 +33,86 @@ public sealed class PunishHomeAndAccountTests
         + "\"activeData\":{\"cur\":50,\"total\":100},\"dormData\":{\"cur\":8,\"total\":8},"
         + "\"bossData\":[{\"name\":\"纷争战区\",\"key\":\"黑卡\",\"cur\":600,\"total\":600,\"refreshTimeStamp\":0},"
         + "{\"name\":\"幻痛囚笼\",\"cur\":120,\"total\":240},{\"name\":\"历战映射\"},{\"name\":\"诺曼矿区\"}]}}";
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Home_MatchingLauncherWinsForSelectedCommander_EvenIfCommunityExpired(bool pinned, bool expired)
+    {
+        var temp = Directory.CreateTempSubdirectory("mckuro-pgr-daily-");
+        var services = AppServices.BuildForTesting(temp.FullName);
+        var language = LanguageService.Current;
+        try
+        {
+            LanguageService.Load("zh-Hans");
+            var cache = temp.CreateSubdirectory(Path.Combine("KR_G148", "A1393"));
+            await File.WriteAllTextAsync(Path.Combine(cache.FullName, "KRSDKUserLauncherCache.json"),
+                """[{"id":987654,"oauthCode":"test-only"}]""");
+            const string player = """{"playerId":46218962,"playerName":"测试指挥官","playerLevel":100,"serverId":1000}""";
+            const string query = """
+                {"roleId":46218962,"playerName":"测试指挥官","playerLevel":100,
+                 "actionPoint":39,"actionPointTotal":240,"actionPointFullTime":1893456000,"actionPointNextExpiredTime":1900000000,
+                 "activenessUnlocked":true,"activeness":130,"activenessTotal":100,
+                 "bossSingleUnlocked":true,"bossSingleLevelTypeSelected":true,"bossSingleRewardCount":400,"bossSingleRewardCountTotal":400,
+                 "arenaUnlocked":true,"arenaRewardCount":600,"arenaRewardCountTotal":600,"arenaEndTime":1893456050}
+                """;
+            var handler = new FakeHandler((url, _) =>
+            {
+                if (url.Contains("/gamer/role/list"))
+                    return expired ? """{"code":220,"success":false,"data":null}""" : CommandersJson;
+                if (url.Contains("/game/queryPlayerInfo")) return JsonSerializer.Serialize(new { code = 0, data = new { 星火服 = player } });
+                if (url.Contains("/game/queryRole")) return JsonSerializer.Serialize(new { code = 0, data = new { 星火服 = query } });
+                return Widget("1000", "46218962", "旧数据", 240);
+            });
+            using var http = new HttpClient(handler);
+            await AppServices.RunHeadlessAsync(temp.FullName, services, async () =>
+            {
+                var settings = AppServices.Settings.Current;
+                settings.SelectedGame = 1;
+                settings.PunishSelectedCommanderId = "710|1000|46218962";
+                if (pinned) settings.PunishHomeBoundCommanderId = "cmd:" + settings.PunishSelectedCommanderId;
+                var vm = new HomeViewModel
+                {
+                    TestAccount = new KuroAccount { UserId = "710", Token = "fixture" },
+                    TestCommanderService = new PunishCommanderService(new KuroClient(http), AppServices.Settings),
+                    TestLocalPunishService = new LocalPunishDailyService(http, AppServices.Settings, roamingRoot: temp.FullName),
+                };
+                vm.ApplyGlobalGame(1);
+                await vm.RefreshDailyCommand.ExecuteAsync(null);
+                Assert.Equal("LV.100", vm.LevelText);
+                Assert.Equal("星火服", vm.PlayDaysText);
+                var serum = Assert.Single(vm.DailyItems, x => x.Name == "血清");
+                Assert.Equal("39 / 240", serum.ValueText);
+                Assert.Equal(1893456000, serum.FullAtUnixSeconds);
+                var activity = Assert.Single(vm.DailyItems, x => x.Name == "每日活跃");
+                Assert.Equal("100 / 100", activity.ValueText);
+                Assert.Equal("实际获得 130", activity.SubText);
+                Assert.Equal("400 / 400", Assert.Single(vm.DailyItems, x => x.Name == "幻痛囚笼").ValueText);
+                var arena = Assert.Single(vm.DailyItems, x => x.Name == "纷争战区");
+                Assert.Equal("600 / 600", arena.ValueText);
+                Assert.Null(arena.FullAtUnixSeconds);
+                var saved = Assert.Single(AppServices.CompanionSnapshots!.GetSnapshot("punish").Games[0].Accounts);
+                Assert.Equal("desktop-daily/local-sdk", saved.Daily.Source);
+                Assert.Equal("punish:710:1000:46218962", saved.Key);
+                var metrics = saved.Daily.Data!.Value.GetProperty("metrics").EnumerateArray()
+                    .ToDictionary(m => m.GetProperty("id").GetString()!);
+                Assert.Equal(39, metrics["serum"].GetProperty("current").GetInt32());
+                Assert.Equal(100, metrics["activity"].GetProperty("current").GetInt32());
+                Assert.Equal(130, metrics["activityEarned"].GetProperty("current").GetInt32());
+                Assert.Equal(400, metrics["prisonerCage"].GetProperty("current").GetInt32());
+                Assert.Equal(600, metrics["area"].GetProperty("current").GetInt32());
+                Assert.Equal(1893456050, metrics["area"].GetProperty("refreshAt").GetInt64());
+            });
+        }
+        finally
+        {
+            (services as IDisposable)?.Dispose();
+            LanguageService.Load(language);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            temp.Delete(true);
+        }
+    }
 
     [AvaloniaFact]
     public void Home_BothGamesUseSameDailyCardSizeAtEachWindowSize()
@@ -126,7 +207,6 @@ public sealed class PunishHomeAndAccountTests
 
             var vm = new HomeViewModel
             {
-                TestKuroClient = kuro,
                 TestAccount = account,
                 TestCommanderService = commanderSvc,
                 TestLocalPunishService = localSvc,

@@ -58,7 +58,7 @@ public class RoleListPersistenceTests : IDisposable
             var body = path switch
             {
                 "/gamer/role/list" =>
-                    """{"code":200,"success":true,"data":[{"roleId":"103242935","userId":"u-1","gameId":2,"serverId":"s-1","roleName":"秧秧"}]}""",
+                    """{"code":200,"success":true,"data":[{"roleId":"103242935","userId":"u-1","gameId":3,"serverId":"s-1","roleName":"秧秧"}]}""",
                 "/aki/roleBox/requestToken" =>
                     """{"code":200,"data":"{\"accessToken\":\"at-abc\"}","msg":"成功","success":true}""",
                 "/aki/roleBox/akiBox/roleData" => BuildRoleList(),
@@ -213,6 +213,23 @@ public class RoleListPersistenceTests : IDisposable
 
             Assert.True(cached.IsSuccess);
             Assert.Equal(2, cached.Roles.Count);
+        }
+    }
+
+    [Fact]
+    public void AccountIsolation_NeverUsesAnotherKnownOwnersRowOrGuessesBetweenOwners()
+    {
+        var (service, db) = CreateService();
+        using (db)
+        {
+            InsertCache(db, "first", RoleId, [CompleteRole(1001, "甲机体")]);
+            Assert.False(service.LoadFromCache("second", RoleId).IsSuccess);
+            InsertCache(db, "second", RoleId, [CompleteRole(1001, "乙机体")]);
+            Assert.False(service.LoadFromCache("", RoleId).IsSuccess);
+            Assert.Equal("甲机体", Assert.Single(service.LoadFromCache("first", RoleId).Roles).RoleName);
+            Assert.Equal("乙机体", Assert.Single(service.LoadFromCache("second", RoleId).Roles).RoleName);
+            InsertCache(db, "", RoleId, [CompleteRole(1001, "旧缓存")]);
+            Assert.False(service.LoadFromCache("third", RoleId).IsSuccess);
         }
     }
 

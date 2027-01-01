@@ -26,13 +26,13 @@ public sealed partial class KuroClient
         return valid.Length == 0 ? null : valid;
     }
 
-    /// <summary>战双角色信息小组件。必须显式携带区服，否则可能拿到另一位默认指挥官。</summary>
+    /// <summary>请求刷新战双小组件。不能用 getData 的旧快照替代本次刷新，且必须校验返回的区服和角色。</summary>
     public async Task<PunishDailyData?> GetPunishDailyAsync(
         KuroAccount account, GameRoilDataItem role, CancellationToken ct = default)
     {
         if (!IsCommander(account, role)) return null;
         var (userId, serverId, roleId) = (account.UserId, role.ServerId!, role.RoleId!);
-        var json = await SendAndReadAsync(BaseUrl + "/gamer/widget/game2/getData", GetDeviceHeader(account), new()
+        var json = await SendAndReadAsync(BaseUrl + "/gamer/widget/game2/refresh", GetDeviceHeader(account), new()
         {
             ["gameId"] = "2", ["roleId"] = roleId, ["serverId"] = serverId, ["type"] = "2",
         }, ct).ConfigureAwait(false);

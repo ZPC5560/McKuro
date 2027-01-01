@@ -70,6 +70,7 @@ public class SettingsNavigationTests : IDisposable
         (nameof(SettingsViewModel.IsGameRepairActive), _vm.IsGameRepairActive),
         (nameof(SettingsViewModel.IsNotificationsActive), _vm.IsNotificationsActive),
         (nameof(SettingsViewModel.IsDownloadActive), _vm.IsDownloadActive),
+        (nameof(SettingsViewModel.IsCompanionActive), _vm.IsCompanionActive),
         (nameof(SettingsViewModel.IsAboutPlatformActive), _vm.IsAboutPlatformActive),
         (nameof(SettingsViewModel.IsAboutUpdateActive), _vm.IsAboutUpdateActive),
     ];
@@ -120,13 +121,13 @@ public class SettingsNavigationTests : IDisposable
     }
 
     [Fact]
-    public void Categories_Are_Six_With_Expected_Keys()
+    public void Categories_Have_Expected_Keys()
     {
-        Assert.Equal(6, _vm.Categories.Count);
+        Assert.Equal(7, _vm.Categories.Count);
         Assert.Equal(
             [
                 SettingsCategoryKeys.Appearance, SettingsCategoryKeys.Live2D, SettingsCategoryKeys.Game,
-                SettingsCategoryKeys.Notifications, SettingsCategoryKeys.Download, SettingsCategoryKeys.About,
+                SettingsCategoryKeys.Notifications, SettingsCategoryKeys.Download, SettingsCategoryKeys.Companion, SettingsCategoryKeys.About,
             ],
             _vm.Categories.Select(c => c.Key));
     }

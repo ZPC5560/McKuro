@@ -6,17 +6,37 @@
              xmlns:loc="clr-namespace:McKuro.Services"
              x:Class="McKuro.Views.PunishRolesView" x:DataType="vm:PunishRolesViewModel">
     <UserControl.Resources>
-        <DataTemplate x:Key="InfoRow" x:DataType="vm:PunishInfoRow">
-            <Border Classes="reveal" Padding="0,8" BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="0,0,0,1">
-                <Grid ColumnDefinitions="Auto,*,2*" ColumnSpacing="10">
-                    <Border Width="48" Height="48" CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Background="{DynamicResource SemiColorBg3}"
-                            IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                        <controls:AsyncImage ImageUrl="{Binding ImageUrl}" DecodeWidth="110" Stretch="Uniform" />
-                    </Border>
-                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{Binding Value}" FontWeight="SemiBold" TextAlignment="Right"
-                               TextWrapping="Wrap" VerticalAlignment="Center" />
-                </Grid>
+        <DataTemplate x:Key="EquipmentSection" x:DataType="vm:PunishEquipmentSection">
+            <Border Classes="reveal" Margin="0,10,0,0">
+                <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{Binding Title}" Classes="sectionTitle" />
+                        <TextBlock Grid.Column="1" Text="{Binding Note}" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource McKuroMetricText}" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Items}" Margin="-3,0" IsVisible="{Binding !!Items.Count}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid SizeChanged="OnEquipmentSizeChanged" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PunishInfoRow">
+                                <Border Classes="reveal" Background="#145A8DEE" CornerRadius="8" Margin="3,2"
+                                        MinHeight="42" Padding="10,6">
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <Border Width="38" Height="38" CornerRadius="6" ClipToBounds="True" Margin="0,0,10,0"
+                                                IsVisible="{Binding ImageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                            <controls:AsyncImage ImageUrl="{Binding ImageUrl}" DecodeWidth="96" Stretch="Uniform" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1" Text="{Binding Value}" FontWeight="SemiBold" FontSize="14"
+                                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="Collection" x:DataType="vm:PunishRolesViewModel">
@@ -87,13 +107,32 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
         <Style Selector="TextBlock.stat">
-            <Setter Property="FontSize" Value="25" />
+            <Setter Property="FontSize" Value="21" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="White" />
         </Style>
         <Style Selector="TextBlock.caption">
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Foreground" Value="#D9E6F2FF" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="StackPanel.metric">
+            <Setter Property="Spacing" Value="2" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="StackPanel.metric TextBlock">
+            <Setter Property="TextAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.frameMeta">
+            <Setter Property="Margin" Value="0,2,9,2" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource McKuroTextMuted}" />
+        </Style>
+        <Style Selector="TextBlock.sectionTitle">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource McKuroTextMuted}" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="Window.motion Border.reveal">
@@ -112,89 +151,89 @@
     <TabControl x:Name="PunishTabs" SelectedIndex="{Binding TabIndex, Mode=TwoWay}" Padding="0" Background="Transparent">
         <TabItem Header="{loc:Localize Key=Punish.Commander}">
             <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="20,12,26,16">
-                <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                        <TextBlock Text="{Binding AccountName}" FontSize="14" VerticalAlignment="Center"
-                                   IsVisible="{Binding LoggedIn}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{loc:Localize Key=Roles.NotLoggedIn}" IsVisible="{Binding !LoggedIn}"
-                                   VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <Button x:Name="SyncCommanders" Grid.Column="1" Command="{Binding SyncCommand}" Classes="primary"
-                                Content="{loc:Localize Key=Common.Sync}" IsVisible="{Binding LoggedIn}"
-                                IsEnabled="{Binding !IsBusy}" MinHeight="44" />
-                    </Grid>
-
-                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Classes="reveal">
-                        <Border.Background>
-                            <ImageBrush Source="avares://McKuro/Assets/home_punish.webp" Stretch="UniformToFill"
-                                        AlignmentY="Center" />
-                        </Border.Background>
-                        <StackPanel>
-                            <StackPanel.Background>
-                                <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-                                    <GradientStop Color="#F0112034" Offset="0" />
-                                    <GradientStop Color="#C01B3149" Offset="0.55" />
-                                    <GradientStop Color="#57142741" Offset="1" />
-                                </LinearGradientBrush>
-                            </StackPanel.Background>
-                            <StackPanel IsVisible="{Binding HasSelection}" Margin="20,12" Spacing="10">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                                    <Border Width="60" Height="60" CornerRadius="30" ClipToBounds="True"
-                                            Background="#47283B56" BorderThickness="1" BorderBrush="#80FFFFFF">
-                                        <Grid>
-                                            <Image Source="avares://McKuro/Assets/pgr_icon.png" Stretch="UniformToFill"
-                                                   IsVisible="{Binding !#Avatar.ImageLoaded}" />
-                                            <controls:AsyncImage x:Name="Avatar" ImageUrl="{Binding Selected.AvatarUrl}"
-                                                                 DecodeWidth="128" Stretch="UniformToFill" />
-                                        </Grid>
-                                    </Border>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
-                                        <TextBlock Text="{Binding Selected.Name}" Classes="stat" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Selected.Identity}" Classes="caption" />
-                                    </StackPanel>
-                                    <ComboBox x:Name="CommanderPicker" Grid.Column="2" ItemsSource="{Binding Commanders}"
-                                              SelectedItem="{Binding Selected, Mode=TwoWay}" VerticalAlignment="Center"
-                                              MinHeight="44" IsVisible="{Binding CanSwitchCommander}"
-                                              Background="{DynamicResource McKuroGlassFillStrong}"
-                                              AutomationProperties.Name="{loc:Localize Key=Punish.SwitchCommander}">
-                                        <ComboBox.SelectionBoxItemTemplate>
-                                            <DataTemplate x:DataType="vm:CommanderOption">
-                                                <TextBlock Text="{loc:Localize Key=Punish.SwitchCommander}" />
-                                            </DataTemplate>
-                                        </ComboBox.SelectionBoxItemTemplate>
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:CommanderOption">
-                                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                </Grid>
-                                <UniformGrid Columns="4" MaxWidth="608" HorizontalAlignment="Left" SizeChanged="OnStatsSizeChanged">
-                                    <StackPanel Spacing="2" Margin="0,0,16,0" MinWidth="90">
-                                        <TextBlock Text="{Binding Selected.Level}" Classes="stat" />
-                                        <TextBlock Text="{loc:Localize Key=Punish.Level}" Classes="caption" />
-                                    </StackPanel>
-                                    <StackPanel Spacing="2" Margin="0,0,16,0" MinWidth="90">
-                                        <TextBlock Text="{Binding Selected.Members}" Classes="stat" />
-                                        <TextBlock Text="{loc:Localize Key=Punish.Members}" Classes="caption" />
-                                    </StackPanel>
-                                    <StackPanel Spacing="2" Margin="0,0,16,0" MinWidth="90">
-                                        <TextBlock Text="{Binding Selected.Score}" Classes="stat" />
-                                        <TextBlock Text="{loc:Localize Key=Punish.Score}" Classes="caption" />
-                                    </StackPanel>
-                                    <StackPanel Spacing="2" Margin="0,0,16,0" MinWidth="90">
-                                        <TextBlock Text="{Binding Selected.Coatings}" Classes="stat" />
-                                        <TextBlock Text="{loc:Localize Key=Punish.Coatings}" Classes="caption" />
-                                    </StackPanel>
-                                </UniformGrid>
+                <Border CornerRadius="{StaticResource McKuroCornerRadius}" ClipToBounds="True" Classes="reveal">
+                    <Border.Background>
+                        <ImageBrush Source="avares://McKuro/Assets/home_punish.webp" Stretch="UniformToFill" AlignmentY="Center" />
+                    </Border.Background>
+                    <StackPanel>
+                        <StackPanel.Background>
+                            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                                <GradientStop Color="#F0112034" Offset="0" />
+                                <GradientStop Color="#D21B3149" Offset="0.61" />
+                                <GradientStop Color="#8A142741" Offset="1" />
+                            </LinearGradientBrush>
+                        </StackPanel.Background>
+                        <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14"
+                              Margin="16,12" SizeChanged="OnCommanderSizeChanged">
+                            <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                                <Border Width="52" Height="52" CornerRadius="26" ClipToBounds="True" Margin="0,0,12,0"
+                                        IsVisible="{Binding HasSelection}" BorderThickness="1" BorderBrush="#80FFFFFF">
+                                    <Grid>
+                                        <Image Source="avares://McKuro/Assets/pgr_icon.png" Stretch="UniformToFill"
+                                               IsVisible="{Binding !#Avatar.ImageLoaded}" />
+                                        <controls:AsyncImage x:Name="Avatar" ImageUrl="{Binding Selected.AvatarUrl}"
+                                                             DecodeWidth="128" Stretch="UniformToFill" />
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{loc:Localize Key=Roles.NotLoggedIn}" IsVisible="{Binding !LoggedIn}"
+                                               Foreground="White" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding AccountName}" IsVisible="{Binding LoggedIn}" Classes="caption"
+                                               TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding AccountName}" />
+                                    <TextBlock Text="{Binding Selected.Name}" IsVisible="{Binding HasSelection}" Classes="stat"
+                                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Selected.Name}" />
+                                    <TextBlock Text="{Binding Selected.Identity}" Classes="caption" IsVisible="{Binding HasSelection}" />
+                                </StackPanel>
+                            </Grid>
+                            <UniformGrid x:Name="CommanderStats" Grid.Column="1" Columns="4" VerticalAlignment="Center"
+                                         IsVisible="{Binding HasSelection}">
+                                <StackPanel Classes="metric">
+                                    <TextBlock Text="{Binding Selected.Level}" Classes="stat" />
+                                    <TextBlock Text="{loc:Localize Key=Punish.Level}" Classes="caption" />
+                                </StackPanel>
+                                <StackPanel Classes="metric">
+                                    <TextBlock Text="{Binding Selected.Members}" Classes="stat" />
+                                    <TextBlock Text="{loc:Localize Key=Punish.Members}" Classes="caption" />
+                                </StackPanel>
+                                <StackPanel Classes="metric">
+                                    <TextBlock Text="{Binding Selected.Score}" Classes="stat" />
+                                    <TextBlock Text="{loc:Localize Key=Punish.Score}" Classes="caption" />
+                                </StackPanel>
+                                <StackPanel Classes="metric">
+                                    <TextBlock Text="{Binding Selected.Coatings}" Classes="stat" />
+                                    <TextBlock Text="{loc:Localize Key=Punish.Coatings}" Classes="caption" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <StackPanel Grid.Column="2" Spacing="8" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ComboBox x:Name="CommanderPicker" ItemsSource="{Binding Commanders}"
+                                          SelectedItem="{Binding Selected, Mode=TwoWay}" VerticalAlignment="Center"
+                                          MinHeight="44" IsVisible="{Binding CanSwitchCommander}"
+                                          Background="{DynamicResource McKuroCardFill}"
+                                          AutomationProperties.Name="{loc:Localize Key=Punish.SwitchCommander}">
+                                    <ComboBox.SelectionBoxItemTemplate>
+                                        <DataTemplate x:DataType="vm:CommanderOption">
+                                            <TextBlock Text="{loc:Localize Key=Punish.SwitchCommander}" />
+                                        </DataTemplate>
+                                    </ComboBox.SelectionBoxItemTemplate>
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:CommanderOption">
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Button x:Name="SyncCommanders" Command="{Binding SyncCommand}" Classes="primary"
+                                        Content="{loc:Localize Key=Common.Sync}" IsVisible="{Binding LoggedIn}"
+                                        Background="{DynamicResource McKuroBadgeFill}" Foreground="White"
+                                        IsEnabled="{Binding !IsBusy}" MinHeight="44" />
                             </StackPanel>
-                            <TextBlock Text="{loc:Localize Key=Punish.GuestHint}" TextWrapping="Wrap" FontSize="15"
-                                       MaxWidth="310" LineHeight="24" Margin="22,40" HorizontalAlignment="Left"
-                                       IsVisible="{Binding !LoggedIn}" Foreground="White" />
-                            <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
-                                       MaxWidth="350" HorizontalAlignment="Left" Foreground="White" Margin="22,16,22,20" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{loc:Localize Key=Punish.GuestHint}" TextWrapping="Wrap" FontSize="15"
+                                   MaxWidth="310" LineHeight="24" Margin="16,4,16,24" HorizontalAlignment="Left"
+                                   IsVisible="{Binding !LoggedIn}" Foreground="White" />
+                        <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
+                                   MaxWidth="350" HorizontalAlignment="Left" Foreground="White" Margin="16,0,16,12" />
+                    </StackPanel>
+                </Border>
                 <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" IsVisible="{Binding HasSelection}">
                     <TextBlock Text="{loc:Localize Key=Punish.Frames}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Text="{Binding CollectionCount}" VerticalAlignment="Center"
@@ -205,9 +244,9 @@
                 </Grid>
                 <TextBlock Grid.Row="2" Text="{Binding CollectionStatus}" TextWrapping="Wrap"
                            IsVisible="{Binding CollectionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <Grid Grid.Row="2" ColumnDefinitions="4*,5*" ColumnSpacing="14" IsVisible="{Binding !!Frames.Count}">
+                <Grid Grid.Row="2" ColumnDefinitions="3*,6*" ColumnSpacing="14" IsVisible="{Binding !!Frames.Count}">
                     <ListBox x:Name="OwnedFrames" Classes="collection motionChoice" ItemsSource="{Binding Frames}"
-                             SelectedItem="{Binding PickedFrame, Mode=TwoWay}"
+                             SelectedItem="{Binding PickedFrame, Mode=TwoWay}" SelectionChanged="OnFrameChanged"
                              AutomationProperties.Name="{loc:Localize Key=Punish.Frames}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:OwnedFrame">
@@ -222,37 +261,66 @@
                                     </Border>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
                                         <TextBlock Text="{Binding Frame.BodyName}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="12"
-                                                   Foreground="{DynamicResource SemiColorText2}" />
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,0,10,0"
+                                                       Foreground="{DynamicResource McKuroTextMuted}" />
+                                            <TextBlock Text="{Binding Power}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource McKuroMetricText}" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <Border Grid.Column="1" Classes="reveal" CornerRadius="{StaticResource McKuroCornerRadius}" Padding="18" Background="{DynamicResource McKuroGlassFillStrong}"
+                    <Border Grid.Column="1" Classes="reveal" CornerRadius="{StaticResource McKuroCornerRadius}"
+                            Background="{DynamicResource McKuroGlassFillStrong}"
                             BorderBrush="{DynamicResource McKuroGlassStroke}" BorderThickness="1">
-                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Spacing="14">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" IsVisible="{Binding HasPickedFrame}">
-                                    <Border CornerRadius="{StaticResource McKuroCornerRadius}" Width="78" Height="78" ClipToBounds="True"
-                                            Background="{DynamicResource SemiColorBg3}">
-                                        <Grid>
-                                            <controls:AsyncImage x:Name="Preview" ImageUrl="{Binding PickedFrame.ImageUrl}" DecodeWidth="168" Stretch="UniformToFill" />
-                                            <ic:FluentIcon Icon="Person" IconSize="Size24" IsVisible="{Binding !#Preview.ImageLoaded}"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                    <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding PickedFrame.Frame.BodyName}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding PickedFrame.Summary}" Foreground="{DynamicResource McKuroAccent}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding PickedFrame.Frame.Element}" TextWrapping="Wrap" FontSize="12" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock Text="{Binding BuildStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorText2}"
-                                           IsVisible="{Binding BuildStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                <ItemsControl ItemsSource="{Binding Equipment}" ItemTemplate="{StaticResource InfoRow}" />
+                        <Grid>
+                            <StackPanel IsVisible="{Binding !HasPickedFrame}" HorizontalAlignment="Center"
+                                        VerticalAlignment="Center" Spacing="10" Margin="16">
+                                <ic:FluentIcon Icon="Person" IconSize="Size32" Foreground="{DynamicResource McKuroAccent}"
+                                               HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding BuildStatus}" TextWrapping="Wrap" TextAlignment="Center"
+                                           Foreground="{DynamicResource McKuroTextMuted}" />
                             </StackPanel>
-                        </ScrollViewer>
+                            <ScrollViewer x:Name="BuildScroll" IsVisible="{Binding HasPickedFrame}" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="16,14,20,14">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Border CornerRadius="10" Width="64" Height="64" ClipToBounds="True"
+                                                Background="#205A8DEE" VerticalAlignment="Center">
+                                            <Grid>
+                                                <controls:AsyncImage x:Name="Preview" ImageUrl="{Binding PickedFrame.ImageUrl}"
+                                                                     DecodeWidth="160" Stretch="UniformToFill" />
+                                                <ic:FluentIcon Icon="Person" IconSize="Size24" IsVisible="{Binding !#Preview.ImageLoaded}"
+                                                               Foreground="{DynamicResource McKuroMetricText}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding PickedFrame.Frame.BodyName}" FontSize="20"
+                                                       FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <WrapPanel>
+                                                <Border Background="{DynamicResource McKuroBadgeFill}" CornerRadius="5" Padding="6,2"
+                                                        Margin="0,0,8,2" IsVisible="{Binding PickedFrame.Frame.Grade, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                    <TextBlock Text="{Binding PickedFrame.Frame.Grade}" Foreground="White"
+                                                               FontSize="12" FontWeight="Bold" />
+                                                </Border>
+                                                <TextBlock Text="{Binding PickedFrame.Level}" Classes="frameMeta" />
+                                                <TextBlock Text="{Binding FrameCareer}" Classes="frameMeta" />
+                                                <TextBlock Text="{Binding PickedFrame.Attributes}" Classes="frameMeta" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding PickedFrame.Power}" VerticalAlignment="Center"
+                                                   FontWeight="Bold" FontSize="17" Foreground="{DynamicResource McKuroMetricText}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding BuildStatus}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                               Foreground="{DynamicResource McKuroTextMuted}"
+                                               IsVisible="{Binding BuildStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <ItemsControl x:Name="EquipmentGroups" ItemsSource="{Binding Equipment}"
+                                                  ItemTemplate="{StaticResource EquipmentSection}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
                     </Border>
                 </Grid>
             </Grid>

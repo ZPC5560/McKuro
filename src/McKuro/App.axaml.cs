@@ -132,6 +132,8 @@ public partial class App : Application
 
         // 数据目录可经 McKuro_DATA_DIR 重定向(自更新流程模拟测试/多实例隔离用;默认 %AppData%/McKuro)
         AppServices.Initialize(Environment.GetEnvironmentVariable("McKuro_DATA_DIR"));
+        if (!HeadlessTestMode && Environment.GetEnvironmentVariable("McKuro_SMOKE") != "1")
+            _ = AppServices.Companion.StartSavedAsync();
 
         // 图鉴图标目录:先同步应用磁盘缓存(必须在任何页面构造前,否则抽卡页首帧只有静态兜底),
         // 再由抽卡分析页按需触发网络刷新。失败静默,不影响启动。
@@ -287,6 +289,15 @@ public partial class App : Application
                     var target = vm.NavigationItems.FirstOrDefault(n => n.Key == navKey)
                         ?? vm.NavigationItems.Single(n => n.Key == NavigationKeys.Home);
                     vm.NavigateTo(target);
+
+                    // 隔离数据目录下验证 NativeAOT 的设置页及已保存的服务配置。
+                    if (Environment.GetEnvironmentVariable("McKuro_SMOKE_COMPANION") == "1" &&
+                        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("McKuro_DATA_DIR")))
+                    {
+                        vm.NavigateToKey(NavigationKeys.Settings);
+                        vm.SettingsPage.SelectCategoryCommand.Execute(vm.SettingsPage.Categories.Single(c => c.Key == SettingsCategoryKeys.Companion));
+                        _ = AppServices.Companion.StartSavedAsync();
+                    }
 
                     // 战双数据页冒烟（McKuro_SMOKE_PGR=<Home|Account|PlayTime|Activity|Launcher>）：
                     // 通过全局唯一入口 SwitchGlobalGame 切到战双再导航到对应页（真实生产路径，无页内旁路开关）。

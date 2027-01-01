@@ -59,10 +59,12 @@ public sealed partial class TowerViewModel
             request.Token.ThrowIfCancellationRequested();
             RecordStatus = RecordMessage(record);
             if (record is null || RecordStatus is not null) return;
+            if (role.ServerId is { Length: > 0 } serverId && role.RoleId is { Length: > 0 } playerId)
+                AppServices.CompanionSnapshots?.CapturePunishChallenge(account.UserId, serverId, playerId, role.RoleName, mode, record);
             RecordRows = ToRecordRows(record, mode);
             if (RecordRows.Count == 0) RecordStatus = LanguageService.Get("Punish.NoItems");
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException or IOException or ArgumentException)
         {
             if (IsCurrent()) RecordStatus = LanguageService.Get("Punish.BoxFailed");
         }

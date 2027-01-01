@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <!-- Avalonia 12.1.6: 含原生内存/资源管理修复(#22757)、TextBlock 分离释放(#22281)、
          CompositingRenderer 停止释放游离 visual(#22369)、样式 Command 泄漏修复(#22367)。 -->
     <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />

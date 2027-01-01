@@ -8,6 +8,7 @@ namespace McKuro.Core.Models.User;
 /// </summary>
 public sealed class RoleDailyData
 {
+    [JsonIgnore] public string? LauncherAccountId { get; set; }
     [JsonPropertyName("gameId")] public int GameId { get; set; }
     [JsonPropertyName("userId")] public int UserId { get; set; }
     [JsonPropertyName("serverTime")] public long ServerTime { get; set; }

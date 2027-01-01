@@ -52,16 +52,19 @@ public sealed class DailyDataService
         }
 
         var deviceId = account.DeviceId ?? Guid.NewGuid().ToString("N");
+        var preferred = _settings?.Current.CurrentKuroUserId == account.UserId ? _settings.Current.RoleId : null;
         var gamer = await _kuro.GetGamerAsync(account, (int)KuroGameType.Waves, ct).ConfigureAwait(false);
         if (gamer is not { Code: 200, Data: not null } || gamer.Data.Count == 0)
         {
             return null;
         }
-        var preferred = _settings?.Current.CurrentKuroUserId == account.UserId ? _settings.Current.RoleId : null;
         var role = TowerService.PickRole(gamer.Data, preferred);
         var roleId = role.RoleId;
         var serverId = role.ServerId;
-        if (string.IsNullOrWhiteSpace(roleId) || string.IsNullOrWhiteSpace(serverId))
+        if (string.IsNullOrWhiteSpace(roleId) || string.IsNullOrWhiteSpace(serverId)
+            || role.GameId != (int)KuroGameType.Waves || role.UserId != account.UserId
+            || !string.IsNullOrWhiteSpace(preferred) && roleId != preferred.Trim()
+            || gamer.Data.Count(r => r.RoleId == roleId) != 1)
         {
             return null;
         }
@@ -78,7 +81,9 @@ public sealed class DailyDataService
         {
             var daily = await _api.GetRoleDailyDataAsync(
                 accessToken, deviceId, roleId, account.Token, serverId, ct).ConfigureAwait(false);
-            if (daily is null || daily.RoleId is not null && daily.RoleId != roleId)
+            if (daily is null || daily.RoleId is not null && daily.RoleId != roleId
+                || daily.GameId != 0 && daily.GameId != (int)KuroGameType.Waves
+                || daily.UserId > 0 && daily.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture) != account.UserId)
             {
                 return null;
             }

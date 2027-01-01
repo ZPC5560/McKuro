@@ -33,6 +33,10 @@ public sealed class ModuleGameSettings : GameSettings
 /// <summary>战双保留上次选择的渠道,各渠道独立安装,不借用其他渠道的目录。</summary>
 public sealed class PunishGameSettings : GameSettings
 {
+    public bool MinimizeOnLaunch { get; set; } = true;
+    public string MinimizeLocationOnLaunch { get; set; } = "Taskbar";
+    public string AfterGameExitAction { get; set; } = "ShowMainWindow";
+
     public PunishGameSettings()
     {
         ServerType = GameServerType.Official;

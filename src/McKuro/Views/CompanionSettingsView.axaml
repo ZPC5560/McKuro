@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:services="using:McKuro.Services"
+             xmlns:loc="clr-namespace:McKuro.Services"
+             x:Class="McKuro.Views.CompanionSettingsView"
+             x:DataType="services:CompanionController">
+    <StackPanel Classes="settingsPanel" Spacing="16" IsEnabled="{Binding !Busy}">
+        <TextBlock Classes="rowTitle" Text="{loc:Localize Key=Section.Companion}" FontSize="24" FontWeight="SemiBold" />
+        <TextBlock Text="手机只同步桌面已取得的数据，无需登录库街区。局域网同步和 MCP 可分别启用，默认关闭。" TextWrapping="Wrap" />
+        <Border Background="{DynamicResource SemiColorBg2}" CornerRadius="12" Padding="20">
+            <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="局域网手机同步" FontSize="18" VerticalAlignment="Center" />
+                    <ToggleButton Grid.Column="1" Content="启用" IsChecked="{Binding LanEnabled, Mode=OneWay}" Command="{Binding ToggleLanCommand}" MinHeight="44" />
+                </Grid>
+                <TextBlock Text="手机与电脑连接同一可信网络，在手机端发现设备并输入配对码。Windows 防火墙如提示，请仅允许专用网络。" TextWrapping="Wrap" />
+                <SelectableTextBlock Text="{Binding Addresses}" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button Content="生成配对码" Command="{Binding GeneratePairingCodeCommand}" IsEnabled="{Binding LanEnabled}" MinHeight="44" />
+                    <SelectableTextBlock Text="{Binding PairingCode}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="{Binding PairingExpiry}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+        <Border Background="{DynamicResource SemiColorBg2}" CornerRadius="12" Padding="20">
+            <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="MCP 服务" FontSize="18" VerticalAlignment="Center" />
+                    <ToggleButton Grid.Column="1" Content="启用" IsChecked="{Binding McpEnabled, Mode=OneWay}" Command="{Binding ToggleMcpCommand}" MinHeight="44" />
+                </Grid>
+                <TextBlock Text="开启后 Agent 可读取角色与装备、每日、挑战、抽卡和游玩快照。仅开启 MCP 时只监听本机；同时开启手机同步后也可通过局域网地址连接。" TextWrapping="Wrap" />
+                <SelectableTextBlock Text="{Binding McpAddress}" />
+                <TextBox Text="{Binding AgentToken, Mode=OneWay}" IsReadOnly="True" PasswordChar="●" PlaceholderText="生成后可复制 Agent 连接配置" />
+                <WrapPanel>
+                    <Button Content="生成 Agent 密钥" Command="{Binding GenerateAgentTokenCommand}" IsEnabled="{Binding McpEnabled}" MinHeight="44" Margin="0,0,12,8" />
+                    <Button Content="复制连接配置" Command="{Binding CopyAgentConfigurationCommand}" MinHeight="44" Margin="0,0,0,8" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <TextBlock Text="{Binding PairedDevices}" />
+        <WrapPanel>
+            <Button Content="刷新状态" Command="{Binding RefreshStatusCommand}" MinHeight="44" Margin="0,0,12,8" />
+            <Button Content="撤销所有授权" Command="{Binding RevokeDevicesCommand}" MinHeight="44" Margin="0,0,0,8" />
+        </WrapPanel>
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SemiColorPrimary}" />
+        <TextBlock Text="数据通过局域网 HTTP 传输，请使用可信家庭网络。模型服务与联网搜索由手机或 Agent 配置；不会同步桌面登录 Token。" TextWrapping="Wrap" FontSize="12" />
+    </StackPanel>
+</UserControl>

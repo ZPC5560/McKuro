@@ -86,7 +86,7 @@ public sealed class PunishCommunityTests
         var handler = new Reply(Snapshot);
         using var http = new HttpClient(handler);
         var data = await new KuroClient(http).GetPunishDailyAsync(Account(), Commander());
-        Assert.Equal("https://api.kurobbs.com/gamer/widget/game2/getData", handler.Url);
+        Assert.Equal("https://api.kurobbs.com/gamer/widget/game2/refresh", handler.Url);
         Assert.Equal("gameId=2&roleId=12&serverId=1000&type=2", handler.Body);
         Assert.NotNull(data);
         Assert.Equal("260 / 240", data.Serum!.Display);
@@ -104,6 +104,7 @@ public sealed class PunishCommunityTests
     [InlineData("roleId", "\"12\"", "\"13\"")]
     [InlineData("roleId", "\"12\"", "null")]
     [InlineData("code", "200", "6001")]
+    [InlineData("code", "200", "220")]
     [InlineData("success", "true", "false")]
     public async Task Daily_RejectsWrongIdentityOrBusinessError(string key, string old, string replacement)
     {

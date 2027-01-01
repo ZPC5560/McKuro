@@ -90,6 +90,89 @@ public sealed class PunishDataAndPlayTimeTests : IDisposable
     }
 
     [Fact]
+    public async Task Daily_RejectsConflictingRoleOrRegionAndMissingSerum_ButAcceptsRealZero()
+    {
+        var cache = Directory.CreateDirectory(Path.Combine(_dir, "KR_G148", "A1393"));
+        await File.WriteAllTextAsync(Path.Combine(cache.FullName, "KRSDKUserLauncherCache.json"),
+            """[{"id":71,"oauthCode":"test-only"}]""");
+        var rows = new Queue<string>([
+            """{"code":0,"data":{"42":"{\"roleId\":88,\"actionPoint\":1,\"actionPointTotal\":240}"}}""",
+            """{"code":0,"data":{"信标服":"{\"roleId\":42,\"actionPoint\":1,\"actionPointTotal\":240}"}}""",
+            """{"code":0,"data":{"星火服":"{\"roleId\":42,\"actionPointTotal\":240}"}}""",
+            """{"code":0,"data":{"星火服":"{\"roleId\":42,\"actionPoint\":0,\"actionPointTotal\":240,\"activenessUnlocked\":true,\"actionPointFullTime\":1893456000000,\"arenaEndTime\":1893456000}"}}"""
+        ]);
+        using var http = new HttpClient(new DelegateHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(rows.Dequeue()) })));
+        var sdk = new LocalPunishDailyService(http, roamingRoot: _dir);
+        const string binding = "G148:A1393:71|42|星火服";
+        for (var i = 0; i < 3; i++) Assert.Null(await sdk.GetDailyDataForAsync(binding));
+        var actual = await sdk.GetDailyDataForAsync(binding);
+        Assert.NotNull(actual);
+        Assert.Equal(0, actual.ActionPoint);
+        Assert.Null(actual.Activeness);
+        Assert.Equal(1893456000, actual.ActionPointFullTimeSec);
+        Assert.Equal(1893456000, actual.ArenaEndTimeSec);
+    }
+
+    [Theory]
+    [InlineData("G148", "1002", "42")]
+    [InlineData("G148", "1000", "13")]
+    [InlineData("G143", "1000", "42")]
+    public async Task Daily_ExpiredLoginNeverUsesUnrelatedLocalPlayer(string gameId, string serverId, string roleId)
+    {
+        var settings = new SettingsService(_dir);
+        settings.Current.PunishSelectedCommanderId = "710|1000|42";
+        var account = new KuroAccount { UserId = "710", Token = "fixture" };
+        var player = new LocalPunishPlayer { ChannelGameId = gameId, PkgId = "A1393", KuroUid = "71",
+            ServerId = serverId, RoleId = roleId, Region = "星火服" };
+        var requests = new List<string>();
+        using var http = new HttpClient(new DelegateHandler((r, _) =>
+        {
+            requests.Add(r.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"code":220,"success":false}""")
+            });
+        }));
+        var commands = new PunishCommanderService(new KuroClient(http), settings);
+        var sdk = new LocalPunishDailyService(http, settings, roamingRoot: _dir);
+        var cache = Directory.CreateDirectory(Path.Combine(_dir, "KR_G148", "A1393"));
+        await File.WriteAllTextAsync(Path.Combine(cache.FullName, "KRSDKUserLauncherCache.json"),
+            """[{"id":71,"oauthCode":"test-only"}]""");
+        Assert.Null(await commands.GetDailyAsync(account, sdk, players: [player]));
+        Assert.Equal("/gamer/role/list", Assert.Single(requests));
+    }
+
+    [Fact]
+    public async Task AccountIsolation_NoVerifiedCommanderCannotAdoptAnUnrelatedSdkUser()
+    {
+        var settings = new SettingsService(_dir);
+        var cache = Directory.CreateDirectory(Path.Combine(_dir, "KR_G148", "A1393"));
+        await File.WriteAllTextAsync(Path.Combine(cache.FullName, "KRSDKUserLauncherCache.json"),
+            """[{"id":71,"oauthCode":"test-only"}]""");
+        var requests = new List<string>();
+        using var http = new HttpClient(new DelegateHandler((request, _) =>
+        {
+            requests.Add(request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"code":220,"success":false}"""),
+            });
+        }));
+        var commands = new PunishCommanderService(new KuroClient(http), settings);
+        var sdk = new LocalPunishDailyService(http, settings, roamingRoot: _dir);
+        var account = new KuroAccount { UserId = "other-owner", Token = "fixture" };
+        var player = new LocalPunishPlayer { ChannelGameId = "G148", PkgId = "A1393", KuroUid = "71",
+            ServerId = "1000", RoleId = "42", Region = "星火服" };
+        Assert.Null(await commands.GetDailyAsync(account, sdk, commanders: [], players: [player]));
+        Assert.Null(await commands.GetDailyAsync(null, sdk, players: [player, new LocalPunishPlayer
+        {
+            ChannelGameId = "G148", PkgId = "A1393", KuroUid = "72", ServerId = "1002", RoleId = "42", Region = "乙服",
+        }]));
+        Assert.Empty(requests);
+    }
+
+    [Fact]
     public async Task LocalPunish_GlobalChannelUsesDotNetSdkEndpoint()
     {
         var roaming = Path.Combine(_dir, "GlobalRoaming");

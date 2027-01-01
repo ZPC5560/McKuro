@@ -75,6 +75,25 @@ public sealed class ReminderProgressSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task AccountIsolation_WavesRejectsMixedOwnerOrGameBeforeReadingWidgets()
+    {
+        foreach (var invalid in new[]
+        {
+            """{"roleId":"200","serverId":"server-two"}""",
+            """{"gameId":2,"userId":"test-uid","roleId":"200","serverId":"server-two"}""",
+            """{"gameId":3,"userId":"someone-else","roleId":"200","serverId":"server-two"}""",
+        })
+        {
+            using var handler = new ProgressHandler { SecondRole = invalid };
+            using var http = new HttpClient(handler);
+            var (settings, accounts) = CreateSettings();
+            var service = new DailyDataService(new KujiequApiClient(http), new KuroClient(http), accounts, settings: settings);
+            Assert.Null(await service.GetDailyDataAsync());
+            Assert.Equal("/gamer/role/list", Assert.Single(handler.Paths));
+        }
+    }
+
+    [Fact]
     public async Task DailyWidget_DoesNotDisplayAnotherRolesData()
     {
         using var handler = new ProgressHandler { WidgetRoleId = "100" };
@@ -104,6 +123,7 @@ public sealed class ReminderProgressSourceTests : IDisposable
         public bool RefreshSucceeds { get; init; } = true;
         public string? RefreshBody { get; private set; }
         public string WidgetRoleId { get; init; } = "200";
+        public string SecondRole { get; init; } = """{"gameId":3,"userId":"test-uid","roleId":"200","serverId":"server-two"}""";
         public string? WidgetBody { get; private set; }
         public string? WidgetToken { get; private set; }
         public string? WidgetAccess { get; private set; }
@@ -132,7 +152,7 @@ public sealed class ReminderProgressSourceTests : IDisposable
             var json = path switch
             {
                 "/gamer/role/list" =>
-                    """{"code":200,"data":[{"roleId":"100","serverId":"server-one"},{"roleId":"200","serverId":"server-two"}]}""",
+                    $$"""{"code":200,"data":[{"gameId":3,"userId":"test-uid","roleId":"100","serverId":"server-one"},{{SecondRole}}]}""",
                 "/aki/roleBox/requestToken" => """{"code":200,"data":"{\"accessToken\":\"test-at\"}"}""",
                 RefreshPath => RefreshSucceeds ? """{"code":200,"data":true}""" : """{"code":200,"data":false}""",
                 TowerPath when RefreshBody is not null && RefreshSucceeds =>

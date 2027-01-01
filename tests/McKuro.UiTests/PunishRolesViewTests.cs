@@ -225,6 +225,63 @@ public sealed class PunishRolesViewTests
         """;
 
     [AvaloniaFact]
+    public async Task FrameDetails_KeepLongBuildNamesReadableWhenResized()
+    {
+        LanguageService.Load("zh-Hans");
+        const string weapon = "超长名称测试 · 北境的回响与暗夜之光";
+        var build = BuildData.Replace("零落", weapon)
+            .Replace("""{"name":"死线计时"}""", """{"name":"死线计时"},{"name":"光耀余晖"},{"name":"零点定标"}""")
+            .Replace("""{"name":"列文虎克","num":4}""", """{"name":"列文虎克","num":4},{"name":"达尔文","num":2}""");
+        var requests = new Script(Reply(Roles), Reply(Roster), Reply(build));
+        using var http = new HttpClient(requests);
+        var account = Account();
+        var vm = Create(http, () => account);
+        var view = new PunishRolesView { DataContext = vm };
+        var window = new Window { Content = view, RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light };
+        try
+        {
+            window.Show();
+            vm.SetPageActive(true);
+            await vm.CurrentLoad;
+            await vm.CollectionLoad;
+            vm.PickedFrame = vm.Frames[0];
+            await vm.CollectionLoad;
+            Assert.Equal(4, vm.Equipment.Count);
+            Assert.Equal(3, vm.Equipment[1].Items.Count);
+            Assert.Equal(2, vm.Equipment[2].Items.Count);
+            var scroll = view.FindControl<ScrollViewer>("BuildScroll")!;
+            foreach (var (width, height) in new[] { (1120, 760), (680, 530), (860, 560), (1080, 640) })
+            {
+                window.RequestedThemeVariant = width == 1080 ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+                window.Width = width;
+                window.Height = height;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var labels = Visible(view);
+                Assert.Single(labels, text => text == "武器共鸣");
+                Assert.Single(labels, text => text == "意识套装");
+                Assert.True(scroll.Viewport.Height > 150);
+                Assert.True(scroll.Extent.Width <= scroll.Viewport.Width + 1);
+                var weaponLabel = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == weapon);
+                Assert.DoesNotContain(weaponLabel.TextLayout.TextLines, line => line.HasCollapsed);
+                foreach (var text in new[] { weapon, "光耀余晖", "零点定标", "列文虎克 × 4", "达尔文 × 2" })
+                    Assert.Contains(text, labels);
+                if (Environment.GetEnvironmentVariable("MCKURO_PGR_CAPTURE") is { Length: > 0 } capture)
+                {
+                    using var frame = window.CaptureRenderedFrame();
+                    Assert.NotNull(frame);
+                    frame.Save($"{capture}-{width}.png", Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                }
+            }
+        }
+        finally
+        {
+            vm.SetPageActive(false);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task PersonalCollection_FetchesOnlySelectedFrameAndSkinType()
     {
         LanguageService.Load("zh-Hans");
@@ -322,11 +379,13 @@ public sealed class PunishRolesViewTests
         await vm.CollectionLoad;
         pending.SetResult(Response(BuildData));
         await old;
-        Assert.Equal("切换后", Assert.Single(vm.Equipment).Value);
+        Assert.Equal("切换后", vm.FrameCareer);
+        Assert.Empty(vm.Equipment);
         vm.Selected = vm.Commanders[1];
         await vm.CurrentLoad;
         Assert.Empty(vm.Frames);
         Assert.Empty(vm.Equipment);
+        Assert.Null(vm.FrameCareer);
         Assert.Null(vm.PickedFrame);
         vm.SetPageActive(false);
     }

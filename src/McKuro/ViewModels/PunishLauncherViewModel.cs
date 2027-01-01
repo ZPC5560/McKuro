@@ -43,6 +43,10 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     }
 
     private System.Diagnostics.Process? _launchedGame;
+    internal event Action<GameSessionEndReason>? SessionEnded;
+    internal Func<System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process?> StartProcess { get; init; }
+        = System.Diagnostics.Process.Start;
+    internal Action<string> CheckPatchAccess { get; init; } = PunishPatchAccess.EnsureWritable;
 
     internal void ForceExit()
     {
@@ -76,7 +80,11 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
         if (_launchedGame is null) return;
         _launchedGame.Dispose();
         _launchedGame = null;
-        if (Status.Length == 0) _ = CheckVersionAsync(interactive: false);
+        if (reason is GameSessionEndReason.Failed or GameSessionEndReason.RestartFailed)
+            Status = LanguageService.Get("Launcher.LaunchProcessDied");
+        else if (Status.Length == 0)
+            _ = CheckVersionAsync(interactive: false);
+        SessionEnded?.Invoke(reason);
     }
 
     public IReadOnlyList<string> ChannelNames { get; }
@@ -115,7 +123,8 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
             _statusTimer?.Dispose();
             _statusTimer = null;
             ShowStatusBar = value.Length > 0 && value != LanguageService.Get("Launcher.Punish.NoDirectory");
-            if (_active && ShowStatusBar && value != LanguageService.Get("Launcher.Checking"))
+            if (_active && ShowStatusBar && value != LanguageService.Get("Launcher.Checking")
+                && value != LanguageService.Get("Launcher.Punish.PatchDenied"))
             {
                 _statusTimer = Avalonia.Threading.DispatcherTimer.RunOnce(() =>
                 {
@@ -137,41 +146,67 @@ public sealed partial class PunishLauncherViewModel : ViewModelBase
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLaunchPunish), nameof(CanSelectVersion), nameof(CanRepair))] private bool _isPunishLaunching;
 
     [RelayCommand]
-    private void LaunchPunish()
+    private async Task LaunchPunishAsync()
     {
         if (!CanLaunchPunish) return;
         var root = GameRootDir;
-        var exe = string.IsNullOrWhiteSpace(root) ? null : Path.Combine(root, "PGR.exe");
-        if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+        var generation = _selectionGeneration;
+        var exe = Path.Combine(root, _probe.Profile.ExeName);
+        if (!File.Exists(exe))
         {
             Status = LanguageService.Get("Launcher.Punish.LaunchMissing");
             return;
         }
         try
         {
+            if (GameRunning())
+            {
+                Status = LanguageService.Get("Launcher.Punish.AlreadyRunning");
+                return;
+            }
+            try
+            {
+                await Task.Run(() => CheckPatchAccess(root));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                if (StillSelected()) Status = LanguageService.Get("Launcher.Punish.PatchDenied");
+                return;
+            }
+            if (!StillSelected()) return;
+            if (GameRunning())
+            {
+                Status = LanguageService.Get("Launcher.Punish.AlreadyRunning");
+                return;
+            }
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = exe,
-                WorkingDirectory = root!,
+                FileName = Path.GetFullPath(exe),
+                WorkingDirectory = Path.GetFullPath(root),
                 UseShellExecute = true,
             };
             var args = Profile.StartGameArguments?.Trim();
             if (!string.IsNullOrEmpty(args))
                 psi.Arguments = args;
-            _launchedGame = System.Diagnostics.Process.Start(psi);
-            if (_launchedGame is null)
-            {
-                Status = LanguageService.Get("Launcher.Punish.LaunchMissing");
-                return;
-            }
-            Status = "";
-            AppServices.PunishMonitor.BeginLaunch(["PGR"]);
-            AppServices.PunishPlayTime.Start();
+            _launchedGame = StartProcess(psi);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
+            or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
             Status = LanguageService.Format("Launcher.Punish.LaunchFailed", ex.Message);
+            return;
         }
+        if (_launchedGame is null)
+        {
+            Status = LanguageService.Get("Launcher.Punish.LaunchMissing");
+            return;
+        }
+        Status = "";
+        AppServices.PunishMonitor.BeginLaunch(["PGR"]);
+        AppServices.PunishPlayTime.Start();
+        if (Profile.MinimizeOnLaunch) LauncherViewModel.MinimizeMainWindow(Profile.MinimizeLocationOnLaunch);
+
+        bool StillSelected() => generation == _selectionGeneration && root == GameRootDir && CanLaunchPunish;
     }
 
 

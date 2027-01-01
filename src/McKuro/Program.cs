@@ -33,7 +33,7 @@ class Program
             return 0;
         }
         // 主实例:注册当前安装目录,供 Inno 安装器自动定位既有安装(见 InstallLocationRegistry)
-        InstallLocationRegistry.TryRegister();
+        if (!smokeMode) InstallLocationRegistry.TryRegister();
         try
         {
             CrashBreadcrumbs.Record("startup", "avalonia:start");

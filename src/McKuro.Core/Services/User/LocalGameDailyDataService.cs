@@ -86,7 +86,8 @@ public sealed class LocalGameDailyDataService
         }
         foreach (var account in accounts)
         {
-            foreach (var (player, server) in await TryQueryPlayersAsync(account, ct).ConfigureAwait(false))
+            var players = await TryQueryPlayersAsync(account, ct).ConfigureAwait(false);
+            foreach (var (player, server) in players)
             {
                 if (string.IsNullOrEmpty(player.RoleId))
                 {
@@ -99,6 +100,7 @@ public sealed class LocalGameDailyDataService
                     RoleId = player.RoleId!,
                     RoleName = player.RoleName ?? "",
                     ServerName = server,
+                    IncludeServerInKey = players.Count(item => item.Player.RoleId == player.RoleId) > 1,
                     Level = player.Level,
                     Phone = account.Phone ?? "",
                 });
@@ -118,30 +120,21 @@ public sealed class LocalGameDailyDataService
         {
             return null;
         }
-        var parts = bindKey.Split('|', 2);
+        var parts = bindKey.Split('|', 3);
         var kuroUid = parts[0];
-        var wantedRoleId = parts.Length > 1 ? parts[1] : "";
         var accounts = await ReadCacheAsync(ct).ConfigureAwait(false);
-        var account = accounts?.FirstOrDefault(a => ToUid(a) == kuroUid);
-        if (account is null)
+        var matching = accounts?.Where(a => ToUid(a) == kuroUid).Take(2).ToArray();
+        if (matching is not [var account])
         {
             _logger.LogInformation("本地启动器缓存中找不到账号 {Uid}", kuroUid);
             return null;
         }
-        foreach (var (player, server) in await TryQueryPlayersAsync(account, ct).ConfigureAwait(false))
-        {
-            // 指定了角色就只取那个角色(同账号多服务器时不会串号);没指定则取第一个成功的
-            if (wantedRoleId.Length > 0 && player.RoleId != wantedRoleId)
-            {
-                continue;
-            }
-            var daily = await TryQueryRoleAsync(account, player, server, ct).ConfigureAwait(false);
-            if (daily is not null)
-            {
-                return daily;
-            }
-        }
-        return null;
+        var players = await TryQueryPlayersAsync(account, ct).ConfigureAwait(false);
+        var matches = players.Where(p => (parts.Length == 1 || p.Player.RoleId == parts[1])
+            && (parts.Length < 3 || p.Server == parts[2])).Take(2).ToArray();
+        return matches is [var match]
+            ? await TryQueryRoleAsync(account, match.Player, match.Server, ct).ConfigureAwait(false)
+            : null;
     }
 
     /// <summary>缓存里的 id 是 JSON 数字(Haiyu 用 double 接收),统一转成不带小数的字符串 UID。</summary>
@@ -387,11 +380,8 @@ public sealed class LocalGameDailyDataService
             return null;
         }
         var roleResp = JsonSerializer.Deserialize(roleJson, LocalDailyJsonContext.Default.PcRoleInfoResponse);
-        var roleData = roleResp?.Data?.Values.FirstOrDefault();
-        if (roleResp?.Code != 0 || string.IsNullOrEmpty(roleData))
-        {
-            return null;
-        }
+        var roleData = MatchRolePayload(roleResp, roleId, server);
+        if (string.IsNullOrEmpty(roleData)) return null;
         var role = JsonSerializer.Deserialize(roleData, LocalDailyJsonContext.Default.PcRoleItem);
         if (role is null)
         {
@@ -399,41 +389,26 @@ public sealed class LocalGameDailyDataService
         }
         role.ServerName = server;
         var daily = MapToDaily(role, player.RoleName ?? "", roleId);
+        daily.LauncherAccountId = ToUid(account);
         // 等级优先取 queryPlayerInfo,缺失时回退 queryRole 的 Base
         daily.Level = player.Level > 0 ? player.Level : role.Base?.Level ?? 0;
         return daily;
     }
 
-    /// <summary>获取每日数据(PC SDK);失败返回 null。</summary>
-    public async Task<RoleDailyData?> GetDailyDataAsync(CancellationToken ct = default)
+    internal static string? MatchRolePayload(PcRoleInfoResponse? response, string roleId, string server)
     {
-        try
-        {
-            var accounts = await ReadCacheAsync(ct).ConfigureAwait(false);
-            if (accounts is null || accounts.Count == 0)
-            {
-                return null;
-            }
+        if (response is not { Code: 0, Data: { } data }) return null;
+        var matches = data.Where(entry => entry.Key == roleId || entry.Key == server).Take(2).ToArray();
+        return matches is [var match] ? match.Value : null;
+    }
 
-            // 遍历账号,跳过无效/未绑定账号(1005 等),用第一个成功且有玩家的
-            foreach (var account in accounts)
-            {
-                foreach (var (player, server) in await TryQueryPlayersAsync(account, ct).ConfigureAwait(false))
-                {
-                    var daily = await TryQueryRoleAsync(account, player, server, ct).ConfigureAwait(false);
-                    if (daily is not null)
-                    {
-                        return daily;
-                    }
-                }
-            }
-            return null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "PC 启动器 SDK 查询每日数据失败");
-            return null;
-        }
+    /// <summary>自动模式只使用唯一匹配的本地角色，多账号存在歧义时由用户明确绑定。</summary>
+    public async Task<RoleDailyData?> GetDailyDataAsync(CancellationToken ct = default, string? selectedRoleId = null)
+    {
+        if (selectedRoleId is not null && string.IsNullOrWhiteSpace(selectedRoleId)) return null;
+        var players = await GetLocalPlayersCachedAsync(ct).ConfigureAwait(false);
+        var matches = players.Where(p => selectedRoleId is null || selectedRoleId == p.RoleId).Take(2).ToArray();
+        return matches is [var player] ? await GetDailyDataForAsync(player.BindKey, ct).ConfigureAwait(false) : null;
     }
 
     private async Task<string?> PostSdkAsync(string path, string body, CancellationToken ct)
@@ -545,7 +520,8 @@ public sealed class LocalLauncherPlayer
     /// 账号+角色的唯一定位键(对齐 Haiyu 的 GetKey 思路:同一库街区账号可能有多个服务器角色,
     /// 只按 UID 绑定会选错角色)。持久化到设置,重启后仍能定位到同一个角色。
     /// </summary>
-    public string BindKey => $"{KuroUid}|{RoleId}";
+    internal bool IncludeServerInKey { get; init; }
+    public string BindKey => IncludeServerInKey ? $"{KuroUid}|{RoleId}|{ServerName}" : $"{KuroUid}|{RoleId}";
 }
 
 /// <summary>本地缓存账号项。</summary>

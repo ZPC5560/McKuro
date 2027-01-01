@@ -40,20 +40,54 @@ public sealed class LocalPunishRoleData
     public int Level { get; init; }
     public int ActionPoint { get; init; }
     public int ActionPointTotal { get; init; }
-    public long ActionPointNextExpiredMs { get; init; }
-    public bool DormQuestUnlocked { get; init; }
-    public int DormQuestAchievedCount { get; init; }
-    public bool ActivenessUnlocked { get; init; }
-    public int Activeness { get; init; }
-    public int ActivenessTotal { get; init; }
-    public bool BossSingleUnlocked { get; init; }
-    public int BossSingleRewardCount { get; init; }
-    public int BossSingleRewardCountTotal { get; init; }
-    public long BossSingleEndTimeSec { get; init; }
-    public bool ArenaUnlocked { get; init; }
-    public int ArenaRewardCount { get; init; }
-    public int ArenaRewardCountTotal { get; init; }
-    public long ArenaEndTimeMs { get; init; }
+    public long? ActionPointFullTimeSec { get; init; }
+    public bool? DormQuestUnlocked { get; init; }
+    public int? DormQuestAchievedCount { get; init; }
+    public bool? ActivenessUnlocked { get; init; }
+    public int? Activeness { get; init; }
+    public int? ActivenessTotal { get; init; }
+    public bool? BossSingleUnlocked { get; init; }
+    public bool? BossSingleLevelTypeSelected { get; init; }
+    public int? BossSingleRewardCount { get; init; }
+    public int? BossSingleRewardCountTotal { get; init; }
+    public long? BossSingleEndTimeSec { get; init; }
+    public bool? ArenaUnlocked { get; init; }
+    public int? ArenaRewardCount { get; init; }
+    public int? ArenaRewardCountTotal { get; init; }
+    public long? ArenaEndTimeSec { get; init; }
+
+    internal PunishDailyData ToDaily(LocalPunishPlayer? player, string? owner)
+    {
+        if (player is not null && player.RoleId != RoleId)
+            throw new ArgumentException("本地每日数据不属于选中的指挥官", nameof(player));
+        var blackCards = CoreStrings.T("Punish.BlackCards", "黑卡");
+        var cage = Progress(CoreStrings.T("Punish.BossSingle", "幻痛囚笼"), BossSingleUnlocked,
+            BossSingleRewardCount, BossSingleRewardCountTotal, BossSingleEndTimeSec, blackCards,
+            BossSingleLevelTypeSelected is false);
+        var arena = Progress(CoreStrings.T("Punish.Arena", "纷争战区"), ArenaUnlocked,
+            ArenaRewardCount, ArenaRewardCountTotal, ArenaEndTimeSec, blackCards);
+        return new PunishDailyData
+        {
+            GameId = (int)KuroGameType.Punish,
+            FromLauncher = true,
+            UserId = owner ?? (player is null ? null : $"local:{player.ChannelGameId}:{player.PkgId}:{player.KuroUid}"),
+            ServerId = player?.ServerId, RoleId = RoleId, RoleName = RoleName, ServerName = ServerName,
+            Level = Level > 0 ? Level : null,
+            Serum = new() { Current = ActionPoint, Total = ActionPointTotal, RefreshTimeStamp = ActionPointFullTimeSec },
+            Activity = Progress(CoreStrings.T("Punish.Active", "每日活跃"), ActivenessUnlocked, Activeness, ActivenessTotal),
+            Dorm = Progress(CoreStrings.T("Punish.DormCompleted", "已完成委托"), DormQuestUnlocked, DormQuestAchievedCount, null),
+            Challenges = [cage, arena],
+        };
+
+        static PunishProgress? Progress(string name, bool? unlocked, int? current, int? total,
+            long? end = null, string? unit = null, bool unselected = false)
+        {
+            if (unlocked is false) return new() { Name = name, Status = 1, Value = CoreStrings.T("Punish.Locked", "尚未解锁") };
+            if (unselected) return new() { Name = name, Status = 2, Value = CoreStrings.T("Punish.NoZone", "未选区"), RefreshTimeStamp = end };
+            if (unlocked is null && current is null) return null;
+            return new() { Name = name, Current = current, Total = total is > 0 ? total : null, Unit = unit, RefreshTimeStamp = end };
+        }
+    }
 }
 
 /// <summary>
@@ -223,7 +257,7 @@ public sealed class LocalPunishDailyService
         if (firstColon <= 0 || secondColon <= firstColon + 1) return null;
         var prefix = bindKey[..secondColon];
         var parts = bindKey[(secondColon + 1)..].Split('|');
-        if (parts.Length < 3) return null;
+        if (parts.Length != 3 || parts.Any(string.IsNullOrWhiteSpace)) return null;
         var (kuroUid, roleId, region) = (parts[0], parts[1], parts[2]);
         var match = Channels.FirstOrDefault(c => $"{c.GameId}:{c.PkgId}" == prefix);
         if (match is null) return null;
@@ -250,43 +284,53 @@ public sealed class LocalPunishDailyService
                 using var inner = JsonDocument.Parse(prop.Value.GetString()!);
                 var item = JsonSerializer.Deserialize(inner.RootElement.GetRawText(), LocalPunishJsonContext.Default.PunishSdkRoleItem);
                 if (item is null) continue;
-                var itemRole = item.RoleId.ToString(CultureInfo.InvariantCulture);
-                if (itemRole == roleId || prop.Name == roleId)
-                    return Map(item, roleId, prop.Name);
+                if (item.RoleId.ToString(CultureInfo.InvariantCulture) != roleId) continue;
+                // SDK 使用区服名或角色 ID 作为外层键。外层键不能覆盖内层明确返回的身份。
+                if (prop.Name != region && prop.Name != roleId) continue;
+                if (item.ActionPoint is not >= 0 || item.ActionPointTotal is not > 0) return null;
+                return Map(item, region);
             }
             return null;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.LogWarning(ex, "战双本地 SDK 查询角色数据失败");
             return null;
         }
     }
 
-    private static LocalPunishRoleData Map(PunishSdkRoleItem r, string fallbackRole, string serverName) => new()
+    private static long? UnixSeconds(long time) => time switch
     {
-        RoleId = r.RoleId != 0 ? r.RoleId.ToString(CultureInfo.InvariantCulture) : fallbackRole,
+        <= 0 => null,
+        >= 1_000_000_000_000 => time / 1000,
+        _ => time,
+    };
+
+    private static LocalPunishRoleData Map(PunishSdkRoleItem r, string serverName) => new()
+    {
+        RoleId = r.RoleId.ToString(CultureInfo.InvariantCulture),
         RoleName = r.PlayerName ?? "",
         ServerName = serverName,
         Level = r.PlayerLevel,
-        ActionPoint = r.ActionPoint,
-        ActionPointTotal = r.ActionPointTotal,
-        // 实测本机满血清时 nextExpired=0 而 actionPointFullTime 给满点毫秒时间戳；用满点时刻做倒计时参考。
-        ActionPointNextExpiredMs = r.ActionPointNextExpiredTime > 0 ? r.ActionPointNextExpiredTime : r.ActionPointFullTime,
+        ActionPoint = r.ActionPoint!.Value,
+        ActionPointTotal = r.ActionPointTotal!.Value,
+        // nextExpired 是过期时间。回满、囚笼和战区时间在当前国服 SDK 均为 Unix 秒。
+        ActionPointFullTimeSec = UnixSeconds(r.ActionPointFullTime),
         DormQuestUnlocked = r.DormQuestUnlocked,
         DormQuestAchievedCount = r.DormQuestAchievedCount,
         ActivenessUnlocked = r.ActivenessUnlocked,
         Activeness = r.Activeness,
         ActivenessTotal = r.ActivenessTotal,
         BossSingleUnlocked = r.BossSingleUnlocked,
+        BossSingleLevelTypeSelected = r.BossSingleLevelTypeSelected,
         BossSingleRewardCount = r.BossSingleRewardCount,
         BossSingleRewardCountTotal = r.BossSingleRewardCountTotal,
-        BossSingleEndTimeSec = r.BossSingleEndTime,
+        BossSingleEndTimeSec = UnixSeconds(r.BossSingleEndTime),
         ArenaUnlocked = r.ArenaUnlocked,
         ArenaRewardCount = r.ArenaRewardCount,
         ArenaRewardCountTotal = r.ArenaRewardCountTotal,
-        ArenaEndTimeMs = r.ArenaEndTime,
+        ArenaEndTimeSec = UnixSeconds(r.ArenaEndTime),
     };
 
     private async Task<List<PunishSdkPlayerItem>> TryQueryPlayersAsync(PunishSdkChannel channel, string oauth, CancellationToken ct)
@@ -364,22 +408,22 @@ public sealed class PunishSdkRoleItem
     [JsonPropertyName("roleId")] public long RoleId { get; set; }
     [JsonPropertyName("playerName")] public string? PlayerName { get; set; }
     [JsonPropertyName("playerLevel")] public int PlayerLevel { get; set; }
-    [JsonPropertyName("actionPoint")] public int ActionPoint { get; set; }
-    [JsonPropertyName("actionPointTotal")] public int ActionPointTotal { get; set; }
-    [JsonPropertyName("actionPointNextExpiredTime")] public long ActionPointNextExpiredTime { get; set; }
+    [JsonPropertyName("actionPoint")] public int? ActionPoint { get; set; }
+    [JsonPropertyName("actionPointTotal")] public int? ActionPointTotal { get; set; }
     [JsonPropertyName("actionPointFullTime")] public long ActionPointFullTime { get; set; }
-    [JsonPropertyName("dormQuestUnlocked")] public bool DormQuestUnlocked { get; set; }
-    [JsonPropertyName("dormQuestAchievedCount")] public int DormQuestAchievedCount { get; set; }
-    [JsonPropertyName("activenessUnlocked")] public bool ActivenessUnlocked { get; set; }
-    [JsonPropertyName("activeness")] public int Activeness { get; set; }
-    [JsonPropertyName("activenessTotal")] public int ActivenessTotal { get; set; }
-    [JsonPropertyName("bossSingleUnlocked")] public bool BossSingleUnlocked { get; set; }
-    [JsonPropertyName("bossSingleRewardCount")] public int BossSingleRewardCount { get; set; }
-    [JsonPropertyName("bossSingleRewardCountTotal")] public int BossSingleRewardCountTotal { get; set; }
+    [JsonPropertyName("dormQuestUnlocked")] public bool? DormQuestUnlocked { get; set; }
+    [JsonPropertyName("dormQuestAchievedCount")] public int? DormQuestAchievedCount { get; set; }
+    [JsonPropertyName("activenessUnlocked")] public bool? ActivenessUnlocked { get; set; }
+    [JsonPropertyName("activeness")] public int? Activeness { get; set; }
+    [JsonPropertyName("activenessTotal")] public int? ActivenessTotal { get; set; }
+    [JsonPropertyName("bossSingleUnlocked")] public bool? BossSingleUnlocked { get; set; }
+    [JsonPropertyName("bossSingleLevelTypeSelected")] public bool? BossSingleLevelTypeSelected { get; set; }
+    [JsonPropertyName("bossSingleRewardCount")] public int? BossSingleRewardCount { get; set; }
+    [JsonPropertyName("bossSingleRewardCountTotal")] public int? BossSingleRewardCountTotal { get; set; }
     [JsonPropertyName("bossSingleEndTime")] public long BossSingleEndTime { get; set; }
-    [JsonPropertyName("arenaUnlocked")] public bool ArenaUnlocked { get; set; }
-    [JsonPropertyName("arenaRewardCount")] public int ArenaRewardCount { get; set; }
-    [JsonPropertyName("arenaRewardCountTotal")] public int ArenaRewardCountTotal { get; set; }
+    [JsonPropertyName("arenaUnlocked")] public bool? ArenaUnlocked { get; set; }
+    [JsonPropertyName("arenaRewardCount")] public int? ArenaRewardCount { get; set; }
+    [JsonPropertyName("arenaRewardCountTotal")] public int? ArenaRewardCountTotal { get; set; }
     [JsonPropertyName("arenaEndTime")] public long ArenaEndTime { get; set; }
 }
 

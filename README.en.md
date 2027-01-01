@@ -4,7 +4,9 @@
 
 McKuro is an unofficial, open-source desktop launcher for **Wuthering Waves** and **Punishing: Gray Raven**. Enable either game or switch between both on Home. Each game has its own installation folder, version, account view and play history.
 
-> **Which version should I use?** [v1.4.0](https://github.com/ZPC5560/McKuro/releases/tag/v1.4.0) is for Wuthering Waves. This guide covers the [dual-game development branch](https://github.com/ZPC5560/McKuro/tree/feature/game-registry-ui). To try Punishing: Gray Raven or KuroBBS token sign-in, [build from source](#quick-start).
+> [Desktop v1.4.0.1](https://github.com/ZPC5560/McKuro/releases/tag/v1.4.0.1) · [Android companion 0.1.0](https://github.com/ZPC5560/McKuro/releases/download/v1.4.0.1/McKuro-Companion-0.1.0.apk) · [Agent Skill](https://github.com/ZPC5560/McKuro/releases/download/v1.4.0.1/mckuro-advisor-skill.zip)
+>
+> On Windows, close the old launcher and install into the folder containing `McKuro.exe`. To pair an Android device, enable LAN sync in Settings and generate a single-use code. The phone needs no KuroBBS login. LAN sync and MCP have separate switches and are both off by default. See the [pairing guide](mobile/companion.md), [Android build notes](mobile/README.md) and [Agent Skill](skills/mckuro-advisor/SKILL.md).
 
 | Wuthering Waves | Punishing: Gray Raven |
 | --- | --- |
@@ -21,6 +23,8 @@ McKuro is an unofficial, open-source desktop launcher for **Wuthering Waves** an
 3. Select a game on Home before opening Account. The background, daily stats, news, events and challenges follow your selection. Gacha Analysis and Redeem Codes are only available for Wuthering Waves.
 4. Switch games during version checks and pre-downloads. Return to the original game to review progress or resume a download. Installation, repair and resource deletion still lock the switcher.
 
+McKuro minimizes to the taskbar when PGR starts and restores the window on exit. Choose the tray or disable minimization under Game Launch. If McKuro reports a patch write failure, use the [release installer](https://github.com/ZPC5560/McKuro/releases/tag/v1.4.0.1) in a standard application folder and check that the game can write to `PGR_Data\StreamingAssets`. Keep your existing game resources.
+
 See the [game integration guide (Chinese)](examples/game-integration.md), [sample module](examples/NextGameModule.cs) and [multi-game UI tests](tests/McKuro.UiTests/ModuleIntegrationTests.cs).
 
 [![Release](https://img.shields.io/github/v/release/ZPC5560/McKuro?label=Release&color=blue)](https://github.com/ZPC5560/McKuro/releases/latest)
@@ -29,7 +33,7 @@ See the [game integration guide (Chinese)](examples/game-integration.md), [sampl
 
 ## Requirements
 
-- The launcher ships for Windows x64, macOS (Apple silicon and Intel) and Linux x64. Game installation, repair and launch target the Windows PC clients. On macOS and Linux, use the account, character, event and news pages. The desktop packages do not imply native game launch support on those systems.
+- The launcher ships for Windows x64, macOS (Apple silicon and Intel) and Linux x64. Game installation and repair target Windows PC clients. macOS can launch the Mac App Store edition of Wuthering Waves and check for updates. Account, character, event and news pages are available on both macOS and Linux.
 - Building from source requires the .NET 11 SDK (see [global.json](global.json)). The release packages do not require the SDK.
 
 ## Quick Start
@@ -137,7 +141,7 @@ Release tags (`v*`) trigger GitHub Actions to build Native AOT binaries for all 
 For unpacked assets run `chmod +x McKuro` first. To compile the installer locally (requires Inno Setup 6):
 
 ```bash
-ISCC.exe installer\setup.iss /DMyAppVersion=1.3.5
+ISCC.exe /DMyAppVersion=1.4.0.1 installer\setup.iss
 ```
 
 ## Self-Update

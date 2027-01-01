@@ -1,0 +1,9 @@
+McKuro Companion service
+
+Model Context Protocol C# SDK 2.5.0
+Copyright Model Context Protocol a Series of LF Projects, LLC.
+https://github.com/modelcontextprotocol/csharp-sdk
+Licensed under Apache License 2.0; see licenses/ModelContextProtocol-Apache-2.0.txt.
+
+The service uses ModelContextProtocol.AspNetCore, ModelContextProtocol and
+ModelContextProtocol.Core for the standard MCP Streamable HTTP transport.

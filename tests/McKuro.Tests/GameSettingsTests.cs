@@ -14,6 +14,29 @@ public sealed class GameSettingsTests : IDisposable
     public void Dispose() => _dir.Delete(recursive: true);
 
     [Fact]
+    public void PunishLaunch_DefaultsAndChangesStaySeparateFromLegacyWavesSettings()
+    {
+        File.WriteAllText(SettingsPath, """{"MinimizeOnLaunch":false,"MinimizeLocationOnLaunch":"Tray","AfterGameExitAction":"ExitApp","Punish":{"ServerType":0}}""");
+        var service = Open();
+        var game = Assert.IsType<PunishGameSettings>(service.Current.ForGame(KuroGame.Punish));
+        Assert.True(game.MinimizeOnLaunch);
+        Assert.Equal("Taskbar", game.MinimizeLocationOnLaunch);
+        Assert.Equal("ShowMainWindow", game.AfterGameExitAction);
+        game.MinimizeOnLaunch = false;
+        game.MinimizeLocationOnLaunch = "Tray";
+        game.AfterGameExitAction = "KeepCurrent";
+        service.Save();
+        var loaded = Open().Current;
+        var saved = Assert.IsType<PunishGameSettings>(loaded.ForGame(KuroGame.Punish));
+        Assert.False(saved.MinimizeOnLaunch);
+        Assert.Equal("Tray", saved.MinimizeLocationOnLaunch);
+        Assert.Equal("KeepCurrent", saved.AfterGameExitAction);
+        Assert.False(loaded.MinimizeOnLaunch);
+        Assert.Equal("Tray", loaded.MinimizeLocationOnLaunch);
+        Assert.Equal("ExitApp", loaded.AfterGameExitAction);
+    }
+
+    [Fact]
     public void RepairSettings_RetainLegacyWavesKeysAndSeparatePunishRules()
     {
         File.WriteAllText(SettingsPath, """{"SkipVerifyFiles":["Client/config.ini"],"AutoSkipVerifyDelete":true}""");

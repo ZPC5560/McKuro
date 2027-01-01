@@ -63,6 +63,7 @@ public sealed class KuroAccountService
                 if (settings.CurrentPunishKuroUserId != value?.UserId)
                 {
                     settings.PunishSelectedCommanderId = "";
+                    settings.PunishPlayTimeRoleKey = "";
                     if (settings.PunishHomeBoundCommanderId.StartsWith("cmd:", StringComparison.Ordinal))
                         settings.PunishHomeBoundCommanderId = "";
                 }

@@ -17,7 +17,7 @@
     <!-- Native AOT 发布 (win-x64 需在 Windows 上发布;osx-arm64 可本地验证) -->
     <PublishAot>true</PublishAot>
     <StripSymbols>true</StripSymbols>
-    <Version>1.4.0</Version>
+    <Version>1.4.0.1</Version>
     <!-- 注意:不要启用 InvariantGlobalization —— Semi 主题需要 zh-CN 文化支持 -->
     <!-- IL2104: 第三方 HanumanInstitute.LibMpv 自身产生的裁剪警告;本项目仅用其
          原生库加载/符号解析路径(无反射),该警告对本用法不适用 -->
@@ -44,6 +44,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\McKuro.Companion\McKuro.Companion.csproj" />
+    <None Include="..\McKuro.Companion\COMPANION-NOTICES.txt" Link="COMPANION-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\McKuro.Companion\licenses\ModelContextProtocol-Apache-2.0.txt" Link="licenses\ModelContextProtocol-Apache-2.0.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\skills\mckuro-advisor\**\*.md;..\..\skills\mckuro-advisor\**\*.yaml"
+          Link="skills\mckuro-advisor\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="McKuro.Tests" />
     <InternalsVisibleTo Include="McKuro.UiTests" />
   </ItemGroup>

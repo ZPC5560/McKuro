@@ -1,0 +1,6 @@
+interface:
+  display_name: "McKuro 养成助手"
+  short_description: "结合鸣潮与战双账号快照和最新攻略，分析角色装备并制定有依据的养成计划"
+  default_prompt: "使用 $mckuro-advisor 分析我已同步的角色和装备，核实当前版本攻略，给出下一阶段养成优先级。"
+policy:
+  allow_implicit_invocation: true
