@@ -48,9 +48,31 @@ public sealed class CompanionIntegrationTests : IDisposable
         Assert.DoesNotContain(token, File.ReadAllText(Path.Combine(_directory, "companion.json")), StringComparison.Ordinal);
         var agentToken = access.CreateAgentToken();
         Assert.True(access.IsAuthorized("Bearer " + agentToken, true));
+        Assert.False(access.IsAuthorized("Bearer " + agentToken, false));
         access.RevokeAll();
         Assert.False(access.IsAuthorized("Bearer " + token, false));
         Assert.False(access.IsAuthorized("Bearer " + agentToken, true));
+    }
+
+    [Fact]
+    public async Task BothServicesEnabled_CredentialsAreNotInterchangeable()
+    {
+        var port = FreeTcpPort();
+        var access = new CompanionAccess(_directory);
+        access.Configure(true, true);
+        var mobile = access.Pair(access.CreatePairingCode().Code, "Phone");
+        var agent = access.CreateAgentToken();
+        await using var server = new CompanionServer(access, (_, _) => "{}", () => "{}", port, FreeUdpPort(),
+            phoneSnapshot: () => """{"mobile":true}""");
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", agent);
+        using var denied = await client.GetAsync("/api/v1/snapshot");
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", mobile);
+        Assert.Equal("""{"mobile":true}""", await client.GetStringAsync("/api/v1/snapshot"));
+        using var rejected = await client.PostAsync("/mcp", new StringContent("{}"));
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
     }
 
     [Fact]

@@ -120,7 +120,7 @@ public sealed partial class CompanionSnapshotService
             if (index >= 0) roles[index] = role;
             else roles.Add(role);
             account.Roles = CompanionSection.Available(JsonSerializer.SerializeToElement(roles, CompanionJsonContext.Default.ListCompanionRole),
-                DateTimeOffset.UtcNow, "desktop-cache/punish-build", "capturedAt 为最近一台机体的读取时间，其他机体可能保留更早详情");
+                DateTimeOffset.UtcNow, "desktop-cache/punish-build", "上方时间对应最近查看的机体，其他机体的详情可能更早");
         });
     }
 

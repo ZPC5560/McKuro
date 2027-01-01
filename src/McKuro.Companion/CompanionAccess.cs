@@ -85,7 +85,8 @@ public sealed class CompanionAccess
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
         lock (_gate)
         {
-            return _configuration.Clients.Any(c => (!mcp || c.Kind == "agent") &&
+            var kind = mcp ? "agent" : "mobile";
+            return _configuration.Clients.Any(c => c.Kind == kind &&
                 CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(c.TokenHash)));
         }
     }

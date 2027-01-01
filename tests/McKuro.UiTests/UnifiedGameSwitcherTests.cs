@@ -459,7 +459,12 @@ public sealed class UnifiedGameSwitcherTests
                 window.Height = height;
                 window.RequestedThemeVariant = height == 618 ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
                 vm.NavigateToKey(key);
+                // 无头窗口异步应用尺寸，动画关闭时胶囊可能在旧布局里就已对齐。
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                for (var i = 0; i < 60 && Math.Abs(window.ClientSize.Height - height) > 10; i++)
+                    await Task.Delay(16);
                 window.UpdateLayout();
+                Assert.InRange(Math.Abs(window.ClientSize.Height - height), 0, 10);
                 var item = (ListBoxItem)list.ContainerFromIndex(list.SelectedIndex)!;
                 for (var i = 0; i < 60 && item.TranslatePoint(default, glass) != default(Point); i++)
                     await Task.Delay(16);
