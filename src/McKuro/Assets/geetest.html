@@ -35,6 +35,26 @@
     #captcha > * {
       flex: 0 0 auto;
     }
+    /* bind 模式不渲染内嵌按钮:浮层由脚本自动弹出;用户关闭浮层后显示重新验证按钮 */
+    #retryWrap {
+      flex: none;
+      display: flex;
+      justify-content: center;
+      padding: 0 0 24px;
+    }
+    #retryWrap[hidden] { display: none; }
+    #retry {
+      min-width: 160px;
+      height: 40px;
+      padding: 0 20px;
+      border: 1px solid #14b8c6;
+      border-radius: 8px;
+      background: #14b8c6;
+      color: #fff;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
     /* 加载动画:全屏覆盖层(fixed + flex 居中),与 .box 的按钮布局解耦——
        .box 是 flex 行容器,子项会被压成内容宽导致文字折行、位置偏移 */
     #loading {
@@ -67,6 +87,7 @@
     html.dark #status.err { color: #f85149; }
     html.dark #loading { background: #10141a; color: #8b949e; }
     html.dark .spinner { border-color: #30363d; border-top-color: #14b8c6; }
+    html.dark #retry { border-color: #14b8c6; }
   </style>
   <script>
     // 主题由启动器注入:dark 时首帧即为暗色,避免闪白
@@ -81,6 +102,9 @@
 </div>
 <div class="box">
   <div id="captcha"></div>
+</div>
+<div id="retryWrap" hidden>
+  <button id="retry" type="button">重新验证</button>
 </div>
 <script>
   // 页面级错误捕获:任何 JS 错误都显示到状态栏与加载区,便于排查
@@ -161,20 +185,23 @@
       }
       setStatus("极验脚本已加载,正在初始化…");
 
-      // 对齐 Haiyu geet.html:captchaId + product:popup + https:true
+      // 自动弹出验证浮层:用 product:"bind"(不渲染内嵌按钮)并在 onReady 后
+      // 调用 showCaptcha()。不能用 product:"popup":该模式下 showCaptcha() 调用
+      // 成功但浮层不显示,只剩一个需要手动点击的内嵌按钮(桌面 Chrome 实测)。
       // 注意:不能配置 nativeButton —— 2026 新版极验(gcaptcha4.js v1.9.7)已移除
       // show() 方法,而 nativeButton 点击处理内部仍调用 this.show() 会报
       // "captcha.show is not a function";改用 tryShowCaptcha 自动弹窗。
       // onError 显式配置:load 接口失败时能显示原因
       window.initGeetest4({
         captchaId: "3f7e2d848ce0cb7e7d019d621e556ce2",
-        product: "popup",
+        product: "bind",
         https: true,
         language: "zho",
         onError: function (err) {
           setStatus("极验初始化失败: " + JSON.stringify(err), "err");
         }
       }, function (captcha) {
+        var succeeded = false;
         captcha.appendTo("#captcha");
         var readyTimer = setTimeout(function () {
           setStatus("极验资源加载超时(约15s未就绪,请检查网络后刷新)", "err");
@@ -182,15 +209,19 @@
         captcha.onReady(function () {
           clearTimeout(readyTimer);
           if (CALLBACK) {
-            setStatus("极验已就绪,请完成滑块验证", "ok");
+            setStatus("极验已就绪,正在弹出滑块验证…", "ok");
           } else {
             setStatus("回调地址缺失! 页面: " + location.href, "err");
           }
-          // 自动弹出滑块(兼容新旧版方法名);失败则提示刷新
-          if (!tryShowCaptcha(captcha)) {
-            setStatus("极验已就绪但自动弹出失败,请刷新页面重试", "err");
-          }
+          // 浮层 DOM 在 appendTo 挂载完成后才可弹出;onReady 与 appendTo 的触发
+          // 顺序没有保证,因此在 appendTo 之后延时自动弹出(与手机端一致)。
+          setTimeout(function () {
+            if (!tryShowCaptcha(captcha)) {
+              setStatus("极验已就绪但自动弹出失败,请刷新页面重试", "err");
+            }
+          }, 300);
         }).onSuccess(function () {
+          succeeded = true;
           // 对齐 Haiyu:原样回传 getValidate()(lot_number/captcha_output/pass_token/gen_time)
           var result = captcha.getValidate();
           if (!result) {
@@ -206,9 +237,26 @@
           } else {
             setStatus("缺少回调地址,无法完成(请从启动器发起验证)[页面: " + location.href + "]", "err");
           }
+        }).onClose(function () {
+          // 用户主动关闭滑块浮层(不是验证成功):不自动重弹,提供按钮手动重试
+          if (succeeded) { return; }
+          setStatus("已关闭验证,点击下方按钮重新验证", "err");
+          var wrap = document.getElementById("retryWrap");
+          if (wrap) { wrap.hidden = false; }
         }).onError(function () {
           setStatus("极验验证出错,请重试", "err");
         });
+        var retry = document.getElementById("retry");
+        if (retry) {
+          retry.addEventListener("click", function () {
+            var wrap = document.getElementById("retryWrap");
+            if (wrap) { wrap.hidden = true; }
+            setStatus("极验已就绪,正在弹出滑块验证…", "ok");
+            if (!tryShowCaptcha(captcha)) {
+              setStatus("自动弹出失败,请刷新页面重试", "err");
+            }
+          });
+        }
       });
     });
   });

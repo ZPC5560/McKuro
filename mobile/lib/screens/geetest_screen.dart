@@ -23,7 +23,8 @@ class _GeetestScreenState extends State<GeetestScreen> {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 body { margin:0; padding:24px 8px; color:#17212e; text-align:center; font:16px sans-serif }
-#captcha { max-width:320px; margin:auto }
+#captcha { max-width:320px; margin:16px auto 0; display:flex; justify-content:center }
+#captcha iframe { max-width:100% }
 </style>
 <p id="prompt">正在加载极验…</p>
 <div id="captcha"></div>
@@ -34,14 +35,28 @@ function failed() { KuroCaptcha.postMessage('error'); }
 <script>
 initGeetest4({
   captchaId: '${KuroLoginClient.captchaId}',
-  product: 'popup', https: true, language: 'zho', onError: failed
+  // bind 模式不渲染内嵌按钮，onReady 后 showCaptcha() 直接弹出验证浮层
+  // （float 模式下 showCaptcha 调用成功但浮层不显示，已在桌面浏览器核实）。
+  product: 'bind', https: true, language: 'zho', onError: failed
 }, function (captcha) {
+  // 浮层 DOM 在 appendTo 挂载完成后才可弹出；onReady 与 appendTo 的触发
+  // 顺序没有保证，因此在 appendTo 之后延时调用。
   captcha.onReady(function () {
-    document.getElementById('prompt').textContent = '点击下方按钮完成人机验证';
+    setTimeout(function () {
+      try {
+        captcha.showCaptcha();
+        document.getElementById('prompt').textContent = '正在弹出人机验证…';
+      } catch (e) {
+        document.getElementById('prompt').textContent = '请点击下方按钮完成人机验证';
+      }
+    }, 300);
   }).onSuccess(function () {
     const result = captcha.getValidate();
     if (result) KuroCaptcha.postMessage(JSON.stringify(result));
     else failed();
+  }).onClose(function () {
+    // 用户主动关闭验证浮层：返回登录页，由用户决定是否重试。
+    KuroCaptcha.postMessage('closed');
   }).onError(failed);
   captcha.appendTo('#captcha');
 });
@@ -65,8 +80,12 @@ initGeetest4({
       await _webView.setJavaScriptMode(JavaScriptMode.unrestricted);
       await _webView.setNavigationDelegate(
         NavigationDelegate(
+          // 主框架只允许本源页面；极验浮层在 *.geetest.com 的 iframe 中加载，
+          // 拦截子框架会让 showCaptcha() 弹出的验证永远无法显示。
           onNavigationRequest: (request) =>
-              request.url == _origin || request.url == 'about:blank'
+              !request.isMainFrame ||
+              request.url == _origin ||
+              request.url == 'about:blank'
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
         ),
@@ -80,6 +99,11 @@ initGeetest4({
             return;
           }
           if (message.message == 'error') return _fail();
+          if (message.message == 'closed') {
+            _timer.cancel();
+            if (mounted) Navigator.of(context).pop();
+            return;
+          }
           _timer.cancel();
           Navigator.of(context).pop(message.message);
         },
