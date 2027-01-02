@@ -1,10 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../app_state.dart';
-import '../services/game_images.dart';
 import '../widgets/account_selector.dart';
 import '../widgets/companion_widgets.dart';
-import '../widgets/game_art.dart';
+import '../widgets/role_profile.dart';
 import 'guide_screen.dart';
 
 class RolesScreen extends StatefulWidget {
@@ -62,7 +61,7 @@ class _RolesScreenState extends State<RolesScreen> {
           SectionHeading(
             title: '角色档案',
             caption:
-                (state.selectedAccount?['roles'] as Map?)?['status'] ==
+                (state.effectiveAccount?['roles'] as Map?)?['status'] ==
                     'available'
                 ? '${roles.length} 位角色'
                 : '尚未同步角色数据',
@@ -112,10 +111,10 @@ class _RolesScreenState extends State<RolesScreen> {
                                       )
                                     : null,
                                 capturedAt:
-                                    (state.selectedAccount?['roles']
+                                    (state.effectiveAccount?['roles']
                                         as Map?)?['capturedAt'],
                                 sourceNote:
-                                    (state.selectedAccount?['roles']
+                                    (state.effectiveAccount?['roles']
                                             as Map?)?['reason']
                                         as String?,
                               ),
@@ -144,7 +143,7 @@ class _RolesScreenState extends State<RolesScreen> {
   }
 
   String _emptyReason(AppState state) {
-    final section = state.selectedAccount?['roles'];
+    final section = state.effectiveAccount?['roles'];
     if (section is Map && section['reason'] is String) {
       return section['reason'] as String;
     }
@@ -256,11 +255,6 @@ class RoleDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final details = isPunish ? role['details'] as Map? : null;
     final frame = details?['body'] is Map ? details!['body'] as Map : details;
-    final detailFields = Map<String, dynamic>.from(role)
-      ..removeWhere(
-        (key, _) =>
-            ['name', 'iconUrl', 'level', 'element', 'rarity'].contains(key),
-      );
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -268,190 +262,91 @@ class RoleDetailScreen extends StatelessWidget {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(22, 8, 22, 32),
-        children: [
-          SurfaceCard(
-            color: const Color(0xFFEAF0FF),
-            child: Column(
+      body: isPunish
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, 32),
               children: [
-                const SizedBox(height: 8),
-                _RoleAvatar(role: role, size: 88),
-                const SizedBox(height: 19),
+                _PunishFrameHeader(role: role, frame: frame),
+                const SizedBox(height: 18),
                 Text(
-                  role['name'] as String,
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  '区块最近更新 ${displayTime(capturedAt)}',
                   textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-                if (frame?['fightAbility'] case final int power) ...[
+                if (sourceNote != null) ...[
                   const SizedBox(height: 8),
                   Text(
-                    '战力 $power',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      color: brandBlue,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    sourceNote!,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-                const SizedBox(height: 9),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    if (frame?['grade'] case final String grade) Text(grade),
-                    if (role['level'] != null) Text('Lv. ${role['level']}'),
-                    if (role['element'] != null)
-                      Text(role['element'].toString()),
-                    if (role['rarity'] != null) Text('${role['rarity']} 星'),
-                    if (frame?['career'] case final String career) Text(career),
-                    if (frame?['effect'] case final String effect) Text(effect),
-                  ],
+                const SizedBox(height: 24),
+                SectionHeading(title: '机体配置', caption: '机体编号 ${role['id']}'),
+                _PunishEquipment(details: details, weapon: role['weapon'] as Map?),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+              children: [
+                WavesRoleProfile(
+                  role: role,
+                  capturedAt: capturedAt,
+                  sourceNote: sourceNote,
+                  onGuide: onGuide,
                 ),
-                const SizedBox(height: 12),
-                if (!isPunish && onGuide != null)
-                  ActionButton(
-                    label: '配队与养成攻略',
-                    icon: Icons.menu_book_rounded,
-                    onPressed: onGuide,
-                  ),
               ],
             ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            '区块最近更新 ${displayTime(capturedAt)}',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (sourceNote != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              sourceNote!,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-          const SizedBox(height: 24),
-          if (isPunish) ...[
-            SectionHeading(title: '机体配置', caption: '机体编号 ${role['id']}'),
-            _PunishEquipment(details: details, weapon: role['weapon'] as Map?),
-          ] else ...[
-            _WavesPictures(role: role),
-            const SectionHeading(title: '养成明细', caption: '缺失项目需先在桌面端加载角色详情'),
-            SurfaceCard(child: DataFields(value: detailFields)),
-          ],
-        ],
-      ),
     );
   }
 }
 
-class _WavesPictures extends StatelessWidget {
-  const _WavesPictures({required this.role});
+class _PunishFrameHeader extends StatelessWidget {
+  const _PunishFrameHeader({required this.role, required this.frame});
   final Map<String, dynamic> role;
+  final Map? frame;
 
   @override
-  Widget build(BuildContext context) {
-    final weapon = role['weapon'];
-    final echoes = <NamedArt>[];
-    final skills = <NamedArt>[];
-    if (role['echoes'] case final List list) {
-      for (final item in list) {
-        if (item case {'phantomProp': {'name': final String name}}) {
-          echoes.add(
-            NamedArt(
-              kind: ArtKind.echo,
-              name: name,
-              url: profileImage(item['phantomProp']['iconUrl'], 'phantom_icon'),
-              detail: item['level'] == null ? null : 'Lv. ${item['level']}',
-            ),
-          );
-        }
-      }
-    }
-    if (role['skills'] case final List list) {
-      for (final item in list) {
-        if (item case {'skill': {'name': final String name}}) {
-          skills.add(
-            NamedArt(
-              kind: ArtKind.skill,
-              name: name,
-              size: 56,
-              skillType: item['skill']['type'] as String?,
-              url: profileImage(item['skill']['iconUrl'], 'role_skill_icon'),
-              detail: item['level'] == null ? null : 'Lv. ${item['level']}',
-            ),
-          );
-        }
-      }
-    }
-    if (weapon?['weapon']?['weaponName'] == null &&
-        echoes.isEmpty &&
-        skills.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => SurfaceCard(
+    color: const Color(0xFFEAF0FF),
+    child: Column(
       children: [
-        const SectionHeading(title: '当前装备与技能'),
-        SurfaceCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (weapon case {
-                'weapon': {'weaponName': final String name},
-              }) ...[
-                Row(
-                  children: [
-                    GameArt(
-                      kind: ArtKind.weapon,
-                      name: name,
-                      size: 64,
-                      url: profileImage(
-                        weapon['weapon']['weaponIcon'],
-                        'weapon_icon',
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          Text(
-                            [
-                              '武器',
-                              if (weapon['level'] != null)
-                                'Lv. ${weapon['level']}',
-                              if (weapon['resonLevel'] != null)
-                                '谐振 ${weapon['resonLevel']}',
-                            ].join(' · '),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              for (final (label, items) in [('声骸', echoes), ('技能', skills)])
-                if (items.isNotEmpty) ...[
-                  const Divider(height: 26),
-                  Text(label, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 14),
-                  ArtGrid(items: items),
-                ],
-            ],
-          ),
+        const SizedBox(height: 8),
+        _RoleAvatar(role: role, size: 88),
+        const SizedBox(height: 19),
+        Text(
+          role['name'] as String,
+          style: Theme.of(context).textTheme.headlineMedium,
+          textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 16),
+        if (frame?['fightAbility'] case final int power) ...[
+          const SizedBox(height: 8),
+          Text(
+            '战力 $power',
+            style: const TextStyle(
+              fontSize: 20,
+              color: brandBlue,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+        const SizedBox(height: 9),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            if (frame?['grade'] case final String grade) Text(grade),
+            if (role['level'] != null) Text('Lv. ${role['level']}'),
+            if (role['element'] != null) Text(role['element'].toString()),
+            if (role['rarity'] != null) Text('${role['rarity']} 星'),
+            if (frame?['career'] case final String career) Text(career),
+            if (frame?['effect'] case final String effect) Text(effect),
+          ],
+        ),
       ],
-    );
-  }
+    ),
+  );
 }
 
 class _PunishEquipment extends StatelessWidget {

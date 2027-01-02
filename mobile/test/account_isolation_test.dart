@@ -201,4 +201,130 @@ void main() {
       }
     },
   );
+
+  test(
+    'accepts waves library keys whose merged serverId is display metadata',
+    () async {
+      await state.initialize();
+      client.next = {
+        'schemaVersion': 1,
+        'generatedAt': '2027-01-02T05:20:00Z',
+        'games': [
+          {
+            'id': 'waves',
+            'name': '鸣潮',
+            'accounts': [
+              {
+                'key': 'waves:15714568:103242935',
+                'playerId': '103242935',
+                'serverId': 'China',
+                'name': '以椿为鸣',
+                'roles': {
+                  'status': 'available',
+                  'data': [
+                    {'id': '1402', 'name': '秧秧'},
+                  ],
+                },
+                'daily': {'status': 'unavailable', 'data': null},
+              },
+              {
+                'key': 'waves:local%3A526781653:China:103242935',
+                'playerId': '103242935',
+                'serverId': 'China',
+                'name': '以椿为鸣',
+                'roles': {'status': 'unavailable', 'data': null},
+                'daily': {
+                  'status': 'available',
+                  'data': {'roleName': '以椿为鸣', 'level': 80, 'metrics': []},
+                },
+              },
+              {
+                'key': 'waves:player:103050791',
+                'playerId': '103050791',
+                'serverId': null,
+                'name': '本地记录（未关联账号）',
+                'roles': {'status': 'unavailable', 'data': null},
+                'daily': {'status': 'unavailable', 'data': null},
+              },
+            ],
+          },
+          {
+            'id': 'punish',
+            'name': '战双帕弥什',
+            'accounts': [second],
+          },
+        ],
+      };
+      await state.sync();
+      expect(state.error, isNull);
+      expect(store.cached!['pairedDeviceId'], desktop.deviceId);
+      expect(state.accounts, hasLength(3));
+      final merged = state.effectiveAccountFor(state.accounts.first);
+      expect((merged['roles'] as Map)['status'], 'available');
+      expect((merged['daily'] as Map)['status'], 'available');
+      expect(
+        (merged['daily'] as Map)['data']['roleName'],
+        '以椿为鸣',
+      );
+    },
+  );
+
+  test(
+    'rejects waves snapshots whose server or identity contradicts the key',
+    () async {
+      await state.initialize();
+      client.next = snapshot([second]);
+      await state.sync();
+      final saved = store.cached;
+      final valid = {
+        'key': 'waves:15714568:103242935',
+        'playerId': '103242935',
+        'serverId': 'China',
+        'name': '以椿为鸣',
+        'roles': {'status': 'unavailable', 'data': null},
+        'daily': {'status': 'unavailable', 'data': null},
+      };
+      for (final invalid in [
+        [valid, valid],
+        [
+          {...valid, 'key': 'waves:player:103242935'},
+        ],
+        [
+          {
+            ...valid,
+            'key': 'waves:local%3A526781653:China:103242935',
+            'serverId': 'Global',
+          },
+        ],
+        [
+          {
+            ...valid,
+            'key': 'waves:local%3A526781653:China:103242935',
+            'serverId': null,
+          },
+        ],
+        [
+          {...valid, 'playerId': '103050791'},
+        ],
+        [
+          {...valid, 'key': 'punish:15714568:103242935'},
+        ],
+        [
+          {...valid, 'key': 'waves:%:103242935'},
+        ],
+      ]) {
+        client.next = {
+          'schemaVersion': 1,
+          'generatedAt': '2027-01-02T05:20:00Z',
+          'games': [
+            {'id': 'waves', 'name': '鸣潮', 'accounts': invalid},
+          ],
+        };
+        await state.sync();
+        expect(state.error, isNotNull);
+        expect(state.selectedAccountId, 'punish:b:1000:42');
+        expect(store.cached, same(saved));
+      }
+    },
+  );
 }

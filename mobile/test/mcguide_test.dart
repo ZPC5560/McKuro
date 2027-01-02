@@ -747,8 +747,17 @@ void main() {
         '$cdn/echo2.png',
       );
       expect(find.text('AI 搭配建议'), findsNothing);
+      expect(find.byType(PopupMenuButton<GuideArticle>), findsNothing);
+      expect(find.byType(CheckedPopupMenuItem<GuideArticle>), findsNothing);
       await tester.tap(find.text('切换攻略'));
       await tester.pumpAndSettle();
+      expect(find.text('安娜 · 共 2 篇攻略'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is PopupMenuItem || w is PopupMenuButton,
+        ),
+        findsNothing,
+      );
       await tester.tapAt(tester.getCenter(find.text('另一篇攻略').last));
       await tester.pumpAndSettle();
       expect(find.text('另一篇攻略'), findsOneWidget);

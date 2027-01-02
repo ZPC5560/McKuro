@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../models/app_models.dart';
 import '../widgets/companion_widgets.dart';
+import '../widgets/selection_sheet.dart';
 import 'kuro_login_screen.dart';
 
 class ConnectionScreen extends StatefulWidget {
@@ -60,6 +61,33 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     }
     _codeFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _chooseSearchProvider() async {
+    final next = await showAppSelectionSheet<String>(
+      context,
+      title: '搜索服务',
+      subtitle: '为助手补充攻略来源与版本信息',
+      selected: _searchProvider,
+      keyPrefix: 'search-provider',
+      footer: '密钥只保存在本机安全存储，不会同步到桌面。',
+      options: const [
+        SelectionOption<String>(
+          value: 'brave',
+          title: 'Brave Search',
+          subtitle: '通用网页搜索与攻略检索',
+          icon: Icons.travel_explore_rounded,
+        ),
+        SelectionOption<String>(
+          value: 'tavily',
+          title: 'Tavily',
+          subtitle: '面向助手的网页检索与信息提取',
+          icon: Icons.manage_search_rounded,
+        ),
+      ],
+    );
+    if (!mounted || next == null || next == _searchProvider) return;
+    setState(() => _searchProvider = next);
   }
 
   @override
@@ -417,24 +445,19 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                   style: TextStyle(fontSize: 12, color: mutedInk),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: _searchProvider,
-                  decoration: const InputDecoration(labelText: '搜索服务'),
+                Text(
+                  '搜索服务',
                   style: const TextStyle(
-                    fontFamily: 'Roboto',
-                    fontSize: 16,
-                    color: ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: mutedInk,
                   ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'brave',
-                      child: Text('Brave Search'),
-                    ),
-                    DropdownMenuItem(value: 'tavily', child: Text('Tavily')),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => _searchProvider = value);
-                  },
+                ),
+                const SizedBox(height: 6),
+                _SearchProviderCard(
+                  provider: _searchProvider,
+                  enabled: true,
+                  onTap: _chooseSearchProvider,
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
@@ -514,6 +537,63 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SearchProviderCard extends StatelessWidget {
+  const _SearchProviderCard({
+    required this.provider,
+    required this.enabled,
+    required this.onTap,
+  });
+  final String provider;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tavily = provider == 'tavily';
+    return Material(
+      color: const Color(0xFFF4F6FA),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('search-provider-picker'),
+        onTap: enabled ? onTap : null,
+        splashColor: brandBlue.withValues(alpha: .07),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE3E9F3)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.travel_explore_rounded, size: 20, color: brandBlue),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tavily ? 'Tavily' : 'Brave Search',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: ink),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      tavily ? '面向助手的网页检索与信息提取' : '通用网页搜索与攻略检索',
+                      style: const TextStyle(fontSize: 11.5, color: mutedInk),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.keyboard_arrow_down_rounded, color: mutedInk, size: 22),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

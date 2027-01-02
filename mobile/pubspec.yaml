@@ -25,3 +25,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app-256.png
+    - assets/attr/

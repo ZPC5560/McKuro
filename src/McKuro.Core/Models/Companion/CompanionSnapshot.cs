@@ -23,11 +23,13 @@ public sealed record CompanionSection(string Status, string Source, DateTimeOffs
 }
 
 public sealed record CompanionRole(string Id, string Name, int? Level, int? Rarity, string? Element, string? IconUrl,
-    JsonElement? Weapon, JsonElement? Echoes, JsonElement? Skills, JsonElement? Attributes, JsonElement? Chains, JsonElement? Details);
+    JsonElement? Weapon, JsonElement? Echoes, JsonElement? Skills, JsonElement? Attributes, JsonElement? Chains, JsonElement? Details,
+    string? PicUrl = null, int? AttributeId = null);
 public sealed record CompanionMetric(string Id, string Name, int? Current, int? Total, string? Unit, long? RefreshAt);
 public sealed record CompanionDaily(string? RoleName, int? Level, List<CompanionMetric> Metrics);
-public sealed record CompanionGachaRecord(int PoolType, int ResourceId, int Quality, string Name, int Count, string Time);
-public sealed record CompanionGachaPool(int PoolType, int TotalPulls, int FiveStarCount, int FourStarCount);
+public sealed record CompanionGachaRecord(int PoolType, int ResourceId, int Quality, string Name, int Count, string Time,
+    int? Pulls = null, bool? IsOffBanner = null);
+public sealed record CompanionGachaPool(int PoolType, int TotalPulls, int FiveStarCount, int FourStarCount, int? CurrentPity = null);
 public sealed record CompanionGacha(int TotalPulls, string? LastPullAt, List<CompanionGachaPool> Pools, List<CompanionGachaRecord> Records);
 public sealed record CompanionPlayTime(int SessionCount, long TotalSeconds, string FirstSessionAt, string LastSessionAt);
 public sealed record CompanionChallenge(string Mode, long? SeasonEndAt, DateTimeOffset CapturedAt, JsonElement Details);

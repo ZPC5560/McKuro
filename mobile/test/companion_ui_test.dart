@@ -321,4 +321,40 @@ void main() {
     expect(find.text('连接你的\n养成工作台'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'search provider uses bottom-sheet cards instead of a native dropdown',
+    (tester) async {
+      final state = UiState();
+      await mount(tester, state);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+      await tester.tap(find.text('连接').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('search-provider-picker')),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('search-provider-picker')));
+      await tester.pumpAndSettle();
+      expect(find.text('Brave Search'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('search-provider-picker')));
+      await tester.pumpAndSettle();
+      expect(find.text('搜索服务'), findsWidgets);
+      expect(find.text('Tavily'), findsOneWidget);
+      expect(find.text('Brave Search'), findsWidgets);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is PopupMenuItem || w is DropdownMenuItem,
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('search-provider-choice-1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('search-provider-picker')), findsOneWidget);
+      expect(find.text('Tavily'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

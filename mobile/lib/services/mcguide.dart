@@ -455,7 +455,10 @@ class GuideFit {
       if (name is! String || !candidates.contains(name)) continue;
       available.add(name);
       if (name != plan.name) continue;
-      weapon = _text(role['weapon']?['武器名称']);
+      weapon =
+          _text(role['weapon']?['武器名称']) ??
+          _text(role['weapon']?['weaponName']) ??
+          _text(role['weapon']?['weapon']?['weaponName']);
       for (final entry in _rows(role['skills'])) {
         final type = entry['skill']?['type'];
         final level = entry['level'];

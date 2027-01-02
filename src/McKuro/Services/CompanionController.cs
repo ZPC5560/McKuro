@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using McKuro.Companion;
 using McKuro.Core.Services.Companion;
+using McKuro.Core.Services.Gacha;
 
 namespace McKuro.Services;
 
@@ -20,8 +21,14 @@ public sealed partial class CompanionController : ObservableObject, IDisposable
     [ObservableProperty] private bool _busy;
 
     public CompanionController(string dataDirectory, CompanionSnapshotService snapshots)
+        : this(dataDirectory, snapshots, AppServices.UpPools)
+    {
+    }
+
+    public CompanionController(string dataDirectory, CompanionSnapshotService snapshots, IUpPoolProvider? upPools)
         : this(new CompanionServer(new CompanionAccess(dataDirectory), snapshots.SerializeAgentSnapshot,
-            CompanionSnapshotService.SerializeCapabilities, phoneSnapshot: () => snapshots.SerializeSnapshot()))
+            CompanionSnapshotService.SerializeCapabilities, phoneSnapshot: () => snapshots.SerializeSnapshot(),
+            phoneSnapshotAsync: () => snapshots.SerializePhoneSnapshotAsync(upPools)))
     {
     }
 

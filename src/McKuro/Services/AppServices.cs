@@ -378,8 +378,10 @@ public static class AppServices
         services.AddSingleton(sp => new HomeWallpaper(dataDir, sp.GetRequiredService<GameRegistry>()));
         // AppDatabase 构造函数需要 dataDir(不可由容器解析),必须工厂注册
         services.AddSingleton(sp => new AppDatabase(dataDir));
-        services.AddSingleton(sp => new CompanionSnapshotService(sp.GetRequiredService<AppDatabase>(), dataDir));
-        services.AddSingleton(sp => new CompanionController(dataDir, sp.GetRequiredService<CompanionSnapshotService>()));
+        services.AddSingleton(sp => new CompanionSnapshotService(
+            sp.GetRequiredService<AppDatabase>(), dataDir, sp.GetRequiredService<ISettingsService>()));
+        services.AddSingleton(sp => new CompanionController(dataDir, sp.GetRequiredService<CompanionSnapshotService>(),
+            sp.GetRequiredService<IUpPoolProvider>()));
         foreach (var module in GameRegistry.Default.Modules) services.AddSingleton(module);
         services.AddSingleton<GameRegistry>();
         services.AddSingleton(sp => new OfficialLauncherGameCatalog(

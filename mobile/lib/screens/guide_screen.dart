@@ -6,6 +6,7 @@ import '../services/game_images.dart';
 import '../services/mcguide.dart';
 import '../widgets/companion_widgets.dart';
 import '../widgets/game_art.dart';
+import '../widgets/selection_sheet.dart';
 
 void openWavesGuide(BuildContext context, AppState state, {String? roleName}) {
   Navigator.of(context).push(
@@ -201,6 +202,34 @@ class _GuideScreenState extends State<_GuideScreen> {
     }
   }
 
+  Future<void> _chooseArticle(GuideArticle article) async {
+    final next = await showAppSelectionSheet<GuideArticle>(
+      context,
+      title: '切换攻略',
+      subtitle: '${article.role.name} · 共 ${_articles.length} 篇攻略',
+      selected: article,
+      keyPrefix: 'guide-article',
+      footer: '按攻略站点赞数排序；切换后会重新读取对应文章与推荐方案。',
+      options: [
+        for (final entry in _articles)
+          SelectionOption<GuideArticle>(
+            value: entry,
+            title: entry.title,
+            subtitle: [
+              if (entry.author != null && entry.author!.isNotEmpty) entry.author!,
+              if (entry.updated != null)
+                '${entry.updated!.year}年${entry.updated!.month}月${entry.updated!.day}日',
+            ].join(' · '),
+            icon: Icons.menu_book_rounded,
+          ),
+      ],
+    );
+    if (!mounted || next == null || next == article) return;
+    setState(() {
+      _loading = _load(article: next);
+    });
+  }
+
   Widget _article(BuildContext context) {
     final plan = _plans[_mode];
     final article = plan.article;
@@ -248,29 +277,11 @@ class _GuideScreenState extends State<_GuideScreen> {
           children: [
             if (_articles.length > 1)
               PressScale(
-                child: PopupMenuButton<GuideArticle>(
-                  tooltip: '切换攻略',
-                  onSelected: (next) => setState(() {
-                    _loading = _load(article: next);
-                  }),
-                  itemBuilder: (_) => [
-                    for (final a in _articles)
-                      CheckedPopupMenuItem(
-                        value: a,
-                        checked: a == article,
-                        child: Text(a.title),
-                      ),
-                  ],
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                    child: Text(
-                      '切换攻略',
-                      style: TextStyle(
-                        color: brandBlue,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                child: TextButton.icon(
+                  key: const ValueKey('guide-article-picker'),
+                  onPressed: () => _chooseArticle(article),
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                  label: const Text('切换攻略'),
                 ),
               ),
             PressScale(
@@ -327,15 +338,17 @@ class _PlanViewState extends State<_PlanView> {
     final team = fit.team;
     final displayed = team ?? plan.suggested;
     final notes = displayed == null ? <String>[] : plan.reasons(displayed);
-    final hasRole = fit.available.contains(plan.name);
-    final current = hasRole
+  final hasRole = fit.available.contains(plan.name);
+  final current = hasRole
         ? app.roles
               .where(
                 (r) =>
                     (r['name'] == plan.name ||
                         (r['name'] == '漂泊者' &&
                             '漂泊者·${r['element']}' == plan.name)) &&
-                    r['weapon']?['weapon']?['weaponName'] == fit.weapon,
+                    (fit.weapon == null ||
+                        r['weapon']?['weapon']?['weaponName'] == fit.weapon ||
+                        r['weapon']?['weaponName'] == fit.weapon),
               )
               .firstOrNull
         : null;
@@ -540,7 +553,9 @@ class _PlanViewState extends State<_PlanView> {
                   ArtKind.weapon,
                   weapon,
                   profileImage(
-                    current?['weapon']?['weapon']?['weaponIcon'],
+                    current?['weapon']?['weapon']?['weaponIcon'] ??
+                        current?['weapon']?['weaponIcon'] ??
+                        current?['weapon']?['iconUrl'],
                     'weapon_icon',
                   ),
                   '当前武器',

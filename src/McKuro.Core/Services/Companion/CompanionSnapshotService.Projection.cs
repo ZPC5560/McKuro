@@ -40,7 +40,8 @@ public sealed partial class CompanionSnapshotService
         return new(id.ToString(CultureInfo.InvariantCulture), name, level is > 0 ? level : null,
             Number(role, "starLevel") is > 0 and var rarity ? rarity : null, Text(role, "attributeName"), HttpsUrl(Text(role, "roleIconUrl")),
             ProjectProperty(value, "weaponData"), phantoms is { } p ? ProjectProperty(p, "equipPhantomList") : null,
-            ProjectProperty(value, "skillList"), ProjectProperty(value, "roleAttributeList"), ProjectProperty(value, "chainList"), null);
+            ProjectProperty(value, "skillList"), ProjectProperty(value, "roleAttributeList"), ProjectProperty(value, "chainList"), null,
+            HttpsUrl(Text(role, "rolePicUrl")), Number(role, "attributeId"));
     }
 
     private static JsonElement? ProjectProperty(JsonElement value, string name)
