@@ -152,7 +152,7 @@ ISCC.exe /DMyAppVersion=1.4.0.1 installer\setup.iss
 
 - **检查回退**:GitHub API → GitHub HTML 双通道依次降级,匿名配额耗尽或 `api.github.com` 不可达时仍能更新;Releases 结果缓存 5 分钟(启动自动检查与手动点击不重复打满配额)。
 - **下载**:断点续传(`.part` + Range,卡死自动重试);提供摘要(GitHub 自动为资产计算的 sha256,即发布页上可复制的摘要文本;兼容 Release 正文)时进行 **sha256 完整性校验**,不符自动丢弃重下;未提供摘要时不阻断更新,设置页如实标注当前是否带校验。
-- **可选加速**:下载加速模板(含 `{downloadUrl}` 占位符,如 `https://gh-proxy.example/{downloadUrl}`);GitHub IP 域前置(默认关,开关即生效,绕过 DNS 污染直连内置 IP 表,单个 IP 独立 5 秒超时后自动换下一个)。
+- **加速默认开启**:下载加速模板默认 `https://gh-proxy.com/{downloadUrl}`(设置页可改或清空直连),镜像下载失败自动回退官方直链再试一轮;旧版本"纯前缀缺占位符"的无效模板(如 `https://gh-proxy.com/`)升级时自动修正。GitHub IP 域前置(默认关,开关即生效,绕过 DNS 污染直连内置 IP 表,单个 IP 独立 5 秒超时后自动换下一个)。
 - **安装**:优先下载 zip 绿色包(解压替换安装目录并重启);exe 安装包走静默更新(`/VERYSILENT` + `/DIR` 锁定当前目录,目录可写时 `/CURRENTUSER` 免 UAC,装完由监视脚本自动拉起新版),全程零向导。
 - **自动检查**:启动后延迟 5 秒静默检查(默认开);发现新版可自动下载安装并重启(零点击,默认关)或弹窗询问(立即更新/稍后/跳过此版本);支持跳过指定版本。手动双击 setup.exe 时自动定位既有安装目录(应用启动自注册 `HKCU\Software\McKuro\InstallPath`,覆盖无卸载注册表项的 zip 便携版)。
 

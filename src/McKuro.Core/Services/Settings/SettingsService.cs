@@ -456,10 +456,24 @@ public sealed class AppSettings
     public bool AppUpdateIpFronting { get; set; }
 
     /// <summary>
-    /// 下载加速模板(默认空 = 不加速)。须含 <c>{downloadUrl}</c> 占位符,
-    /// 例:<c>https://gh-proxy.example/{downloadUrl}</c>。仅做字符串替换,不校验第三方可用性。
+    /// 默认下载加速模板(gh-proxy 前缀 + <c>{downloadUrl}</c> 占位)。
+    /// 套用后形如 <c>https://gh-proxy.com/https://github.com/.../releases/download/v1.4.0/McKuro-win-x64-1.4.0.zip</c>;
+    /// 下载失败自动回退官方直连(见 <see cref="Update.AppUpdateService.DownloadAsync"/>)。
     /// </summary>
-    public string AppUpdateAccelerator { get; set; } = "";
+    public const string DefaultAppUpdateAccelerator = "https://gh-proxy.com/{downloadUrl}";
+
+    /// <summary>
+    /// 下载加速模板。默认走 gh-proxy 加速;须含 <c>{downloadUrl}</c> 占位符,仅做字符串替换。
+    /// 历史遗留的"纯前缀缺占位符"写法(如 <c>https://gh-proxy.com/</c>)会被迁移按默认模板修正
+    /// (见 <see cref="SettingsService.MigrateAppUpdateAccelerator"/>);清空 = 不加速直连。
+    /// </summary>
+    public string AppUpdateAccelerator { get; set; } = DefaultAppUpdateAccelerator;
+
+    /// <summary>
+    /// 加速模板迁移标记(内部字段):v1.4.0.2 起"空值回填默认模板、纯前缀修正为默认模板"只做一次,
+    /// 用户清空输入框(有意直连)不会再被下次启动的迁移改回去。
+    /// </summary>
+    public bool AppUpdateAcceleratorMigrated { get; set; }
 }
 
 /// <summary>设置持久化服务(JSON 文件,支持原子写入与异步合并落盘)。</summary>
@@ -795,12 +809,14 @@ public sealed class SettingsService : ISettingsService
     /// 2) 云鸣潮早期只支持单账号(CloudLoginDataJson/Name/Phone),迁移为多账号列表,
     ///    避免升级后已登录会话丢失;
     /// 3) 自更新仓库空串回填(见 <see cref="MigrateAppUpdateRepo"/>)。
+    /// 4) 加速模板缺占位符的旧写法修正为默认模板(见 <see cref="MigrateAppUpdateAccelerator"/>)。
     /// </summary>
     private AppSettings Migrate(AppSettings settings)
     {
         MigrateResourceLevel(settings);
         MigrateCloudAccounts(settings);
         MigrateAppUpdateRepo(settings);
+        MigrateAppUpdateAccelerator(settings);
         settings.RegisterModules(_games);
         MigrateEnabledGames(settings);
         if (settings.CurrentPunishKuroUserId is null)
@@ -860,6 +876,39 @@ public sealed class SettingsService : ISettingsService
             // 容忍手改 JSON 时带入的多余空白(如 " ZPC5560/McKuro "),避免 Trim 前就去请求
             settings.AppUpdateRepo = settings.AppUpdateRepo.Trim();
         }
+    }
+
+    /// <summary>
+    /// 加速模板历史写法修正(仅一次,由 <see cref="AppSettings.AppUpdateAcceleratorMigrated"/> 把关):
+    /// 旧版本默认空 = 不加速;用户想走 gh-proxy 时只能手填纯前缀(如 <c>https://gh-proxy.com/</c>),
+    /// 但套用规则要求模板含 <c>{downloadUrl}</c> 占位符 —— 纯前缀是无效模板,一直被静默忽略,
+    /// 用户以为在加速实际仍直连。这里把"空值"与"已知的 gh-proxy 纯前缀"一次性修正为默认模板。
+    ///
+    /// <para><b>迁移后不再重跑</b>:标记落盘前,设置页"清空 = 不加速直连"是合法操作,
+    /// 每次启动都回填会把用户的有意清空改回去;标记落盘后以文件值为准。</para>
+    /// <para><b>其它前缀不动</b>:手改 JSON 指向 ghfast.top 等别家镜像(即使缺占位符)不算已知坏写法,
+    /// 原样保留,避免替用户换服务商。</para>
+    /// </summary>
+    private static void MigrateAppUpdateAccelerator(AppSettings settings)
+    {
+        if (settings.AppUpdateAcceleratorMigrated)
+        {
+            return;
+        }
+        var normalized = settings.AppUpdateAccelerator?.Trim() ?? "";
+        if (normalized.Length == 0)
+        {
+            settings.AppUpdateAccelerator = AppSettings.DefaultAppUpdateAccelerator;
+        }
+        else if (normalized.StartsWith("https://gh-proxy.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            // 只认"前缀已对、占位符缺失"的坏写法;已带占位符的自定义模板不动
+            if (!normalized.Contains("{downloadUrl}", StringComparison.OrdinalIgnoreCase))
+            {
+                settings.AppUpdateAccelerator = AppSettings.DefaultAppUpdateAccelerator;
+            }
+        }
+        settings.AppUpdateAcceleratorMigrated = true;
     }
 
     private static void MigrateResourceLevel(AppSettings settings)

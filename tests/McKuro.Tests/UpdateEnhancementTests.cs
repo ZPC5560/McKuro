@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using McKuro.Core.Services.Settings;
 using McKuro.Core.Services.Update;
 
 namespace McKuro.Tests;
@@ -272,6 +273,28 @@ public class UpdateEnhancementTests
         Assert.False(GitHubIpFronting.IsValidAccelerator(null));
     }
 
+    /// <summary>
+    /// 加速模板套用后必须保留官方直连地址(<see cref="AppUpdateInfo.DirectUrl"/>),
+    /// 供镜像失败后回退;默认 gh-proxy 模板拼出的地址要与发布资产直链对得上。
+    /// </summary>
+    [Fact]
+    public void ApplyAccelerator_KeepsDirectUrl_ForFallback()
+    {
+        var direct = "https://github.com/ZPC5560/McKuro/releases/download/v1.4.0/McKuro-win-x64-1.4.0.zip";
+        var info = new AppUpdateInfo
+        {
+            Version = "1.4.0",
+            AssetName = "McKuro-win-x64-1.4.0.zip",
+            AssetSize = 1024,
+            DownloadUrl = direct,
+        };
+        var accelerated = AppUpdateService.ApplyAcceleratorForTest(
+            info, AppSettings.DefaultAppUpdateAccelerator);
+        Assert.NotNull(accelerated);
+        Assert.Equal($"https://gh-proxy.com/{direct}", accelerated!.DownloadUrl);
+        Assert.Equal(direct, accelerated.DirectUrl);
+    }
+
     // ---------- 缓存 ----------
 
     [Fact]
@@ -430,6 +453,51 @@ public class UpdateEnhancementTests
         finally
         {
             listener.Stop();
+            try { Directory.Delete(destDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task DownloadAsync_MirrorFails_FallsBackToFallbackUrl()
+    {
+        // 加速镜像不可达(连接拒绝)→ 用 fallbackUrl(官方直链)再试一轮并成功
+        var payload = new byte[32 * 1024];
+        new Random(13).NextBytes(payload);
+        var (listener, prefix) = StartServer(payload);
+        var destDir = Path.Combine(Path.GetTempPath(), "mckuro-fallback-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var service = NewService(new HttpClient());
+            var path = await service.DownloadAsync(
+                "http://127.0.0.1:1/McKuro-win-x64.zip",   // 端口 1 必然连不上
+                destDir,
+                fallbackUrl: prefix + "McKuro-win-x64.zip");
+            Assert.NotNull(path);
+            Assert.Equal(payload.Length, new FileInfo(path!).Length);
+        }
+        finally
+        {
+            listener.Stop();
+            try { Directory.Delete(destDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task DownloadAsync_SameFallbackUrl_TriesOnceAndReturnsNull()
+    {
+        // fallbackUrl 与主地址相同(未加速)→ 不做无意义的二次尝试
+        var destDir = Path.Combine(Path.GetTempPath(), "mckuro-fallback-same-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var service = NewService(new HttpClient());
+            var path = await service.DownloadAsync(
+                "http://127.0.0.1:1/McKuro-win-x64.zip",
+                destDir,
+                fallbackUrl: "http://127.0.0.1:1/McKuro-win-x64.zip");
+            Assert.Null(path);
+        }
+        finally
+        {
             try { Directory.Delete(destDir, true); } catch { }
         }
     }

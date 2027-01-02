@@ -2009,7 +2009,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
         AppServices.Settings.Save();
     }
 
-    /// <summary>下载加速模板(含 {downloadUrl} 占位符;空 = 不加速)。</summary>
+    /// <summary>下载加速模板(含 {downloadUrl} 占位符;默认 gh-proxy,清空 = 不加速直连)。</summary>
     [ObservableProperty]
     private string _appUpdateAccelerator = "";
 
@@ -2168,7 +2168,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IGamePage
             var localPath = await AppServices.AppUpdate.DownloadAsync(
                 _pendingUpdate.DownloadUrl, destDir, progress,
                 expectedSha256: _pendingUpdate.Sha256,
-                requireChecksum: requireChecksum);
+                requireChecksum: requireChecksum,
+                fallbackUrl: _pendingUpdate.DirectUrl);
             if (localPath is null)
             {
                 AppUpdateStatusText = LanguageService.Format("Update.DownloadFailed");

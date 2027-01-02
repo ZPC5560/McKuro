@@ -30,6 +30,12 @@ public sealed class AppUpdateInfo
     /// <summary>该更新条目是否已通过离线 ECDSA P-256 签名清单校验。</summary>
     public bool IsSignatureVerified { get; init; }
 
+    /// <summary>
+    /// 官方直连下载地址(未经加速模板改写的原始 URL)。加速模板生效时与 <see cref="DownloadUrl"/>
+    /// 不同,供镜像下载失败后回退直连;未加速时为 null(与 <see cref="DownloadUrl"/> 相同,无需回退)。
+    /// </summary>
+    public string? DirectUrl { get; init; }
+
     /// <summary>Release 页面地址(供 UI「查看发布说明」跳转);可能为 null。</summary>
     public string? ReleaseUrl { get; init; }
 
@@ -175,7 +181,10 @@ public sealed class AppUpdateService
         }
     }
 
-    /// <summary>把加速模板套到下载地址上(模板无效时原样返回)。</summary>
+    /// <summary>
+    /// 把加速模板套到下载地址上(模板无效时原样返回)。
+    /// 套用成功时把官方直连地址记进 <see cref="AppUpdateInfo.DirectUrl"/>,供镜像失败后回退。
+    /// </summary>
     private static AppUpdateInfo? ApplyAccelerator(AppUpdateInfo? info, string? accelerator)
     {
         if (info is null || !GitHubIpFronting.IsValidAccelerator(accelerator))
@@ -191,11 +200,17 @@ public sealed class AppUpdateService
                 AssetName = info.AssetName,
                 AssetSize = info.AssetSize,
                 DownloadUrl = accelerated,
+                DirectUrl = info.DownloadUrl,
                 Sha256 = info.Sha256,
+                IsSignatureVerified = info.IsSignatureVerified,
                 ReleaseUrl = info.ReleaseUrl,
                 Notes = info.Notes,
             };
     }
+
+    /// <summary>测试入口:私有 <see cref="ApplyAccelerator"/> 的直通转发(单测验证 DirectUrl 保留契约)。</summary>
+    internal static AppUpdateInfo? ApplyAcceleratorForTest(AppUpdateInfo? info, string? accelerator)
+        => ApplyAccelerator(info, accelerator);
 
     private bool TryGetCached(out AppUpdateInfo? info)
     {
@@ -527,7 +542,9 @@ public sealed class AppUpdateService
     /// 可靠性:独立长超时 HttpClient(共享客户端 60s 超时对大文件/慢速代理不够);
     /// 系统代理自动注入(macOS 上 DefaultProxy 不读系统设置);
     /// GitHub IP 域前置(见 <see cref="GitHubIpFronting"/>,默认关闭,应对 DNS 污染/解析不可达);
-    /// 断点续传(.part 分块 + HTTP Range)+ 卡死重试(单次读取 60s 无数据即断,最多 4 次)。
+    /// 断点续传(.part 分块 + HTTP Range)+ 卡死重试(单次读取 60s 无数据即断,最多 4 次);
+    /// <paramref name="fallbackUrl"/> 非空且与 <paramref name="url"/> 不同时,镜像整体失败后
+    /// 自动改用该地址(通常是官方直链)再试一轮 —— 加速镜像不稳时不让更新卡死。
     /// <paramref name="expectedSha256"/> 非空时校验下载产物,摘要不符则丢弃并重试(见 <see cref="UpdateChecksum"/>)。
     /// <paramref name="requireChecksum"/> 为真且没有摘要时直接返回 null 不下载(自动安装路径应传 true,
     /// 见 <see cref="AppUpdateInfo.HasChecksum"/>)。</summary>
@@ -537,7 +554,31 @@ public sealed class AppUpdateService
         IProgress<double>? progress = null,
         CancellationToken ct = default,
         string? expectedSha256 = null,
-        bool requireChecksum = false)
+        bool requireChecksum = false,
+        string? fallbackUrl = null)
+    {
+        var primary = await DownloadCoreAsync(url, destDir, progress, ct, expectedSha256, requireChecksum).ConfigureAwait(false);
+        if (primary is not null)
+        {
+            return primary;
+        }
+        if (string.IsNullOrWhiteSpace(fallbackUrl)
+            || string.Equals(fallbackUrl, url, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        System.Console.Error.WriteLine($"MCKURO-UPDATE dl: 加速源下载失败,回退直连重试: {fallbackUrl}");
+        return await DownloadCoreAsync(fallbackUrl, destDir, progress, ct, expectedSha256, requireChecksum).ConfigureAwait(false);
+    }
+
+    /// <summary>单地址完整下载(重试/续传/校验),见 <see cref="DownloadAsync"/> 的可靠性说明。</summary>
+    private async Task<string?> DownloadCoreAsync(
+        string url,
+        string destDir,
+        IProgress<double>? progress,
+        CancellationToken ct,
+        string? expectedSha256,
+        bool requireChecksum)
     {
         const int maxAttempts = 4;
         if (requireChecksum && string.IsNullOrWhiteSpace(expectedSha256))

@@ -308,6 +308,86 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(AppSettings.DefaultAppUpdateRepo, new AppSettings().AppUpdateRepo);
     }
 
+    /// <summary>
+    /// 存量 settings.json 里的空加速模板必须回填默认 gh-proxy 模板。
+    /// 回归背景:旧版本默认空 = 不加速,国内用户"检查到更新却下载不动";
+    /// 默认加速后空值按默认模板补齐(下载失败另有直连回退,不会更糟)。
+    /// </summary>
+    [Fact]
+    public void Empty_AppUpdateAccelerator_Is_Backfilled_From_Default()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), """{"AppUpdateAccelerator":""}""");
+
+        var s = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+
+        Assert.Equal(AppSettings.DefaultAppUpdateAccelerator, s.Current.AppUpdateAccelerator);
+        Assert.True(s.Current.AppUpdateAcceleratorMigrated);
+    }
+
+    /// <summary>
+    /// 旧版用户手填的 gh-proxy 纯前缀(缺 {downloadUrl} 占位符)是无效模板,一直被套用规则静默忽略
+    /// (以为在加速实际仍直连)。迁移把它修正为默认模板,不再静默失效。
+    /// </summary>
+    [Fact]
+    public void GhProxy_Prefix_Without_Placeholder_Is_Fixed_To_Default()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"),
+            """{"AppUpdateAccelerator":"https://gh-proxy.com/"}""");
+
+        var s = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+
+        Assert.Equal(AppSettings.DefaultAppUpdateAccelerator, s.Current.AppUpdateAccelerator);
+        Assert.True(s.Current.AppUpdateAcceleratorMigrated);
+    }
+
+    /// <summary>其它镜像前缀即使缺占位符也不动:不替用户换服务商。</summary>
+    [Fact]
+    public void Other_Mirror_Prefix_Is_Preserved_As_Is()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"),
+            """{"AppUpdateAccelerator":"https://ghfast.top/"}""");
+
+        var s = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+
+        Assert.Equal("https://ghfast.top/", s.Current.AppUpdateAccelerator);
+        Assert.True(s.Current.AppUpdateAcceleratorMigrated);
+    }
+
+    /// <summary>
+    /// 迁移只跑一次:标记落盘后,用户清空输入框(有意直连)不会被下次启动的迁移改回去。
+    /// </summary>
+    [Fact]
+    public void Cleared_Template_After_Migration_Is_Kept()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"),
+            """{"AppUpdateAccelerator":"","AppUpdateAcceleratorMigrated":true}""");
+
+        var s = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+
+        Assert.Equal("", s.Current.AppUpdateAccelerator);
+    }
+
+    /// <summary>已带占位符的模板(含 gh-proxy)一律原样保留:迁移只修坏写法,不改有效配置。</summary>
+    [Fact]
+    public void Valid_Template_Is_Preserved()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"),
+            """{"AppUpdateAccelerator":"https://mirror.example/{downloadUrl}"}""");
+
+        var s = new SettingsService(_dir, NullLogger<SettingsService>.Instance);
+
+        Assert.Equal("https://mirror.example/{downloadUrl}", s.Current.AppUpdateAccelerator);
+        Assert.True(s.Current.AppUpdateAcceleratorMigrated);
+    }
+
+    /// <summary>默认模板必须可用(含 {downloadUrl} 占位符),否则默认即失效。</summary>
+    [Fact]
+    public void Default_AppUpdateAccelerator_Is_Valid()
+    {
+        Assert.True(McKuro.Core.Services.Update.GitHubIpFronting.IsValidAccelerator(
+            new AppSettings().AppUpdateAccelerator));
+    }
+
     [Fact]
     public async Task SaveAsync_Writes_Latest_Value()
     {

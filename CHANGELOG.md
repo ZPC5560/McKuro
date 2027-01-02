@@ -41,6 +41,22 @@
 
 单语命令仍可单独取：`extract <版本>` 出中文（历史行为不变），`extract <版本> --lang en` 出英文（缺失时回退中文并向 stderr 告警），`has-lang <版本> en` 用退出码回答该版有没有英文（CI 用它决定是否拼双语）。
 
+## [1.4.0.2] - 2027-01-02
+
+### Changed
+
+- **应用更新默认走加速下载**:下载加速模板默认 `https://gh-proxy.com/{downloadUrl}`,检查更新拿到的安装包地址自动套用(形如 `https://gh-proxy.com/https://github.com/.../releases/download/...`);镜像下载失败自动回退官方直链再试一轮,不因加速站不稳卡死更新。设置页可改模板或清空直连。
+- **旧加速写法自动修正**:此前手填的纯前缀模板(如 `https://gh-proxy.com/`,缺 `{downloadUrl}` 占位符)是无效配置且一直被静默忽略,升级后自动修正为默认模板;其它镜像前缀与已带占位符的模板原样保留。
+
+<!--en-->
+
+### Changed
+
+- **App updates download via accelerator by default**: the download accelerator template now defaults to `https://gh-proxy.com/{downloadUrl}`, applied to the installer URL found by update checks (e.g. `https://gh-proxy.com/https://github.com/.../releases/download/...`). If the mirror download fails, the updater automatically retries from the official direct link so a flaky accelerator never blocks updating. The template can be changed or cleared (direct download) in Settings.
+- **Legacy accelerator entries fixed automatically**: prefix-only templates written before this release (e.g. `https://gh-proxy.com/`, missing the `{downloadUrl}` placeholder) were invalid and silently ignored; they are migrated to the default template on upgrade. Other mirror prefixes and templates that already contain the placeholder are kept as-is.
+
+<!--/en-->
+
 ## [1.4.0.1] - 2027-01-01
 
 ### Added
